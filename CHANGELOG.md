@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Models without outputs or observers, labels that are mCRL2 words, UTF-8 on Windows
+
+`observers.mcrl2` is optional, as the specification says: `generate` accepts a model with a policy and no such file.
+The TypeScript of a model with no output type-checks under the strictest options and under svelte-check: the output list has a
+type, and `Action` is `{ readonly type: never }`. A label whose name without `c_` is a word of mCRL2 (an input `c_hide`) is
+refused by `generate` with G6, since the systems would write it as an action name that `mcrl22lps` rejects. The tool writes
+standard output and standard error as UTF-8 and reads every file and every tool's output as UTF-8, so on Windows with another
+code page the check lines (with the section sign) are read back intact.
+
 ### Documentation and one-script reproduction
 
 The README presents the tool on its own: what it does, how to install it with the pinned versions, a quick start, the files a

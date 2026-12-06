@@ -146,6 +146,11 @@ def _whole_operations(proj, model, rust: str) -> dict:
     return costs
 
 
+MCRL2_WORDS = frozenset(
+    "act allow block comm cons delay div end eqn exists forall glob hide if in init lambda map mod mu nu pbes proc "
+    "rename sort struct sum val var whr yaled true false delta tau Bool Int Nat Pos Real List Set Bag FSet FBag".split())
+
+
 def _refinement(proj, model, tools):
     """The refined Core, its stepper, and the files of generated/model (§3.7.4, §3.9.7)."""
     from . import stepper, systems
@@ -169,13 +174,19 @@ def _refinement(proj, model, tools):
     sets = {n for n, x in ct.params if re.fullmatch(r"FSet\((\w+)\)", x) and re.fullmatch(r"FSet\((\w+)\)", x).group(1) in ct.ids}
     names = {m.name for m in model.lps.maps} | set(params)
     diags += check_policy(pol, outs, params, columns, sets, ct.ids, names)
+    # The systems name each label without its c_ (the environment's communicated action, the probe's
+    # `<name>|probe_refused`): a name that is a word of mCRL2 cannot be linearised.
+    diags += [Diagnostic("G6", TOML, "action %s" % a.label, "§3.9.7",
+                         "the communicated name %s is a word of mCRL2; rename the label" % a.label[2:])
+              for a in model.actions if a.label[2:] in MCRL2_WORDS]
     if diags:
         raise GeneratorError(diags)
     ref = refine(core, pol, model.summand_kind)
     st = stepper.build(model, ref, core, proj.path(proj.m("codegen-init.mcrl2")).read_text(encoding="utf-8"), tools)
     files = {"model/core-refined.mcrl2": ref.refined, "model/core-probe.mcrl2": ref.probe, "model/probe.mcf": ref.probe_mcf}
     env = proj.path(proj.m("env.mcrl2")).read_text(encoding="utf-8")
-    obs = proj.path(proj.m("observers.mcrl2")).read_text(encoding="utf-8")
+    obs_path = proj.path(proj.m("observers.mcrl2"))
+    obs = obs_path.read_text(encoding="utf-8") if obs_path.is_file() else None  # optional (§3.6.9)
     inst = {f.stem: f.read_text(encoding="utf-8") for f in sorted(proj.path(proj.m("instances")).glob("*.mcrl2"))}
     ids = systems.IdBounds(proj.cfg.id_sorts, proj.cfg.systems["ids"])
     try:

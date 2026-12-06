@@ -1657,7 +1657,7 @@ succeeded, so on any error `<generated>` is left as it was.
 | G3 | a map, equation, constant, quantifier or function-sorted argument outside §3.4 (§3.4.8 included) |
 | G4 | Core is not a linear process, its parameters differ from the declaration, a label does not start with `c_`, a sum variable has a parameter's name, or the LPS order differs from the source (§3.5.1, §3.5.2, §3.5.4, §3.5.6, §3.5.8) |
 | G5 | a sum variable is neither an action argument, a field of a constructor in one, nor equality-fixed (§3.5.5) |
-| G6 | the interface declaration does not match the model (§3.6), or the project table is wrong (§3.6.9) |
+| G6 | the interface declaration does not match the model (§3.6), or the project table is wrong (§3.6.9), or, in a model with a policy, a label whose name without `c_` is a word of mCRL2 (`hide`, `sum`, `init`, ...), which the systems of §3.9.7 write as an action name (§3.9.7) |
 | G7 | a catalogue definition in the model differs from the catalogue's text (§3.3.6) |
 | G8 | an operation outside its allowed cost class or unsupported by its representation, an intermediate that could leave `i128`, or two in-place updates that read each other (§3.4.8, §3.10.4, §3.12.4, §3.13.1) |
 | G9 | the policy is incomplete or names what is not there; a selector for a variable that is not free; an index whose predicate, class, key or class condition is not local or reads what §3.7.6 forbids; a `defer` of a summand without a free variable; a `maps` name without `p_`; a model or policy name starting with `ix_` (§3.7.1, §3.7.4, §3.7.6) |
@@ -1924,7 +1924,7 @@ export type <Sort> = ...;                       // one per sort of the model (§
 export interface Config { readonly <p>: T; }    // one field per configuration parameter
 export interface State { readonly <p>: T; }     // every parameter of Core, read only
 export type Event = { readonly type: "<name>"; readonly <arg>: T } | ...;   // one per input label
-export type Action = { readonly type: "<name>"; readonly <arg>: T } | ...;  // one per output label
+export type Action = { readonly type: "<name>"; readonly <arg>: T } | ...;  // one per output label; { readonly type: never } when the model has no output
 export type Entry = { readonly event: Event } | { readonly action: Action };
 
 export function start(config: Config): State;               // s0 of §3.8.1, before the output loop

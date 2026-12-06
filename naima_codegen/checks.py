@@ -24,14 +24,14 @@ def tool(name: str) -> str:
 def explore(src: Path, d: Path) -> Path:
     lps, aut = d / (src.stem + ".lps"), d / (src.stem + ".aut")
     for cmd in ([tool("mcrl22lps"), "-q", str(src), str(lps)], [tool("lps2lts"), "-q", str(lps), str(aut)]):
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise RuntimeError("%s: %s" % (cmd[0], r.stderr[-1500:]))
     return aut
 
 
 def read_aut(aut: Path):
-    lines = aut.read_text().splitlines()
+    lines = aut.read_text(encoding="utf-8").splitlines()
     head = re.match(r"des \((\d+),\s*(\d+),\s*(\d+)\)", lines[0])
     edges = []
     for line in lines[1:]:
@@ -41,7 +41,7 @@ def read_aut(aut: Path):
 
 
 def output_labels(proj) -> set:
-    man = json.loads((proj.gen_dir / "MANIFEST.json").read_text())
+    man = json.loads((proj.gen_dir / "MANIFEST.json").read_text(encoding="utf-8"))
     return {s["name"].split("#")[0][2:] for s in man["summands"] if s["kind"] == "output"}
 
 
@@ -108,7 +108,7 @@ def check(proj, group: str, work: Path, say=print, model: bool = True) -> bool:
     if model:
         r = subprocess.run([tool("ltscompare"), "--preorder=weak-trace-ac"] + (["--tau=" + hide] if hide else [])
                            + [str(auts["refined"]), str(auts["model"])],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         inc = r.stdout.strip().endswith("true")
         say("%s §3.9.2 trace inclusion: %s" % (group, "holds" if inc else "FAILS: " + (r.stdout + r.stderr)[-500:]))
         ok &= inc
@@ -149,7 +149,7 @@ def property_items(proj) -> dict:
     if proj.properties is None:
         return out
     for meta in sorted(proj.properties.glob("*/meta.json")):
-        d = json.loads(meta.read_text())
+        d = json.loads(meta.read_text(encoding="utf-8"))
         m = re.fullmatch(re.escape(proj.model) + r"/systems/([\w-]+)\.mcrl2", d.get("model", ""))
         g = d.get("group") if isinstance(d.get("group"), str) else m.group(1) if m else None
         if g and d.get("verifier") == "mcrl2" and d.get("property"):
@@ -169,19 +169,19 @@ def verify_properties(proj, group: str, work: Path, say=print) -> bool:
     src = proj.gen_dir / "model" / "systems" / ("%s-refined.mcrl2" % group)
     lps, lts = work / ("%s-refined-p.lps" % group), work / ("%s-refined-p.lts" % group)
     for cmd in ([tool("mcrl22lps"), "-q", str(src), str(lps)], [tool("lps2lts"), "-q", str(lps), str(lts)]):
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise RuntimeError("%s: %s" % (cmd[0], r.stderr[-1500:]))
     ok = True
     for prop in props:
         t0 = time.time()
         pbes = work / "p.pbes"
-        r = subprocess.run([tool("lts2pbes"), "-f", str(proj.root / prop), str(lts), str(pbes)], capture_output=True, text=True)
+        r = subprocess.run([tool("lts2pbes"), "-f", str(proj.root / prop), str(lts), str(pbes)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             say("%s §3.9.4 %s: lts2pbes failed: %s" % (group, prop, r.stderr[-300:]))
             ok = False
             continue
-        r = subprocess.run([tool("pbessolve"), str(pbes)], capture_output=True, text=True)
+        r = subprocess.run([tool("pbessolve"), str(pbes)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         verdict = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "error %d: %s" % (r.returncode, r.stderr[-300:])
         say("%s §3.9.4 %s: %s (%.0f s)" % (group, prop, "holds" if verdict == "true" else "FAILS (%s)" % verdict, time.time() - t0))
         ok &= verdict == "true"

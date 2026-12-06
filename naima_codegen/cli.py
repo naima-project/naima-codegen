@@ -142,10 +142,10 @@ def _version() -> str:
     import subprocess
 
     here = Path(__file__).resolve().parent.parent
-    version = tomllib.loads((here / "pyproject.toml").read_text())["project"]["version"]
+    version = tomllib.loads((here / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     try:
         head = subprocess.run(
-            ["git", "-C", str(here), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10
+            ["git", "-C", str(here), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         head = ""
@@ -154,6 +154,9 @@ def _version() -> str:
 
 def main(argv: list | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    for stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the locale: the check lines hold §
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0

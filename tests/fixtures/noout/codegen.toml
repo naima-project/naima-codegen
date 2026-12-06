@@ -1,0 +1,28 @@
+# A model with no output and no observers, generated for TypeScript.
+mcrl2_version = "202607.0"
+id_sorts = []
+
+[project]
+backends = ["typescript"]
+typescript_module = "noout"
+
+[[parameter]]
+name = "phase"
+role = "table"
+
+[[parameter]]
+name = "free"
+role = "scalar"
+
+[[action]]
+label = "c_ask"
+kind = "input"
+args = ["client"]
+
+[[action]]
+label = "c_release"
+kind = "input"
+args = ["client"]
+
+[systems.groups]
+small = ["three"]
