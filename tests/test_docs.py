@@ -31,11 +31,11 @@ def _keys(text: str) -> set:
 
 
 def _env() -> dict:
-    return dict(re.findall(r"^([A-Z0-9_]+)=(\S+)$", (ROOT / "versions.env").read_text(), re.M))
+    return dict(re.findall(r"^([A-Z0-9_]+)=(\S+)$", (ROOT / "versions.env").read_text(encoding="utf-8"), re.M))
 
 
 class Reference(unittest.TestCase):
-    ref = (ROOT / "docs" / "reference.md").read_text()
+    ref = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
 
     def same(self, heading, code_keys):
         self.assertEqual(_keys(_section(self.ref, heading)), set(code_keys), heading)
@@ -80,20 +80,20 @@ class Versions(unittest.TestCase):
     env = _env()
 
     def test_python(self):
-        self.assertEqual((ROOT / ".python-version").read_text().strip(), self.env["PYTHON"])
-        self.assertEqual(tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["requires-python"], "==%s.*" % self.env["PYTHON"])
+        self.assertEqual((ROOT / ".python-version").read_text(encoding="utf-8").strip(), self.env["PYTHON"])
+        self.assertEqual(tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["requires-python"], "==%s.*" % self.env["PYTHON"])
 
     def test_rust(self):
-        t = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())
+        t = tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))
         self.assertEqual(t["toolchain"]["channel"], self.env["RUST"])
 
     def test_mcrl2(self):
         for p in sorted((ROOT / "examples").glob("*/codegen.toml")):
-            self.assertEqual(tomllib.loads(p.read_text())["mcrl2_version"], self.env["MCRL2"], p.parent.name)
-        self.assertIn('PIN = "%s"' % self.env["MCRL2"], (ROOT / "tests" / "test_codegen_loop.py").read_text())
+            self.assertEqual(tomllib.loads(p.read_text(encoding="utf-8"))["mcrl2_version"], self.env["MCRL2"], p.parent.name)
+        self.assertIn('PIN = "%s"' % self.env["MCRL2"], (ROOT / "tests" / "test_codegen_loop.py").read_text(encoding="utf-8"))
 
     def test_deno_imports(self):
-        ts = "".join(p.read_text() for p in (ROOT / "tests").glob("**/*.ts")) + (ROOT / "tests" / "codegen_ts.py").read_text()
+        ts = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "tests").glob("**/*.ts")) + (ROOT / "tests" / "codegen_ts.py").read_text(encoding="utf-8")
         self.assertIn("svelte@%s" % self.env["SVELTE"], ts)
         self.assertIn("typescript@%s" % self.env["TYPESCRIPT"], ts)
         self.assertNotRegex(ts, r"svelte@(?!%s)" % re.escape(self.env["SVELTE"]))

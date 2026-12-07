@@ -98,11 +98,11 @@ def _edges(system: Path) -> dict:
         p = Path(d)
         shutil.copyfile(system, p / "m.mcrl2")
         for cmd in (["mcrl22lps", "-q", "m.mcrl2", "m.lps"], ["lps2lts", "-q", "--max=%d" % EXPLORE_MAX, "m.lps", "m.aut"]):
-            r = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+            r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
                 raise AssertionError(r.stderr[-2000:])
         edges: dict = {}
-        for line in (p / "m.aut").read_text().splitlines()[1:]:
+        for line in (p / "m.aut").read_text(encoding="utf-8").splitlines()[1:]:
             mm = re.match(r'\((\d+),"(.*)",(\d+)\)$', line.strip())
             edges.setdefault(int(mm.group(1)), []).append((mm.group(2), int(mm.group(3))))
     return edges
@@ -143,7 +143,7 @@ class RefinedReplay(unittest.TestCase):
 
     def _replay(self, group: str):
         m = self.m
-        insts = {p.stem: p.read_text() for p in (EXAMPLE / "model" / "instances").glob("*.mcrl2")}
+        insts = {p.stem: p.read_text(encoding="utf-8") for p in (EXAMPLE / "model" / "instances").glob("*.mcrl2")}
         events = 0
         for w, labels in enumerate(_walks(GEN / "model" / "systems" / ("%s-refined.mcrl2" % group), 20261008)):
             pick = re.fullmatch(r"pick\(i_(\w+)\)", labels[0])
@@ -198,10 +198,10 @@ def _policy_root(edit, core_edit=None) -> Path:
     shutil.copytree(EXAMPLE / "model", d / "model")
     shutil.copyfile(EXAMPLE / "codegen.toml", d / "codegen.toml")
     p = d / "model" / "policy.toml"
-    p.write_text(edit(p.read_text()))
+    p.write_text(edit(p.read_text(encoding="utf-8")))
     if core_edit is not None:
         c = d / "model" / "core.mcrl2"
-        c.write_text(core_edit(c.read_text()))
+        c.write_text(core_edit(c.read_text(encoding="utf-8")))
     return d
 
 
@@ -264,13 +264,13 @@ class Policy(unittest.TestCase):
         from naima_codegen.errors import GeneratorError
         from naima_codegen.project import load
 
-        lay = json.loads((EXAMPLE / "generated" / "MANIFEST.json").read_text())["layout"]
+        lay = json.loads((EXAMPLE / "generated" / "MANIFEST.json").read_text(encoding="utf-8"))["layout"]
         self.assertEqual(lay["rust"]["Job"], {"bytes": 11, "columns": {"st": 1, "tries": 1}, "entries": {}, "bit_columns": [],
                                               "index_bits": 3, "stamps": 8})
         d = _policy_root(lambda t: t)
         try:
             toml = d / "codegen.toml"
-            toml.write_text("bytes_per_id = { Job = 10 }\n" + toml.read_text())
+            toml.write_text("bytes_per_id = { Job = 10 }\n" + toml.read_text(encoding="utf-8"))
             with self.assertRaises(GeneratorError) as e:
                 outputs.build(load(d), run(d), PIN)
             self.assertEqual([x.code for x in e.exception.diagnostics], ["G11"])
@@ -310,10 +310,10 @@ class Policy(unittest.TestCase):
         from naima_codegen.policy import read_policy
         from naima_codegen.refine import refine
 
-        core = (EXAMPLE / "model" / "core.mcrl2").read_text()
-        env = (EXAMPLE / "model" / "env.mcrl2").read_text()
-        two = (EXAMPLE / "model" / "instances" / "two.mcrl2").read_text()
-        text = (EXAMPLE / "model" / "policy.toml").read_text()
+        core = (EXAMPLE / "model" / "core.mcrl2").read_text(encoding="utf-8")
+        env = (EXAMPLE / "model" / "env.mcrl2").read_text(encoding="utf-8")
+        two = (EXAMPLE / "model" / "instances" / "two.mcrl2").read_text(encoding="utf-8")
+        text = (EXAMPLE / "model" / "policy.toml").read_text(encoding="utf-8")
         bad = text.replace('[select.c_start]\nj = { term = "least(Q)", when = "Q != {}" }',
                            '[select.c_start]\nj = { term = "job(0)", when = "Q != {}" }')
         self.assertNotEqual(bad, text)
@@ -326,7 +326,7 @@ class Policy(unittest.TestCase):
                 src.write_text(systems.assemble(r.probe, env, [("two", two)], ids, init_suffix=r.init_suffix,
                                                 allow=["probe_enabled", "probe_quiet", "probe_ambiguous"]
                                                 + ["probe_deferred_%d" % j for j in range(len(r.deferred))]
-                                                + sorted({"%s|%s" % (v, m) for v, m, _ in r.synced})))
+                                                + sorted({"%s|%s" % (v, m) for v, m, _ in r.synced})), encoding="utf-8")
                 n, edges = read_aut(explore(src, Path(d)))
                 counts.append(len(blocked_states(n, edges)))
         self.assertEqual(counts[0], 0)
@@ -392,13 +392,13 @@ def _run_rust_sequences(model, types, m, seqs, package=PACKAGE, crate=GEN / "rus
     try:
         (d / "src").mkdir()
         (d / "Cargo.toml").write_text('[package]\nname = "cross"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
-                                      '[dependencies]\n%s = { path = "%s" }\n\n[workspace]\n' % (package, crate))
-        (d / "src" / "main.rs").write_text("\n".join(body) + "\n")
-        (d / "seq.txt").write_text("\n".join(lines) + "\n")
+                                      '[dependencies]\n%s = { path = "%s" }\n\n[workspace]\n' % (package, crate), encoding="utf-8")
+        (d / "src" / "main.rs").write_text("\n".join(body) + "\n", encoding="utf-8")
+        (d / "seq.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         shutil.copyfile(ROOT / "rust-toolchain.toml", d / "rust-toolchain.toml")
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target" / "codegen-tests"))
         r = subprocess.run(["cargo", "run", "--quiet", "--offline", "--release", "--", str(d / "seq.txt")], cwd=d,
-                           capture_output=True, text=True, env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+                           capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
         if r.returncode:
             raise AssertionError(r.stderr[-4000:])
         out, cur = [], []
@@ -424,7 +424,7 @@ class FiringHook(unittest.TestCase):
     def test_every_output_summand_posts_its_index_under_the_feature(self):
         from naima_codegen import rustback
 
-        lib = (self.CRATE / "src" / "lib.rs").read_text()
+        lib = (self.CRATE / "src" / "lib.rs").read_text(encoding="utf-8")
         outs = re.findall(r"(?m)^fn out(\d+)\(", lib)
         self.assertTrue(outs)
         labels = re.search(r"pub const OUTPUT_LABELS: \[&str; (\d+)\] = \[(.*)\];", lib)
@@ -454,11 +454,11 @@ class FiringHook(unittest.TestCase):
             (d / "src").mkdir()
             dep = '%s = { path = "%s"%s }' % (PACKAGE, self.CRATE, ', features = ["firing"]' if features else "")
             (d / "Cargo.toml").write_text('[package]\nname = "firing"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
-                                          '[dependencies]\n%s\n\n[workspace]\n' % dep)
-            (d / "src" / "main.rs").write_text(main)
+                                          '[dependencies]\n%s\n\n[workspace]\n' % dep, encoding="utf-8")
+            (d / "src" / "main.rs").write_text(main, encoding="utf-8")
             shutil.copyfile(ROOT / "rust-toolchain.toml", d / "rust-toolchain.toml")
             target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target" / "codegen-tests"))
-            r = subprocess.run(["cargo", "run", "--quiet", "--offline"], cwd=d, capture_output=True, text=True,
+            r = subprocess.run(["cargo", "run", "--quiet", "--offline"], cwd=d, capture_output=True, text=True, encoding="utf-8",
                                env=dict(os.environ, CARGO_TARGET_DIR=str(target / ("firing-on" if features else "firing-off"))))
             self.assertEqual(r.returncode, 0, r.stderr[-3000:])
             return r.stdout

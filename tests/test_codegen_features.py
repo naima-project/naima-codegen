@@ -90,14 +90,14 @@ def _forms_root() -> Path:
         "act  c_set: Nat # Nat # Pos # Pos # Int # List(Nat);\n     c_get: %s;\n\n"
         "proc Core(%s) =\n    sum n, m: Nat, p, q: Pos, i: Int, l: List(Nat) . true ->\n"
         "      c_set(n, m, p, q, i, l) . Core(%s)\n  + true -> c_get(%s) . Core()\n  + delta;\n"
-        % (" # ".join(s for s, _ in FORMS), params, assigns, ", ".join("r%d" % k for k in range(len(FORMS)))))
-    (d / "model" / "codegen-init.mcrl2").write_text("init Core(%s);\n" % ", ".join(INIT[s] for s, _ in FORMS))
+        % (" # ".join(s for s, _ in FORMS), params, assigns, ", ".join("r%d" % k for k in range(len(FORMS)))), encoding="utf-8")
+    (d / "model" / "codegen-init.mcrl2").write_text("init Core(%s);\n" % ", ".join(INIT[s] for s, _ in FORMS), encoding="utf-8")
     (d / "codegen.toml").write_text(
         'mcrl2_version = "%s"\nid_sorts = []\n\n[project]\nbackends = ["rust", "python", "typescript"]\n'
         'rust_crate = "forms"\npython_package = "forms"\ntypescript_module = "forms"\n\n' % PIN
         + "".join('[[parameter]]\nname = "r%d"\nrole = "scalar"\n\n' % k for k in range(len(FORMS)))
         + '[[action]]\nlabel = "c_set"\nkind = "input"\nargs = ["n", "m", "p", "q", "i", "l"]\n\n'
-        + '[[action]]\nlabel = "c_get"\nkind = "output"\nargs = [%s]\n' % ", ".join('"r%d"' % k for k in range(len(FORMS))))
+        + '[[action]]\nlabel = "c_get"\nkind = "output"\nargs = [%s]\n' % ", ".join('"r%d"' % k for k in range(len(FORMS))), encoding="utf-8")
     return d
 
 
@@ -205,7 +205,7 @@ class FormsAndListOrder(unittest.TestCase):
         cases = [{"map": "before", "args": [list(a), list(b)], "points": None} for a, b in self.pairs]
         with tempfile.TemporaryDirectory(prefix="naima-ts-") as d:
             mod = Path(d) / "forms.ts"
-            mod.write_text(tsback.emit(self.model, None, "forms")["forms.ts"])
+            mod.write_text(tsback.emit(self.model, None, "forms")["forms.ts"], encoding="utf-8")
             states = [json.loads(x) for x in ts.run_json("accept.ts", runs, mod).splitlines()]
             order = [json.loads(x) for x in ts.run_json("maps.ts", cases, mod).splitlines()]
         for ev, st, want in zip(self.events, states, self.want):
@@ -297,12 +297,12 @@ class AdjConformance(unittest.TestCase):
             for s, (d, ops) in enumerate(cls.seqs))
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
-            (p / "m.mcrl2").write_text(spec)
+            (p / "m.mcrl2").write_text(spec, encoding="utf-8")
             for cmd in (["mcrl22lps", "-q", "m.mcrl2", "m.lps"], ["lps2lts", "-q", "m.lps", "m.aut"]):
-                r = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+                r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8")
                 if r.returncode:
                     raise AssertionError(r.stderr[-2000:])
-            labels = re.findall(r'"(\w+\(\d+, \d+(?:, .*?)?\))"', (p / "m.aut").read_text())
+            labels = re.findall(r'"(\w+\(\d+, \d+(?:, .*?)?\))"', (p / "m.aut").read_text(encoding="utf-8"))
         key = re.compile(r"\w+\((\d+), (\d+)")
         cls.want = sorted(labels, key=lambda x: tuple(int(g) for g in key.match(x).groups()))
 

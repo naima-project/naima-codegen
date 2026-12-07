@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The test suite passes on Windows
+
+The tests read and write every text file, and read every tool's output, as UTF-8, so the suite no longer depends on the code page of the machine that runs it.
+
 ### Models without outputs or observers, labels that are mCRL2 words, UTF-8 on Windows
 
 `observers.mcrl2` is optional, as the specification says: `generate` accepts a model with a policy and no such file.

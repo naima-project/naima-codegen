@@ -30,7 +30,7 @@ def deno() -> str | None:
 def run(script: str, *args, timeout: int = 900) -> str:
     """A driver's standard output; its failure is an AssertionError with its standard error."""
     r = subprocess.run([deno(), "run", "-A", "--no-prompt", str(DRIVERS / script)] + [str(a) for a in args],
-                       capture_output=True, text=True, timeout=timeout)
+                       capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if r.returncode:
         raise AssertionError("%s: %s" % (script, r.stderr[-4000:]))
     return r.stdout
@@ -39,7 +39,7 @@ def run(script: str, *args, timeout: int = 900) -> str:
 def run_json(script: str, data, *args) -> str:
     with tempfile.TemporaryDirectory(prefix="naima-ts-") as d:
         p = Path(d) / "in.json"
-        p.write_text(json.dumps(data))
+        p.write_text(json.dumps(data), encoding="utf-8")
         return run(script, *args, p)
 
 
@@ -66,17 +66,17 @@ def check(*modules: Path) -> subprocess.CompletedProcess:
     with tempfile.TemporaryDirectory(prefix="naima-ts-") as d:
         entry = Path(d) / "check.ts"
         entry.write_text('/// <reference types="%s" />\n' % SVELTE
-                         + "".join('export * as m%d from "%s";\n' % (k, m.as_uri()) for k, m in enumerate(modules)))
+                         + "".join('export * as m%d from "%s";\n' % (k, m.as_uri()) for k, m in enumerate(modules)), encoding="utf-8")
         config = Path(d) / "deno.json"
-        config.write_text(json.dumps({"compilerOptions": STRICT}))
+        config.write_text(json.dumps({"compilerOptions": STRICT}), encoding="utf-8")
         return subprocess.run([deno(), "check", "--quiet", "--config", str(config), str(entry)],
-                              capture_output=True, text=True, timeout=900)
+                              capture_output=True, text=True, encoding="utf-8", timeout=900)
 
 
 def node_strips_types() -> bool:
     """Whether this Node runs TypeScript by type stripping: Node 22.18 or later, built with its TypeScript support."""
     r = subprocess.run([node(), "--experimental-strip-types", "--no-warnings", "-p", "Boolean(process.features.typescript)"],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
@@ -84,7 +84,7 @@ def node_import(module: Path) -> subprocess.CompletedProcess:
     """Node importing the module by type stripping alone (no transpiler): its exported names on standard output."""
     script = "const m = await import(%s); console.log(Object.keys(m).sort().join(' '));" % json.dumps(module.as_uri())
     return subprocess.run([node(), "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
-                          capture_output=True, text=True, timeout=300)
+                          capture_output=True, text=True, encoding="utf-8", timeout=300)
 
 
 def py2ts(v, s, types):
