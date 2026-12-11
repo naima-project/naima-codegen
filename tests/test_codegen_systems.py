@@ -109,6 +109,10 @@ class Systems(unittest.TestCase):
             for kind in ("model", "refined", "probe"):
                 lps = _linearises(self, (gen / "systems" / ("small-%s.mcrl2" % kind)).read_text(encoding="utf-8"),
                                   root, kind)
+            from naima_codegen.checks import output_labels
+            from naima_codegen.project import load
+
+            self.assertEqual(output_labels(load(root)), {"grant_"})  # §3.9.5 reads the outputs under these names
             p = subprocess.run(["lps2pbes", "-f", str(gen / "probe.mcf"), str(lps), str(root / "probe.pbes")],
                                capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, "probe.mcf does not type-check on the probe system: " + p.stderr[:400])
