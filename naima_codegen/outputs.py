@@ -151,7 +151,7 @@ def _refinement(proj, model, tools):
     from . import stepper, systems
     from .errors import Diagnostic, GeneratorError
     from .policy import check_policy, read_policy
-    from .refine import fixed_vars, read_core_text, refine
+    from .refine import fixed_vars, read_core_text, probe_mcf, refine
     from .toolchain import Toolchain
 
     tools = tools or Toolchain()
@@ -173,8 +173,10 @@ def _refinement(proj, model, tools):
         raise GeneratorError(diags)
     ref = refine(core, pol, model.summand_kind)
     st = stepper.build(model, ref, core, proj.path(proj.m("codegen-init.mcrl2")).read_text(encoding="utf-8"), tools)
-    files = {"model/core-refined.mcrl2": ref.refined, "model/core-probe.mcrl2": ref.probe, "model/probe.mcf": ref.probe_mcf}
     env = proj.path(proj.m("env.mcrl2")).read_text(encoding="utf-8")
+    names = systems.comm_names(env)
+    files = {"model/core-refined.mcrl2": ref.refined, "model/core-probe.mcrl2": ref.probe,
+             "model/probe.mcf": probe_mcf(ref.out_sigs, ref.synced, names)}
     obs = proj.path(proj.m("observers.mcrl2")).read_text(encoding="utf-8")
     inst = {f.stem: f.read_text(encoding="utf-8") for f in sorted(proj.path(proj.m("instances")).glob("*.mcrl2"))}
     ids = systems.IdBounds(proj.cfg.id_sorts, proj.cfg.systems["ids"])
@@ -184,7 +186,7 @@ def _refinement(proj, model, tools):
         raise GeneratorError([Diagnostic("G6", TOML, "systems.groups", "§3.17", str(e))]) from None
     comm = []
     allow = (["probe_enabled", "probe_quiet", "probe_ambiguous"] + ["probe_deferred_%d" % k for k in range(len(ref.deferred))]
-             + sorted({"%s|%s" % (v, mk) for v, mk, _ in ref.synced}))
+             + sorted({"%s|%s" % (names.get(v, v), mk) for v, mk, _ in ref.synced}))
     listed = []
     for g, members in grouped.items():
         ins = [(n, inst[n]) for n in members]

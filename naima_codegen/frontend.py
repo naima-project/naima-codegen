@@ -24,6 +24,10 @@ from .lps import Lps, read_lps
 from .source import CoreSource, Entry, forbidden_in_core, read_core
 
 CORE = "model/core.mcrl2"
+# §3.5.6: the keywords of the mCRL2 grammar (202607.0), which no action may be named
+MCRL2_KEYWORDS = frozenset("""sort cons map var eqn act glob proc pbes init struct whr end lambda forall exists
+    div mod in delta tau sum block allow hide rename comm val mu nu true false dist Bool Pos Nat Int Real List Set
+    Bag FSet FBag""".split())
 INIT = "model/codegen-init.mcrl2"
 TOML = "model/codegen.toml"
 CATALOGUE = "catalogue"  # as the refusals name it; the directory is [project] catalogue (§3.6.9)
@@ -408,6 +412,7 @@ def _check_core(lps: Lps, src: CoreSource, cfg: Config, rep: _Report):
             rep.add("G4", CORE, "proc %s" % p, "§3.5.1", "a process other than Core")
     for what in forbidden_in_core(src):
         rep.add("G4", CORE, "proc Core", "§3.5.1", "%s in Core" % what)
+    seen_kw: set = set()
     for s in lps.summands:
         if s.n_actions == 0:
             rep.add("G4", CORE, "summand %s" % s.name, "§3.5.1", "a summand without an action (tau)")
@@ -417,6 +422,11 @@ def _check_core(lps: Lps, src: CoreSource, cfg: Config, rep: _Report):
             rep.add("G4", CORE, "summand %s" % s.name, "§3.5.1", "time (@)")
         if s.n_actions and not s.label.startswith("c_"):
             rep.add("G4", CORE, "summand %s" % s.name, "§3.5.6", "label %s does not start with c_" % s.label)
+        elif s.n_actions and s.label[2:] in MCRL2_KEYWORDS and s.label not in seen_kw:
+            seen_kw.add(s.label)
+            rep.add("G4", CORE, "summand %s" % s.name, "§3.5.6",
+                    "the vocabulary name %s of label %s is a reserved word of mCRL2, so no system can name the "
+                    "action c_%s | e_%s -> %s; rename the label" % ((s.label[2:], s.label) + (s.label[2:],) * 3))
     lps_labels = [s.label for s in lps.summands if s.n_actions]
     if src.labels and lps_labels != src.labels:
         k = next((i for i in range(min(len(src.labels), len(lps_labels))) if src.labels[i] != lps_labels[i]),

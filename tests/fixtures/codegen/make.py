@@ -72,6 +72,7 @@ CASES = {
     "g4-tau": ("G4", {"core": [("     + delta;\n", "     + (n > 7) -> tau . Core()\n     + delta;\n")]}),
     "g4-parameters-differ": ("G4", {"toml": [('[[parameter]]\nname = "w"\nrole = "config"\n\n[[parameter]]\nname = "n"\nrole = "scalar"\n',
                                               '[[parameter]]\nname = "n"\nrole = "scalar"\n\n[[parameter]]\nname = "w"\nrole = "config"\n')]}),
+    "g4-label-reserved-word": ("G4", {"core": [("c_finish", "c_end")], "toml": [('label = "c_finish"', 'label = "c_end"')]}),
     "g4-label-prefix": ("G4", {"core": [("c_finish", "finish")], "toml": [('label = "c_finish"', 'label = "finish"')]}),
     "g4-sum-variable-names-parameter": ("G4", {"core": [("sum x: Node . (x in RQ && run == 0 && deps(x) == []) -> c_fire(x, 0)",
                                                          "sum x: Node, run: Nat . (x in RQ && run == 0 && deps(x) == []) -> c_fire(x, run)")]}),

@@ -502,7 +502,9 @@ side; an instance composes them as `comm({c_fire | e_fire -> fire, ...})` and
 `allow({fire, ...})`. With `comm({a | e_a -> a})` and `allow({a})`, Core could
 still perform `a` alone, without the environment (checked on 2026-10-06: the
 uncommunicated `a` transitions appear in the state space). The vocabulary name,
-`fire`, is what properties, the action record and the generated code use.
+`fire`, is what properties, the action record and the generated code use. A vocabulary
+name that is a reserved word of mCRL2 (`end`, `block`, ...) cannot name the action,
+so such a label is G4.
 
 3.5.7. Action arguments are of accepted scalar sorts, id sorts, enumerations, and
 records and unions (§3.3.2) whose fields are of these sorts or lists of them, nested
@@ -1832,7 +1834,8 @@ small = ["a", "b"]        # one system for the instances a and b
 c = ["c"]
 
 [systems.ids.Job]         # one table per id sort that needs other than the defaults
-prefix = "J"              # the constants J0, J1, ... (default: the sort's first letter)
+prefix = "J"              # the constants J0, J1, ... (default: the sort's first letter, or its name when
+                          # another id sort has the same first letter and no prefix of its own)
 header = "jobs"           # an instance says `% @jobs 3` (default: the sort's name, lower case, with an s)
 bound = 2                 # the size when an instance of the group has no header
 ```
@@ -1845,7 +1848,14 @@ G6. In a group's systems every id sort of `id_sorts`, declared in Core as
 `sort S = struct c(p: Nat);`, becomes `sort S = struct P0 | ... | Pk;` with `c` and `p`
 kept as maps, where the size is the largest `% @<header> n` of the group's instances
 (or `bound` when one of them has none; neither is G6), and every `c(i)` in the
-instances' text becomes `Pi`.
+instances' text becomes `Pi`. When `c` or `p` is also used other than applied in Core, the
+environment or the observers (an environment parameter named `c`, say), mCRL2 refuses
+the variable as clashing with the map (checked on 2026-12-11: "The variable ins:Inst
+clashes with the user defined function ins:Nat -> Ins"), so every application of it,
+in every text of the system, is renamed to a fresh name (`c_`). In the probe system,
+an event's probe label is synchronised with the action the environment's `comm` names
+for `c_x | e_x` (§3.5.6 writes `x`; an environment may write `x_`), and probe.mcf
+reads that name.
 
 The text conventions the systems rely on: in an instance file, `@I` stands for its
 constant `i_<name>` of the sort `Inst`; Core holds the placeholder comment
