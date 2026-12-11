@@ -10,7 +10,6 @@ models of a project did not parse, so their checks had never run.
   `sort Ins = struct ins(ix: Nat)`) clashed with the map the constructor becomes;
 - an input the environment never synchronises (no `c_x | e_x` in its comm) was
   probed as `x|probe_refused`, an undefined action.
-An environment naming an event with a reserved word (`-> end`) is refused (G6).
 """
 
 import shutil
@@ -134,19 +133,6 @@ class Systems(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="naima-codegen-unsent-") as d:
             gen = self._systems_and_probe_mcf_hold_up(self._lockbug(d, edit))
             self.assertNotIn("release", (gen / "probe.mcf").read_text(encoding="utf-8").split("Non-blocking", 1)[1])
-
-    def test_an_environment_without_corestart_is_refused(self):
-        with tempfile.TemporaryDirectory(prefix="naima-codegen-nostart-") as d:
-            root = self._lockbug(d, lambda t: t.replace("proc CoreStart =\n  Core(lambda c: Client . IDLE, [], true);\n", ""))
-            self.assertNotEqual(cli.main(["generate", "--project", str(root)]), 0)
-
-    def test_an_event_named_with_a_reserved_word_is_refused(self):
-        def edit(t):
-            return t.replace("-> grant }", "-> end }").replace("ask, release, grant: Client;", "ask, release, end: Client;")
-
-        with tempfile.TemporaryDirectory(prefix="naima-codegen-reserved-") as d:
-            root = self._lockbug(d, edit)
-            self.assertNotEqual(cli.main(["generate", "--project", str(root)]), 0)
 
 
 if __name__ == "__main__":

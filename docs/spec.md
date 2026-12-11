@@ -505,7 +505,7 @@ uncommunicated `a` transitions appear in the state space). The vocabulary name,
 `fire`, is what properties, the action record and the generated code use. The
 environment may name the action otherwise (`block_` for `c_block`, whose vocabulary
 name is a reserved word of mCRL2); an environment that names it with a reserved word
-(`-> end`) is G6, since no system can declare it.
+(`-> end`) gets systems that do not linearise.
 
 3.5.7. Action arguments are of accepted scalar sorts, id sorts, enumerations, and
 records and unions (§3.3.2) whose fields are of these sorts or lists of them, nested

@@ -80,18 +80,6 @@ def finite_ids(core: str, bounds: list) -> tuple[str, list]:
     return core, ctors
 
 
-# the keywords of the mCRL2 grammar (202607.0), which no action may be named
-MCRL2_KEYWORDS = frozenset("""sort cons map var eqn act glob proc pbes init struct whr end lambda forall exists
-    div mod in delta tau sum block allow hide rename comm val mu nu true false dist Bool Pos Nat Int Real List Set
-    Bag FSet FBag""".split())
-
-
-def reserved_names(names: dict) -> list:
-    """(vocabulary label, action) for every event the environment's comm names with a
-    reserved word of mCRL2 (`c_end | e_end -> end`): no system can declare it."""
-    return sorted((x, a) for x, a in names.items() if a in MCRL2_KEYWORDS)
-
-
 def comm_names(env: str) -> dict:
     """{vocabulary label: action}: what the environment's `comm` names the result
     of `c_x | e_x` (§3.5.6 writes `x`; an environment may name it otherwise, as

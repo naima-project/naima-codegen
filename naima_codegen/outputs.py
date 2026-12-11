@@ -175,14 +175,6 @@ def _refinement(proj, model, tools):
     st = stepper.build(model, ref, core, proj.path(proj.m("codegen-init.mcrl2")).read_text(encoding="utf-8"), tools)
     env = proj.path(proj.m("env.mcrl2")).read_text(encoding="utf-8")
     names = systems.comm_names(env)
-    if not re.search(r"\bproc\s+CoreStart\b", env) and not re.search(r"[;\s]CoreStart(\s*\([^)]*\))?\s*=", env):
-        raise GeneratorError([Diagnostic("G6", proj.m("env.mcrl2"), "proc CoreStart", "§3.17",
-                                         "the environment declares no process CoreStart, which its system starts Core with")])
-    bad = systems.reserved_names(names)
-    if bad:
-        raise GeneratorError([Diagnostic("G6", proj.m("env.mcrl2"), "comm c_%s | e_%s -> %s" % (x, x, a), "§3.5.6",
-                                         "%s is a reserved word of mCRL2, so no system can declare it; name the "
-                                         "action otherwise (%s_)" % (a, a)) for x, a in bad])
     # an event the environment never synchronises cannot happen in the systems: no probe reads it
     synced = [t for t in ref.synced if not names or t[0] in names]
     out_sigs = [t for t in ref.out_sigs if not names or t[0] in names]

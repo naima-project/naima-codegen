@@ -9,8 +9,9 @@ Three defects kept the systems of §3.9.7 from linearising, so their checks neve
 (as `x_`), and probe.mcf read `x`: both now use the environment's name; two id sorts with one first letter (Prv, Per) both
 got `P0`: such sorts now default to their names as prefix; an environment variable named as an id sort's constructor or
 projection clashed with the map it becomes: its applications are renamed in the system. An input the environment never synchronises
-was probed as an undefined action: it is no longer probed. An environment naming an event with an mCRL2 reserved word
-(`c_end | e_end -> end`) is now G6, and so is an environment without `proc CoreStart`. `tests/test_codegen_systems.py` shows each. Generated probe systems and probe.mcf change for such models; no generated code does.
+was probed as an undefined action: it is no longer probed. Nothing new is refused: generated code is unchanged, and
+only `model/` files (probe.mcf, the probe systems, and the systems of models with clashing id names) differ, so every model
+needs `generate` once. `tests/test_codegen_systems.py` shows each. Generated probe systems and probe.mcf change for such models; no generated code does.
 
 ### A selector map over columns written in place is accepted
 
