@@ -135,6 +135,11 @@ class Systems(unittest.TestCase):
             gen = self._systems_and_probe_mcf_hold_up(self._lockbug(d, edit))
             self.assertNotIn("release", (gen / "probe.mcf").read_text(encoding="utf-8").split("Non-blocking", 1)[1])
 
+    def test_an_environment_without_corestart_is_refused(self):
+        with tempfile.TemporaryDirectory(prefix="naima-codegen-nostart-") as d:
+            root = self._lockbug(d, lambda t: t.replace("proc CoreStart =\n  Core(lambda c: Client . IDLE, [], true);\n", ""))
+            self.assertNotEqual(cli.main(["generate", "--project", str(root)]), 0)
+
     def test_an_event_named_with_a_reserved_word_is_refused(self):
         def edit(t):
             return t.replace("-> grant }", "-> end }").replace("ask, release, grant: Client;", "ask, release, end: Client;")
