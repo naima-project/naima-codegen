@@ -502,9 +502,10 @@ side; an instance composes them as `comm({c_fire | e_fire -> fire, ...})` and
 `allow({fire, ...})`. With `comm({a | e_a -> a})` and `allow({a})`, Core could
 still perform `a` alone, without the environment (checked on 2026-10-06: the
 uncommunicated `a` transitions appear in the state space). The vocabulary name,
-`fire`, is what properties, the action record and the generated code use. A vocabulary
-name that is a reserved word of mCRL2 (`end`, `block`, ...) cannot name the action,
-so such a label is G4.
+`fire`, is what properties, the action record and the generated code use. The
+environment may name the action otherwise (`block_` for `c_block`, whose vocabulary
+name is a reserved word of mCRL2); an environment that names it with a reserved word
+(`-> end`) is G6, since no system can declare it.
 
 3.5.7. Action arguments are of accepted scalar sorts, id sorts, enumerations, and
 records and unions (§3.3.2) whose fields are of these sorts or lists of them, nested
@@ -1855,7 +1856,8 @@ clashes with the user defined function ins:Nat -> Ins"), so every application of
 in every text of the system, is renamed to a fresh name (`c_`). In the probe system,
 an event's probe label is synchronised with the action the environment's `comm` names
 for `c_x | e_x` (§3.5.6 writes `x`; an environment may write `x_`), and probe.mcf
-reads that name.
+reads that name; an event the environment never synchronises cannot happen, and is
+neither allowed with a probe label nor read by probe.mcf.
 
 The text conventions the systems rely on: in an instance file, `@I` stands for its
 constant `i_<name>` of the sort `Inst`; Core holds the placeholder comment

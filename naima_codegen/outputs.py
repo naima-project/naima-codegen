@@ -175,8 +175,16 @@ def _refinement(proj, model, tools):
     st = stepper.build(model, ref, core, proj.path(proj.m("codegen-init.mcrl2")).read_text(encoding="utf-8"), tools)
     env = proj.path(proj.m("env.mcrl2")).read_text(encoding="utf-8")
     names = systems.comm_names(env)
+    bad = systems.reserved_names(names)
+    if bad:
+        raise GeneratorError([Diagnostic("G6", proj.m("env.mcrl2"), "comm c_%s | e_%s -> %s" % (x, x, a), "§3.5.6",
+                                         "%s is a reserved word of mCRL2, so no system can declare it; name the "
+                                         "action otherwise (%s_)" % (a, a)) for x, a in bad])
+    # an event the environment never synchronises cannot happen in the systems: no probe reads it
+    synced = [t for t in ref.synced if not names or t[0] in names]
+    out_sigs = [t for t in ref.out_sigs if not names or t[0] in names]
     files = {"model/core-refined.mcrl2": ref.refined, "model/core-probe.mcrl2": ref.probe,
-             "model/probe.mcf": probe_mcf(ref.out_sigs, ref.synced, names)}
+             "model/probe.mcf": probe_mcf(out_sigs, synced, names)}
     obs = proj.path(proj.m("observers.mcrl2")).read_text(encoding="utf-8")
     inst = {f.stem: f.read_text(encoding="utf-8") for f in sorted(proj.path(proj.m("instances")).glob("*.mcrl2"))}
     ids = systems.IdBounds(proj.cfg.id_sorts, proj.cfg.systems["ids"])
@@ -186,7 +194,7 @@ def _refinement(proj, model, tools):
         raise GeneratorError([Diagnostic("G6", TOML, "systems.groups", "§3.17", str(e))]) from None
     comm = []
     allow = (["probe_enabled", "probe_quiet", "probe_ambiguous"] + ["probe_deferred_%d" % k for k in range(len(ref.deferred))]
-             + sorted({"%s|%s" % (names.get(v, v), mk) for v, mk, _ in ref.synced}))
+             + sorted({"%s|%s" % (names.get(v, v), mk) for v, mk, _ in synced}))
     listed = []
     for g, members in grouped.items():
         ins = [(n, inst[n]) for n in members]

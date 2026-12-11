@@ -7,7 +7,10 @@ models of a project did not parse, so their checks had never run.
   probe system allowed `x|probe_refused`, an undefined action, and probe.mcf read `x`;
 - two id sorts with one first letter (Prv, Per) both got the constants P0, P1, ...;
 - an environment parameter named as an id sort's constructor (`ins` with
-  `sort Ins = struct ins(ix: Nat)`) clashed with the map the constructor becomes.
+  `sort Ins = struct ins(ix: Nat)`) clashed with the map the constructor becomes;
+- an input the environment never synchronises (no `c_x | e_x` in its comm) was
+  probed as `x|probe_refused`, an undefined action.
+An environment naming an event with a reserved word (`-> end`) is refused (G6).
 """
 
 import shutil
@@ -90,32 +93,55 @@ class Systems(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             _linearises(self, text, Path(d), "one")
 
+    def _lockbug(self, d: str, edit) -> Path:
+        root = Path(d)
+        shutil.copytree(LOCKBUG / "model", root / "model")
+        shutil.copyfile(LOCKBUG / "codegen.toml", root / "codegen.toml")
+        env = root / "model" / "env.mcrl2"
+        env.write_text(edit(env.read_text(encoding="utf-8")), encoding="utf-8")
+        return root
+
+    def _systems_and_probe_mcf_hold_up(self, root: Path) -> Path:
+        self.assertEqual(cli.main(["generate", "--project", str(root)]), 0)
+        gen = root / "generated" / "model"
+        for kind in ("model", "refined", "probe"):
+            lps = _linearises(self, (gen / "systems" / ("small-%s.mcrl2" % kind)).read_text(encoding="utf-8"), root, kind)
+        p = subprocess.run(["lps2pbes", "-f", str(gen / "probe.mcf"), str(lps), str(root / "probe.pbes")],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, "probe.mcf does not type-check on the probe system: " + p.stderr[:400])
+        return gen
+
     def test_a_probe_system_with_renamed_events_linearises_and_probe_mcf_reads_it(self):
-        with tempfile.TemporaryDirectory(prefix="naima-codegen-renamed-") as d:
-            root = Path(d)
-            shutil.copytree(LOCKBUG / "model", root / "model")
-            shutil.copyfile(LOCKBUG / "codegen.toml", root / "codegen.toml")
-            env = root / "model" / "env.mcrl2"
-            t = env.read_text(encoding="utf-8")
+        def edit(t):
             for x in ("ask", "release", "grant"):
                 t = t.replace("-> %s," % x, "-> %s_," % x).replace("-> %s }" % x, "-> %s_ }" % x)
             t = t.replace("ask, release, grant: Client;", "ask_, release_, grant_: Client;")
-            t = t.replace("allow({ pick, ask, release, grant", "allow({ pick, ask_, release_, grant_")
-            env.write_text(t, encoding="utf-8")
-            self.assertEqual(cli.main(["generate", "--project", str(root)]), 0)
-            gen = root / "generated" / "model"
-            mcf = (gen / "probe.mcf").read_text(encoding="utf-8")
-            self.assertIn("ask_(x0)|probe_refused", mcf)
-            for kind in ("model", "refined", "probe"):
-                lps = _linearises(self, (gen / "systems" / ("small-%s.mcrl2" % kind)).read_text(encoding="utf-8"),
-                                  root, kind)
+            return t.replace("allow({ pick, ask, release, grant", "allow({ pick, ask_, release_, grant_")
+
+        with tempfile.TemporaryDirectory(prefix="naima-codegen-renamed-") as d:
+            root = self._lockbug(d, edit)
+            gen = self._systems_and_probe_mcf_hold_up(root)
+            self.assertIn("ask_(x0)|probe_refused", (gen / "probe.mcf").read_text(encoding="utf-8"))
             from naima_codegen.checks import output_labels
             from naima_codegen.project import load
 
             self.assertEqual(output_labels(load(root)), {"grant_"})  # §3.9.5 reads the outputs under these names
-            p = subprocess.run(["lps2pbes", "-f", str(gen / "probe.mcf"), str(lps), str(root / "probe.pbes")],
-                               capture_output=True, text=True)
-            self.assertEqual(p.returncode, 0, "probe.mcf does not type-check on the probe system: " + p.stderr[:400])
+
+    def test_an_event_the_environment_never_sends_is_not_probed(self):
+        def edit(t):
+            return t.replace("         c_release | e_release -> release,\n", "").replace("pick, ask, release, grant", "pick, ask, grant")
+
+        with tempfile.TemporaryDirectory(prefix="naima-codegen-unsent-") as d:
+            gen = self._systems_and_probe_mcf_hold_up(self._lockbug(d, edit))
+            self.assertNotIn("release", (gen / "probe.mcf").read_text(encoding="utf-8").split("Non-blocking", 1)[1])
+
+    def test_an_event_named_with_a_reserved_word_is_refused(self):
+        def edit(t):
+            return t.replace("-> grant }", "-> end }").replace("ask, release, grant: Client;", "ask, release, end: Client;")
+
+        with tempfile.TemporaryDirectory(prefix="naima-codegen-reserved-") as d:
+            root = self._lockbug(d, edit)
+            self.assertNotEqual(cli.main(["generate", "--project", str(root)]), 0)
 
 
 if __name__ == "__main__":
