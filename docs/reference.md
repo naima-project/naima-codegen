@@ -97,7 +97,7 @@ The checks run on instances, one file each under `model/instances/`. A group put
 
 | key | type | meaning |
 | --- | --- | --- |
-| `prefix` | string | The constant names of the sort's ids, `J` giving `J0`, `J1` and so on. Default the sort's first letter. |
+| `prefix` | string | The constant names of the sort's ids, `J` giving `J0`, `J1` and so on. Default the sort's first letter, or the sort's name when another id sort has the same first letter and no prefix. |
 | `header` | string | The word an instance uses to say how many ids it has, as `% @jobs 3`. Default the sort's name in lower case with an `s`. |
 | `bound` | positive integer | The number of ids in a group whose instances do not say. |
 

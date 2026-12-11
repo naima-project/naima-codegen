@@ -280,6 +280,7 @@ class Refined:
     deferred: list  # summand names
     out_labels: list  # vocabulary names of the output labels
     synced: list = field(default_factory=list)  # (vocabulary label, marker, sorts): input probes taken with the event
+    out_sigs: list = field(default_factory=list)  # (vocabulary label, sorts) of the output labels, for probe.mcf
 
 
 @dataclass
@@ -400,7 +401,8 @@ def refine(core_text: str, policy: Policy, kinds: dict | None = None) -> Refined
     probe_text, probe_mcf, synced = _probe(ct, policy, refined_in, refined_out, q, defs + en_text, proc, body, gen, out_labels)
     init_suffix = "".join(", []" for _ in list_params)
     return Refined(refined_text, stepper_text, probe_text, probe_mcf, q, refined_in, refined_out, list_params,
-                   init_suffix, indexes, [s for s in policy.order if s in policy.defer], out_labels, synced)
+                   init_suffix, indexes, [s for s in policy.order if s in policy.defer], out_labels, synced,
+                   _out_sigs(ct))
 
 
 def _fun_def(name: str, args: list, psort: dict, res: str, body: str) -> str:
@@ -997,15 +999,22 @@ def _probe(ct: CoreText, policy: Policy, refined_in, refined_out, q, defs, proc,
             synced.append((voc, "probe_ambiguous_in", sorts))
     act_text = "act %s;\n" % ", ".join(acts)
     probe_text = gen + ct.head + defs + act_text + "\n" + proc + body(True, "".join("\n + " + e for e in extra)) + "\n" + ct.tail
-    out = " || ".join(_exists_act(lb, ss) for lb, ss in _out_sigs(ct))
-    bad = " && ".join("([true*][%s] false)" % _exists_act(voc, sorts, marker) for voc, marker, sorts in synced)
-    mcf = (_header_block("%") +
-           "%% Non-blocking, one summand per label, receptive, and every step ends, on the probe system.\n"
-           "([true*] !(<probe_enabled>true && <probe_quiet>true))\n"
-           "&& ([true*][probe_ambiguous] false)\n"
-           "&& %s\n"
-           "&& ([true*] mu X . [%s] X)\n" % (bad or "true", out))
-    return probe_text, mcf, synced
+    return probe_text, probe_mcf(_out_sigs(ct), synced), synced
+
+
+def probe_mcf(out_sigs: list, synced: list, names: dict | None = None) -> str:
+    """probe.mcf (§3.9.3, §3.9.6, §3.9.7) over the actions of the probe system:
+    a vocabulary label `x` is named as the environment's `comm` names the result
+    of `c_x | e_x` (`names`, §3.5.6; the label itself when absent)."""
+    names = names or {}
+    out = " || ".join(_exists_act(names.get(lb, lb), ss) for lb, ss in out_sigs)
+    bad = " && ".join("([true*][%s] false)" % _exists_act(names.get(voc, voc), sorts, marker) for voc, marker, sorts in synced)
+    return (_header_block("%") +
+            "%% Non-blocking, one summand per label, receptive, and every step ends, on the probe system.\n"
+            "([true*] !(<probe_enabled>true && <probe_quiet>true))\n"
+            "&& ([true*][probe_ambiguous] false)\n"
+            "&& %s\n"
+            "&& ([true*] mu X . [%s] X)\n" % (bad or "true", out or "false"))
 
 
 def _act(name: str, vs: list) -> str:

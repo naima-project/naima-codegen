@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Every generated system linearises
+
+Three defects kept the systems of §3.9.7 from linearising, so their checks never ran (found on a project's models, 11 Dec
+2026): the probe system allowed `x|probe_refused` when the environment names the result of `c_x | e_x` otherwise than `x`
+(as `x_`), and probe.mcf read `x`: both now use the environment's name; two id sorts with one first letter (Prv, Per) both
+got `P0`: such sorts now default to their names as prefix; an environment variable named as an id sort's constructor or
+projection clashed with the map it becomes: its applications are renamed in the system. An input the environment never synchronises
+was probed as an undefined action: it is no longer probed. Nothing new is refused: generated code is unchanged, and
+only `model/` files (probe.mcf, the probe systems, and the systems of models with clashing id names) differ, so every model
+needs `generate` once. `tests/test_codegen_systems.py` shows each. Generated probe systems and probe.mcf change for such models; no generated code does.
+
 ### A selector map over columns written in place is accepted
 
 A policy selector calling a map that returns no function (a walk over two columns, say) in a summand that writes those same

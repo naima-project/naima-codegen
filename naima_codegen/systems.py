@@ -40,8 +40,13 @@ class IdBounds:
 
     def __init__(self, id_sorts: list, conf: dict | None = None):
         conf = conf or {}
-        self.sorts = [(s, conf.get(s, {}).get("prefix", s[0]), conf.get(s, {}).get("header", s.lower() + "s"),
-                       conf.get(s, {}).get("bound")) for s in id_sorts]
+        # the default prefix is the sort's first letter, or its whole name when another id sort
+        # would get the same constants (Prv and Per: P0 declared twice)
+        given = [conf.get(s, {}).get("prefix") for s in id_sorts]
+        firsts = [g if g is not None else s[0] for s, g in zip(id_sorts, given)]
+        prefix = [g if g is not None else (s if firsts.count(s[0]) > 1 else s[0]) for s, g in zip(id_sorts, given)]
+        self.sorts = [(s, p, conf.get(s, {}).get("header", s.lower() + "s"), conf.get(s, {}).get("bound"))
+                      for s, p in zip(id_sorts, prefix)]
 
     def bounds(self, texts: list) -> list:
         """[(sort, prefix, size)] for the instances' texts."""
@@ -75,10 +80,55 @@ def finite_ids(core: str, bounds: list) -> tuple[str, list]:
     return core, ctors
 
 
+def comm_names(env: str) -> dict:
+    """{vocabulary label: action}: what the environment's `comm` names the result
+    of `c_x | e_x` (§3.5.6 writes `x`; an environment may name it otherwise, as
+    `x_`), so that the probe labels synchronised with an event are allowed, and
+    probe.mcf reads, under the name the system gives the event."""
+    return {m.group(1): m.group(2) for m in re.finditer(r"\bc_(\w+)\s*\|\s*e_\1\s*->\s*(\w+)", env)}
+
+
+def _rename_clashing_maps(core: str, env: str, observers, instances: list, ids: IdBounds):
+    """A finite id sort turns its constructor c and projection p into maps (finite_ids),
+    and mCRL2 refuses a variable named as a map ("The variable ins:Inst clashes with the
+    user defined function ins:Nat -> Ins"), though not one named as a constructor. When
+    c or p is also used other than applied, in Core, the environment or the observers,
+    every application of it is renamed to a fresh name, in every text of the system."""
+    texts = [core, env, observers or ""] + [t for _, t in instances]
+    for sort, _, _, _ in ids.sorts:
+        m = re.search(_RECORD % re.escape(sort), core)
+        if m is None:
+            continue
+        rest = core[:m.start()] + core[m.end():]
+        for name in (m.group(1), m.group(2)):
+            bare = re.compile(r"(?<![\w'])%s\b(?!\s*\()" % re.escape(name))
+            if not any(bare.search(_code(t)) for t in [rest, env, observers or ""]):
+                continue
+            fresh = name + "_"
+            while any(re.search(r"\b%s\b" % re.escape(fresh), t) for t in texts):
+                fresh += "_"
+            app = re.compile(r"(?<![\w'])%s(?=\s*\()" % re.escape(name))
+            core = app.sub(fresh, core)
+            if name == m.group(2):  # the projection's declaration is not an application
+                d = re.search(_RECORD % re.escape(sort), core)
+                core = core[:d.start(2)] + fresh + core[d.end(2):]
+            env = app.sub(fresh, env)
+            observers = app.sub(fresh, observers) if observers is not None else None
+            instances = [(n, app.sub(fresh, t)) for n, t in instances]
+            texts = [core, env, observers or ""] + [t for _, t in instances]
+    return core, env, observers, instances
+
+
+def _code(text: str) -> str:
+    """The text without its % comments."""
+    return re.sub(r"%[^\n]*", "", text)
+
+
 def assemble(core: str, env: str, instances: list, ids: IdBounds, *, init_suffix: str = "", observers: str | None = None,
              quiescent: str = "true", comm: list = (), allow: list = ()) -> str:
     """One system: instances is [(name, text)]; comm is [(core label, environment label, result)]."""
     texts = [t for _, t in instances]
+    core, env, observers, instances = _rename_clashing_maps(core, env, observers, instances, ids)
     core, ctors = finite_ids(core, ids.bounds(texts))
     obs_labels = []
     if observers is not None:

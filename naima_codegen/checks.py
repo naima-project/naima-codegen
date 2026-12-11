@@ -41,8 +41,14 @@ def read_aut(aut: Path):
 
 
 def output_labels(proj) -> set:
+    """The output labels as the systems name them: the vocabulary name `x` of `c_x`, or
+    what the environment's comm names `c_x | e_x` (§3.5.6, §3.17)."""
+    from .systems import comm_names
+
     man = json.loads((proj.gen_dir / "MANIFEST.json").read_text())
-    return {s["name"].split("#")[0][2:] for s in man["summands"] if s["kind"] == "output"}
+    env = proj.path(proj.m("env.mcrl2"))
+    names = comm_names(env.read_text(encoding="utf-8")) if env.is_file() else {}
+    return {names.get(x, x) for x in (s["name"].split("#")[0][2:] for s in man["summands"] if s["kind"] == "output")}
 
 
 def no_output_cycle(n: int, edges: list, outs: set) -> bool:
