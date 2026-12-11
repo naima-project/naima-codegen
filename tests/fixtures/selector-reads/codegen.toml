@@ -1,0 +1,37 @@
+# A selector map of the policy reading two columns the summand writes in place (lower.py, §3.4.8):
+# accepted, since a map returning no function is evaluated before any write.
+mcrl2_version = "202607.0"
+id_sorts = ["Job"]
+
+[project]
+backends = ["python"]
+python_package = "selector_reads"
+
+[widths]
+Nat = "u32"
+
+[[parameter]]
+name = "a"
+role = "column"
+
+[[parameter]]
+name = "b"
+role = "column"
+
+[[parameter]]
+name = "L"
+role = "frontier"
+
+[[action]]
+label = "c_add"
+kind = "input"
+args = ["job"]
+
+[[action]]
+label = "c_go"
+kind = "output"
+args = ["job"]
+
+[systems.ids.Job]
+prefix = "J"
+header = "jobs"

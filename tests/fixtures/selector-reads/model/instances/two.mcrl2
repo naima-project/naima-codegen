@@ -1,0 +1,2 @@
+% @jobs 2
+eqn I_jobs(@I) = 2;

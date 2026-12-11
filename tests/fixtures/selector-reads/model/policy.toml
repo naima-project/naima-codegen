@@ -1,0 +1,11 @@
+order = ["c_go"]
+
+maps = """
+map p_pick: List(Job) # (Job -> Bool) # (Job -> Bool) -> Job;
+var vl: List(Job); vj: Job; va, vb: Job -> Bool;
+eqn p_pick([], va, vb) = job(0);
+    p_pick(vj |> vl, va, vb) = if(va(vj) && !vb(vj), vj, p_pick(vl, va, vb));
+"""
+
+[select.c_go]
+j = { term = "p_pick(L, a, b)", when = "L != []" }

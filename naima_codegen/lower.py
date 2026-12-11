@@ -158,7 +158,10 @@ def plan_summand(types: Types, s, fun_params: set, fun_maps: dict | None = None)
         # before anything is written (§3.8.4).
         r = set()
         for x in walk(e):
-            if isinstance(x, App) and isinstance(x.head, Op) and x.head.name in fun_maps:
+            # A map returning no function (k None) is an ordinary value, evaluated
+            # before anything is written, like an index (a selector's walk over A
+            # in A's own index, say): it reads nothing when the writes run.
+            if isinstance(x, App) and isinstance(x.head, Op) and x.head.name in fun_maps and fun_maps[x.head.name][1] is not None:
                 fpos, k = fun_maps[x.head.name]
                 for j in fpos:
                     if j != k and j < len(x.args):

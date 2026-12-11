@@ -1,0 +1,4 @@
+% @act
+act o_both;
+% @summands
+  + sum j: Job . (a(j) && b(j)) -> o_both . Core()

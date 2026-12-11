@@ -1,0 +1,10 @@
+% A job added is marked in a; going, it moves from a to b. The policy picks the job by a map over a and b.
+sort Job = struct job(jx: Nat);
+act  c_add, c_go: Job;
+proc Core(a: Job -> Bool, b: Job -> Bool, L: List(Job)) =
+%@input
+    sum j: Job . (!a(j) && !b(j)) -> c_add(j) . Core(a = a[j -> true], L = j |> L)
+%@order 1
+  + sum j: Job . (L != [] && a(j) && !b(j)) -> c_go(j) . Core(a = a[j -> false], b = b[j -> true], L = tail(L))
+%@observers
+  + delta;

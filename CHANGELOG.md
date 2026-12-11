@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A selector map over columns written in place is accepted
+
+A policy selector calling a map that returns no function (a walk over two columns, say) in a summand that writes those same
+columns in place was refused with G10. Such a map is an ordinary value evaluated before any write (§3.4.8, §3.8.4); only
+in-place calls, maps returning a function, read when the writes run. `tests/test_codegen_selector_reads.py` and its fixture
+show it. The examples' manifest hashes change; no generated code does.
+
 ### Documentation and one-script reproduction
 
 The README presents the tool on its own: what it does, how to install it with the pinned versions, a quick start, the files a
