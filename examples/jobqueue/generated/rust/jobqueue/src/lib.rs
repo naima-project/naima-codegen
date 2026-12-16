@@ -335,6 +335,10 @@ impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
     pub fn default_value(&self) -> &V {
         &self.d
     }
+    /// How many entries differ from the default.
+    pub fn len(&self) -> usize {
+        self.m.len()
+    }
     /// The entries that differ from the default, in key order.
     pub fn entries(&self) -> Vec<(K, &V)> {
         let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();
@@ -693,6 +697,13 @@ mod rt {
     pub fn dq_head<X: Clone>(l: &std::collections::VecDeque<X>) -> Result<X, StepError> {
         l.front().cloned().ok_or(StepError::Undefined("head"))
     }
+    /// The heads where they are, for a read of one of their fields.
+    pub fn head_at<X>(l: &[X]) -> Result<&X, StepError> {
+        l.first().ok_or(StepError::Undefined("head"))
+    }
+    pub fn dq_at<X>(l: &std::collections::VecDeque<X>) -> Result<&X, StepError> {
+        l.front().ok_or(StepError::Undefined("head"))
+    }
     pub fn head<X>(l: Vec<X>) -> Result<X, StepError> {
         l.into_iter().next().ok_or(StepError::Undefined("head"))
     }
@@ -781,6 +792,13 @@ mod rt {
     /// head of a keyed list, or of its elements after q (`above`).
     pub fn kfirst<'a, X: Clone + 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<X, StepError> {
         i.next().cloned().ok_or(StepError::Undefined("head"))
+    }
+    /// The same two where they are, for a read of one of their fields.
+    pub fn kfirst_at<'a, X: 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<&'a X, StepError> {
+        i.next().ok_or(StepError::Undefined("head"))
+    }
+    pub fn klast_at<'a, X: 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<&'a X, StepError> {
+        i.next_back().ok_or(StepError::Undefined("rhead"))
     }
     /// rhead of a keyed list, or of its elements before q (`below`).
     pub fn klast<'a, X: Clone + 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<X, StepError> {

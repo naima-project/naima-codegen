@@ -61,6 +61,7 @@ program's own.
 | `label` | string, required | The action's label as written in the model, for example `c_start`. |
 | `kind` | string, required | `input` for an event the environment sends, `output` for an action the process decides. |
 | `args` | list of strings, required | The names of the action's arguments in the generated types. The list is empty for an action with no argument. |
+| `silent` | boolean, default false | On an output only: a step of the machine's own, which the Rust code takes without giving it back. |
 
 Every label of the model is listed once, with one exception: a label may be an input and an output with different numbers
 of arguments, which gives two entries.

@@ -198,5 +198,19 @@ class Foreign(unittest.TestCase):
         self.refused("G6", "rust_loop")
 
 
+class Emitting(unittest.TestCase):
+    def test_a_function_written_in_place_is_written_after_those_that_read_it(self):
+        from naima_codegen.expr import Var
+        from naima_codegen.rustback import _readers_first
+        a, b = ("gaps", Var("gaps", ("id", "X"))), ("heads", Var("gaps", ("id", "X")))
+        self.assertEqual([n for n, _ in _readers_first([a, b])], ["heads", "gaps"])
+        self.assertEqual([n for n, _ in _readers_first([b, a])], ["heads", "gaps"])
+
+    def test_a_field_of_a_head_is_read_where_it_is(self):
+        from naima_codegen.rustback import fields_in_place
+        self.assertEqual(fields_in_place("f(&((rt::head_ref(&s.l)?).a), ((rt::kfirst(s.m.values())?).k).c, rt::dq_head(&s.q)?)"),
+                         "f(&rt::head_at(&s.l)?.a, rt::kfirst_at(s.m.values())?.k.c.clone(), rt::dq_head(&s.q)?)")
+
+
 if __name__ == "__main__":
     unittest.main()

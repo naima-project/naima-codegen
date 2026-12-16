@@ -20,7 +20,7 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 _TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted",
         "foreign", "method"}
 _PARAM = {"name", "role", "repr", "width", "sort", "init", "key"}
-_ACTION = {"label", "kind", "args"}
+_ACTION = {"label", "kind", "args", "silent"}
 _OBS = {"name", "arg", "sort", "expr", "type"}
 _METHOD = {"name", "event", "answer", "doc"}
 _PROJECT_PATHS = {"model": "model", "generated": "generated", "catalogue": "catalogue", "properties": None}
@@ -125,6 +125,8 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
             problems.append((where, "§3.6.3", "label missing or not an identifier"))
         if a.get("kind") not in KINDS:
             problems.append((where, "§3.6.3", "kind %r is not input or output" % (a.get("kind"),)))
+        if "silent" in a and (not isinstance(a["silent"], bool) or a["silent"] and a.get("kind") != "output"):
+            problems.append((where, "§3.6.3", "silent is true or false, and true on an output only"))
         args = a.get("args")
         if not isinstance(args, list) or not all(isinstance(x, str) and _IDENT.match(x) for x in args):
             problems.append((where, "§3.6.3", "args must be a list of identifiers"))

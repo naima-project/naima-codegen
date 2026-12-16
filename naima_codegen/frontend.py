@@ -66,6 +66,7 @@ class Action:
     sorts: tuple
     kind: str
     args: list
+    silent: bool = False  # a step of the machine's own, not handed to the program (§3.6.3)
 
 
 @dataclass
@@ -681,7 +682,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
             rep.add("G6", TOML, w, "§3.6.3", "declared twice")
             continue
         matched[cands[0]] = a
-        model.actions.append(Action(label, cands[0][1], a.get("kind"), list(args)))
+        model.actions.append(Action(label, cands[0][1], a.get("kind"), list(args), bool(a.get("silent"))))
         for s in core_labels[cands[0]]:
             model.summand_kind[s.name] = a.get("kind")
     by_label: dict = {}

@@ -560,7 +560,10 @@ types. Every label of Core is listed and nothing else (error G6). A label may be
 declared by Core with two signatures only when one is an input and the other an
 output and their arities differ (`c_link` as an input with three arguments and as an
 output with two). It then has two `[[action]]` entries, and the front end tells them
-apart by their number of arguments. Any other overloading is G6.
+apart by their number of arguments. Any other overloading is G6. An output may be
+`silent = true`: a step of the machine's own, such as one turn of a work list, which the
+model shows and the Rust backend takes without adding it to the actions it gives back. The
+Python and TypeScript backends give it like any other.
 
 3.6.4. `id_sorts`: the names of the id sorts.
 

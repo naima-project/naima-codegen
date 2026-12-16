@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Silent steps
+
+An output declared `silent = true` (docs/spec.md §3.6.3) is a step of the machine's own: the Rust code takes it and does not
+give it back, so that a machine goes through a work list inside one answer.
+
+### A function written in place after what reads it
+
+Two functions found by hash, changed in one step, one reading the other's old value: the one read is now changed last.
+Before, the order of the parameters decided, and the reader could see the new value. Fields of a list's head are read where
+they are, and `HashFun` says how many entries it has.
+
 ### Keyed lists: ordered maps
 
 A list parameter kept sorted by a field of its elements, with no key twice (`repr = "keyed"`, `key = "<field>"`,

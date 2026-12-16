@@ -372,6 +372,10 @@ impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
     pub fn default_value(&self) -> &V {
         &self.d
     }
+    /// How many entries differ from the default.
+    pub fn len(&self) -> usize {
+        self.m.len()
+    }
     /// The entries that differ from the default, in key order.
     pub fn entries(&self) -> Vec<(K, &V)> {
         let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();
@@ -730,6 +734,13 @@ mod rt {
     pub fn dq_head<X: Clone>(l: &std::collections::VecDeque<X>) -> Result<X, StepError> {
         l.front().cloned().ok_or(StepError::Undefined("head"))
     }
+    /// The heads where they are, for a read of one of their fields.
+    pub fn head_at<X>(l: &[X]) -> Result<&X, StepError> {
+        l.first().ok_or(StepError::Undefined("head"))
+    }
+    pub fn dq_at<X>(l: &std::collections::VecDeque<X>) -> Result<&X, StepError> {
+        l.front().ok_or(StepError::Undefined("head"))
+    }
     pub fn head<X>(l: Vec<X>) -> Result<X, StepError> {
         l.into_iter().next().ok_or(StepError::Undefined("head"))
     }
@@ -818,6 +829,13 @@ mod rt {
     /// head of a keyed list, or of its elements after q (`above`).
     pub fn kfirst<'a, X: Clone + 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<X, StepError> {
         i.next().cloned().ok_or(StepError::Undefined("head"))
+    }
+    /// The same two where they are, for a read of one of their fields.
+    pub fn kfirst_at<'a, X: 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<&'a X, StepError> {
+        i.next().ok_or(StepError::Undefined("head"))
+    }
+    pub fn klast_at<'a, X: 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<&'a X, StepError> {
+        i.next_back().ok_or(StepError::Undefined("rhead"))
     }
     /// rhead of a keyed list, or of its elements before q (`below`).
     pub fn klast<'a, X: Clone + 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<X, StepError> {
@@ -2469,6 +2487,37 @@ def _keyed(model, st):
     return k
 
 
+_AT = {"head_ref": "head_at", "dq_head": "dq_at", "kfirst": "kfirst_at", "klast": "klast_at"}
+
+
+def fields_in_place(text: str) -> str:
+    """Reads of a field of a list's head, `((rt::head_ref(l)?).a).b`, without a copy of the whole head."""
+    out, done = [], 0
+    for hit in re.finditer(r"rt::(head_ref|dq_head|kfirst|klast)\(", text):
+        lo, hi, n = hit.start(), hit.end(), 1
+        if lo < done:
+            continue
+        while n:
+            n += {"(": 1, ")": -1}.get(text[hi], 0)
+            hi += 1
+        if text[hi] != "?":
+            continue
+        call = "rt::%s(%s" % (_AT[hit.group(1)], text[hit.end():hi + 1])
+        hi, fields = hi + 1, ""
+        while True:
+            if text[lo - 1] == "(" and text[hi] == ")" and not (text[lo - 2].isalnum() or text[lo - 2] in "_>"):
+                lo, hi = lo - 1, hi + 1
+                continue
+            f = re.match(r"\.[A-Za-z_]\w*(?![\w(])", text[hi:])
+            if f is None:
+                break
+            fields, hi = fields + f.group(0), hi + f.end()
+        if fields and lo >= done:
+            out += [text[done:lo], call, fields, "" if text[lo - 1] == "&" else ".clone()"]
+            done = hi
+    return "".join(out) + text[done:]
+
+
 def emit(model, st=None, package: str = "generated", workspace: bool = False) -> dict:
     """The files of <generated>/rust/<rust_crate>: {relative path: text}; with st (a
     `stepper.Stepper`), the stepper of the refined Core too (docs/spec.md §3.8)."""
@@ -2587,7 +2636,7 @@ def emit(model, st=None, package: str = "generated", workspace: bool = False) ->
     if model.config.foreign:  # no bytes are known for the program's own types (§3.6.10)
         if st is not None:
             out += _emit_stepper(em, model, st, inputs, outputs)
-        return {"src/lib.rs": "\n".join(out) + "\n"}
+        return {"src/lib.rs": fields_in_place("\n".join(out) + "\n")}
     out += em.emit_codec_types()
     out += ["/// The bytes of an entry (docs/spec.md §3.8.10).", "pub fn encode(entry: &Entry, out: &mut Vec<u8>) {",
             "    match entry {"]
@@ -2731,7 +2780,7 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
             writes.append((n, t))
     # A sorted per-id list is changed in place (docs/spec.md §3.10.6), after every other
     # value that reads the old state has been computed and before any is moved out of it.
-    for n, e in inplace:
+    for n, e in _readers_first(inplace):
         if n in em.hashes:  # found by hash (§3.10.9): no overlay is built to be copied
             em.apply_fe(e, "s.%s" % ident(n), scope, lines, "    ")
         else:
@@ -2910,9 +2959,32 @@ def _inplace(em, model, s, n, e, fps: set, watched) -> bool:
             continue
         late = m2 not in fps and m2 not in em.deques and (
             _set_inplace(em, model, m2, e2) is not None or (_movable(em, model, m2) and not (watched and m2 in watched)))
-        if late or m2 in srt.columns:
+        if late or m2 in srt.columns or (m2 in em.hashes and _reaches(em, s, n, m2)):
             return False
     return True
+
+
+def _reaches(em, s, n: str, to: str) -> bool:
+    """Whether the new value of n reads `to`, or a function found by hash whose new value does."""
+    values = dict(s.assigns)
+    seen, todo = {n}, [n]
+    while todo:
+        e = values[todo.pop()]
+        if _occurs(e, to):
+            return True
+        more = [m for m in values if m in em.hashes and m not in seen and _occurs(e, m)]
+        seen.update(more)
+        todo += more
+    return False
+
+
+def _readers_first(pairs: list) -> list:
+    """New values written in place, each after those that read the parameter it changes."""
+    left, out = list(pairs), []
+    while left:
+        k = next((k for k, (n, _) in enumerate(left) if not any(m != n and _occurs(e, n) for m, e in left)), 0)
+        out.append(left.pop(k))
+    return out
 
 
 def _apply_inplace(em, n: str, e, scope: dict, lines: list) -> None:
@@ -3112,9 +3184,10 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
                     "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
         labels.append(s.name)
         args = [em.expr(x, pscope) for x in s.args]
-        out.append("    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else ""))
+        if not a.silent:
+            out.append("    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else ""))
         out += _fire_body(em, m, s, dict(pscope), fps, st.watched)
-        out += ["    out.push(act);", "    Ok(true)", "}", ""]
+        out += ([] if a.silent else ["    out.push(act);"]) + ["    Ok(true)", "}", ""]
         outs.append("out%d" % j)
     out += ["const OUTS: [fn(&mut S, &mut Vec<Action>) -> Result<bool, StepError>; %d] = [%s];" % (len(outs), ", ".join(outs)), ""]
     out += firing_hook(labels) if coded else []
