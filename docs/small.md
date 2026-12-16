@@ -11,5 +11,17 @@ several processes in one file. Anything else is refused.
 `small/check_small.py <folder>...` walks the generated machine through every state of the folder's world, with everything
 that can happen to it, and compares it with the model's own transition system (strong bisimulation, `ltscompare`).
 
-Not done: no measure of its speed; a user map over a whole list copies as it goes; a projection of the wrong
+A sort the program names itself keeps its name (it may be any type that offers what a set does: a tree copied in one
+step, say). A map that changes a function, or a set, element after element along a list of everything is done in place, only
+where something changes; the few are looked up in the many. `some_<action>: List(...)` in a world gives the values the walk
+tries for an action whose values are too many.
+
+`small/wire.py <folder> <out.rs>` joins the machines of `<folder>/*`. `<folder>/wiring.txt` has a line for each machine,
+`name[keys] = folder.Process`, one machine for each value of its keys, made when first spoken to and let go when it is back
+as it began (`given`: the program makes it; `given(values)`: made for each thing it hears, and not kept), and a line for each
+thing said: `machine[keys].action(args) -> what hears it; ...`, `out` for what leaves, `for x in set` for several, and
+`in name(args) -> ...` for what comes in. A thing said that no line speaks of is refused. The module has one function,
+`tell(world, event, out)`: no clock, no random number, nothing read.
+
+Not done: `say` finds what may be said and `step` checks it again; the joined machines are not model-checked; a projection of the wrong
 constructor and the head of an empty list stop the program, as they have no value in the model.

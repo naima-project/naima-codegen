@@ -204,7 +204,8 @@ class Gen:
             if d is None or d[0] == 'struct': return t
             t = d
         return t
-    def ty(g, t):
+    def ty(g, t):                                              # a sort the world names keeps its name: the program may give its own type
+        if isinstance(t, str) and t in g.w.sorts and t not in g.m.sorts: return t
         t = g.res(t)
         if isinstance(t, str): return {'Bool': 'bool', 'Nat': 'u64', 'Pos': 'u64'}.get(t, t)
         if t[0] == 'FSet': return f'BTreeSet<{g.ty(t[1])}>'
@@ -269,6 +270,7 @@ class Gen:
             if x in g.con: return f'{g.con[x][0]}::{rn(x)}'
             return f'w.{rn(x)}()' if x in g.w.maps and x not in g.m.maps else f'{rn(x)}(w)'
         if k == 'set':
+            if not e[1]: return 'Default::default()'
             return f'BTreeSet::from([{", ".join(g.own_(x, v, t[1]) for x in e[1])}])'
         if k == 'list': return f'vec![{", ".join(g.own_(x, v, t[1]) for x in e[1])}]'
         if k == 'lam':                                        # only a constant function, at the start
@@ -282,9 +284,9 @@ class Gen:
             if f == 'Int2Nat': return g.own_(a[0], v, NAT)
             if f == 'tail': return f'{rcv(g.ref(a[0], v))}[1..].to_vec()'
             if f in g.proj or f in ('head', 'rhead'): r = g.ref(e, v); return f'*{r}' if g.copy(t) else f'{r}.to_vec()' if g.islist(t) else f'{r}.clone()'
-            if f in g.m.maps:
+            if f in g.m.maps and not g.own:
                 return f'{rn(f)}(w, {", ".join(g.ref(x, v, at) for x, at in zip(a, g.args(("prod", g.m.maps[f][1]))))})'
-            return f'w.{rn(f)}({", ".join(g.ref(x, v, at) for x, at in zip(a, g.w.maps[f][1]))})'
+            return f'w.{rn(f)}({", ".join(g.ref(x, v, at) for x, at in zip(a, (g.m.maps if g.own else g.w.maps)[f][1]))})'
         if k == 'un':
             if e[1] == '#':
                 s = e[2]; st = g.of(s, v)
@@ -320,13 +322,15 @@ class Gen:
     # the elements of a set, by reference
     def iter(g, e, v, t=None):
         e = g.inline(e); t = t or g.of(e, v)
+        if e[0] == 'op' and e[1] == '*' and e[3][0] == 'set' and e[2][0] != 'set': e = ('op', '*', e[3], e[2])   # the few are looked up in the many
+        if e[0] == 'op' and e[1] == '*' and all(g.plain(z, v) and not g.ours(z, v) for z in e[2:]): return f'meet({g.ref(e[2], v)}, {g.ref(e[3], v)})'
         if e[0] == 'op' and e[1] in '*-':
             x = g.new(); v2 = {**v, x: (t[1], f'(**{x})', f'(*{x})')} if not g.copy(g.res(t[1])) else {**v, x: (t[1], f'**{x}', f'*{x}')}
             c = ('op', 'in', ('id', x), e[3]); return f'{g.iter(e[2], v, t)}.filter(|{x}| {g.yes(c if e[1] == "*" else neg(c), v2)})'
         if e[0] == 'set' and not e[1]: return f'[].iter()'
         if e[0] == 'set': return f'[{", ".join(g.own_(x, v, t[1]) for x in e[1])}].iter()'
         return f'{rcv(g.ref(e, v, t))}.iter()'
-    def new(g): g.fresh += 1; return f'x{g.fresh}'
+    def new(g): g.fresh += 1; return f'x_{g.fresh}'
     # a condition
     def yes(g, e, v):
         e = g.inline(e); k = e[0]
@@ -341,8 +345,8 @@ class Gen:
             if f == 'if': return f'(if {g.yes(a[0], v)} {{ {g.yes(a[1], v)} }} else {{ {g.yes(a[2], v)} }})'
             if f in g.rec: s, c, n = g.rec[f]; return f'matches!({g.ref(a[0], v)}, {s}::{rn(c)}{"(..)" if n else ""})'
             if f in g.proj: return f'*{g.ref2(e, v)}'
-            if f in g.m.maps: return f'{rn(f)}(w, {", ".join(g.ref(x, v, at) for x, at in zip(a, g.m.maps[f][1]))})'
-            return f'w.{rn(f)}({", ".join(g.ref(x, v, at) for x, at in zip(a, g.w.maps[f][1]))})'
+            if f in g.m.maps and not g.own: return f'{rn(f)}(w, {", ".join(g.ref(x, v, at) for x, at in zip(a, g.m.maps[f][1]))})'
+            return f'w.{rn(f)}({", ".join(g.ref(x, v, at) for x, at in zip(a, (g.m.maps if g.own else g.w.maps)[f][1]))})'
         o, a, b = e[1:]
         if o in ('&&', '||'): return f'({g.yes(a, v)} {o} {g.yes(b, v)})'
         if o == '=>': return f'(!({g.yes(a, v)}) || {g.yes(b, v)})'
@@ -357,6 +361,10 @@ class Gen:
         if o in ('==', '!='):
             n = '!' if o == '!=' else ''
             for x, y in ((a, b), (b, a)):
+                if y == ('set', []) and x[0] == 'op' and x[1] == '*' and all(g.plain(z, v) for z in x[2:]):
+                    own = [g.ours(z, v) for z in x[2:]]     # the program's own type: looked up, not walked
+                    if any(own): i = own.index(True); return f'{"" if n else "!"}{g.ref(x[3-i], v)}.iter().any(|x| {g.ref(x[2+i], v)}.contains(x))'.replace('&self', 'self')
+                    return f'{n}apart({g.ref(x[2], v)}, {g.ref(x[3], v)})'
                 if y in (('set', []), ('list', [])): return f'{n}{g.iter(x, v)}.next().is_none()' if g.isset(t) else f'{n}{rcv(g.ref(x, v))}.is_empty()'
             if t == BOOL: return f'({g.yes(a, v)} {o} {g.yes(b, v)})'
             return f'({g.own_(a, v)} {o} {g.own_(b, v)})' if t == NAT else f'({g.ref(a, v, t)} {o} {g.ref(b, v, t)})'
@@ -368,6 +376,8 @@ class Gen:
         return f'(match {g.ref(a[0], v)} {{ {s}::{rn(c)}({ps}) => x{", _ => unreachable!()" if n > 1 else ""} }})'
     def call0(g, x): return f'w.{rn(x)}()' if x not in g.m.maps else f'{rn(x)}(w)'
     def bind(g, n, t, v): t = g.res(t); return {**v, n: (t, f'*{rn(n)}' if g.copy(t) else rn(n), rn(n))}
+    def ours(g, e, v): return e[0] == 'id' and len(v[e[1]]) > 3 and v[e[1]][3] in g.w.sorts
+    def plain(g, e, v): return e[0] == 'id' and e[1] in v or e[0] == 'app' and e[1] in v
     # where a variable's values come from: a set it must be in, or a function that must hold something for it
     def source(g, vs, cs, v):
         left = {n for n, _ in vs}
@@ -386,10 +396,22 @@ class Gen:
         raise TypeError(f'nothing says where {[n for n, _ in vs]} come from in {cs}')
     def cs(g, es): return [y for x in es for y in (lambda i: g.cs(flat(i)) if i[0] == 'op' and i[1] == '&&' else [i])(g.inline(x))]
     def search(g, vs, es, v, then):
-        es = g.cs(es)
+        es = g.cs(es); left = {n for n, _ in vs}
         if not vs: return then(v, es)
-        n, t, it, c = g.source(vs, es, v); v2 = g.bind(n, t, v)
-        return f'{it}.any(|{rn(n)}| {g.search([x for x in vs if x[0] != n], [e for e in es if e is not c], v2, then)})'
+        known = [e for e in es if not free(e) & left]
+        if known: return ' && '.join([g.yes(e, v) for e in known] + [g.search(vs, [e for e in es if e not in known], v, then)])
+        for e in es:
+            if e[0] == 'op' and e[1] == '||':
+                a = flat(e, '||'); q = [x for x in a if not free(x) & left]; r = [x for x in a if free(x) & left]; o = [x for x in es if x is not e]
+                if q and r:
+                    q = q[0] if len(q) == 1 else ('op', '||', q[0], q[1]); r2 = r[0]
+                    for x in r[1:]: r2 = ('op', '||', r2, x)
+                    return f'(if {g.yes(q, v)} {{ {g.search(vs, o, v, then)} }} else {{ {g.search(vs, o + [r2], v, then)} }})'
+        n, t, it, c = g.source(vs, es, v); v2 = g.bind(n, t, v); used = [c]
+        if c:
+            two = [x for x in es if x[0] == 'op' and x[1] == 'in' and x[2] == ('id', n) and g.plain(x[3], v) and not free(x[3]) & left]
+            if len(two) > 1: it = f'meet({g.ref(two[0][3], v)}, {g.ref(two[1][3], v)})'; used = two[:2]
+        return f'{it}.any(|{rn(n)}| {g.search([x for x in vs if x[0] != n], [e for e in es if not any(e is u for u in used)], v2, then)})'
 
     def sorts(g, mod):
         out = []
@@ -405,6 +427,8 @@ class Gen:
             ats, rt = ([], t) if t[0] != 'fun' else (t[1], t[2]); q = mod.eqns[f]
             if not method and len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and f not in free(q[0][2]): continue
             pt = lambda a: f'&[{g.ty(g.res(a)[1])}]' if g.islist(g.res(a)) else f'&{g.ty(a)}'
+            if not method and g.fold(f): continue
+            if (l := g.gather(f, ats, rt, pt)): out.append(l); continue
             b = []
             for ps, c, r, vt in q:
                 v, pre, n = {}, [], 0
@@ -424,29 +448,80 @@ class Gen:
             last = b[-1].rstrip().endswith(';')
             out.append(f'    pub fn {rn(f)}({"&self" if method else "w: &World"}{", " if sg else ""}{sg}) -> {g.ty(rt)} {{\n' + ('        let w = self;\n' if method else '') + '\n'.join(b) + ('' if last else '\n        unreachable!()') + '\n    }')
         return out
+    # a map that gathers something from each element of a list: f(.., []) = empty, f(.., x |> l) = E ++ f(.., l), or +
+    def gather(g, f, ats, rt, pt):
+        q = g.m.eqns.get(f, [])
+        if len(q) != 2 or q[0][1] or q[1][1]: return None
+        i = [k for k, p in enumerate(q[1][0]) if p[0] == 'op' and p[1] == '|>']; R = q[1][2]
+        if len(i) != 1 or q[0][0][i[0]] != ('list', []) or q[0][2] not in (('list', []), ('set', [])) or R[0] != 'op' or R[1] not in ('++', '+'): return None
+        i = i[0]; ps = q[1][0]; x, l = ps[i][2][1], ps[i][3][1]
+        if R[3] != ('app', f, ps[:i] + [('id', l)] + ps[i+1:]) or any(p[0] != 'id' for k, p in enumerate(ps) if k != i): return None
+        v = {}
+        for k, (p, a) in enumerate(zip(ps, ats)): v = g.bind(x, g.res(a)[1], v) if k == i else g.bind(p[1], a, v)
+        def put(e):
+            e = g.inline(e)
+            if e in (('list', []), ('set', [])): return ''
+            if e[0] == 'app' and e[1] == 'if': return f'if {g.yes(e[2][0], v)} {{ {put(e[2][1])} }} else {{ {put(e[2][2])} }}'
+            if e[0] == 'list': return ' '.join(f'got.push({g.own_(y, v, g.res(rt)[1])});' for y in e[1])
+            return f'got.extend({g.iter(e, v, g.res(rt))}.cloned());' if g.isset(g.res(rt)) else f'got.extend({g.own_(e, v, rt)});'
+        sg = ', '.join(f'{rn(p[1]) if k != i else "l"}: {pt(a)}' for k, (p, a) in enumerate(zip(ps, ats)))
+        return f'    pub fn {rn(f)}(w: &World, {sg}) -> {g.ty(rt)} {{\n        let mut got = {"BTreeSet" if g.isset(g.res(rt)) else "Vec"}::new(); for {rn(x)} in l {{ {put(R[2])} }} got\n    }}'
+    # a map that goes through a list changing a function at some elements: f(h, .., []) = h, f(h, .., x |> l) = f(if(C, h[x -> E], h), .., l).
+    # Over a list of everything it is done in place, at the elements C names: its variables, C and E
+    def fold(g, f):
+        q = g.m.eqns.get(f, [])
+        if len(q) != 2 or q[0][1] or q[1][1] or not q[1][0] or q[0][0][-1] != ('list', []) or q[1][0][-1][:2] != ('op', '|>'): return None
+        ps = q[1][0]; x, l = ps[-1][2][1], ps[-1][3][1]; R = q[1][2]
+        if q[0][2] != q[0][0][0] or R[0] != 'app' or R[1] != f or R[2][1:] != ps[1:-1] + [('id', l)]: return None
+        h = ps[0]; e = R[2][0]; c = []
+        if e[0] == 'app' and e[1] == 'if' and e[2][2] == h: c = flat(e[2][0]); e = e[2][1]
+        if e[0] != 'upd' or e[1] != h or e[2] != ('id', x) or e[3][0] != 'op' or e[3][1] not in '+-' or e[3][2] != ('app', h[1], [('id', x)]): return None
+        return [p[1] for p in ps[:-1]], x, c, e[3][1], e[3][3]
+    # how a value of the process changes, as steps done in place: (worked out before, done after); None when it is made anew
+    def change(g, k, e, v, guard, now, late):
+        tk = v[k][0]; p = f'self.{rn(k)}'; me = ('id', k)
+        if e == me: return True
+        def let(x): now.append(f'let n{len(now)} = {x};'); return f'n{len(now)-1}'
+        when = lambda x, none: f'if {guard} {{ {x} }} else {{ {none} }}' if guard else x
+        if e[0] == 'app' and e[1] == 'if' and len(e[2]) == 3:
+            c = g.yes(e[2][0], v); a, b = e[2][1], e[2][2]; n = (len(now), len(late))
+            if g.change(k, a, v, f'{guard} && {c}' if guard else c, now, late) and g.change(k, b, v, f'{guard} && !({c})' if guard else f'!({c})', now, late): return True
+            del now[n[0]:], late[n[1]:]; return False
+        if e[0] == 'op' and e[1] in '+-' and g.isset(tk):
+            if not g.change(k, e[2], v, guard, now, late) or k in free(e[3]): return False
+            n = let(when(f'{g.iter(e[3], v, tk)}.cloned().collect::<Vec<_>>()', 'vec![]'))
+            late.append(f'for y in {n} {{ {p}.{"insert(y)" if e[1] == "+" else "remove(&y)"}; }}'); return True
+        if e[0] == 'upd':
+            if not g.change(k, e[1], v, guard, now, late): return False
+            s = e[3]; at = g.own_(e[2], v, tk[1][0])
+            if s[0] == 'op' and s[1] in '+-' and s[2] == ('app', k, [e[2]]):
+                n = let(when(f'({at}, {g.iter(s[3], v, g.res(tk[2]))}.cloned().collect::<Vec<_>>())', f'({at}, vec![])'))
+                late.append(f'for y in {n}.1 {{ {p}.{"add" if s[1] == "+" else "cut"}({n}.0.clone(), y); }}' if s[1] == '+' else f'for y in {n}.1 {{ {p}.cut(&{n}.0, &y); }}'); return True
+            if e[1] != me and k in free(s): return False
+            n = let(when(f'Some(({at}, {g.own_(s, v, tk[2])}))', 'None')); late.append(f'if let Some((x, y)) = {n} {{ {p}.put(x, y); }}'); return True
+        if e[0] == 'app' and e[1] in g.m.maps and (f := g.fold(e[1])):
+            if not g.change(k, e[2][0], v, guard, now, late): return False
+            ps, x, c, o, s = f; z = g.new(); sb = {**dict(zip(ps, e[2])), ps[0]: me, x: ('id', z)}; c, s = subst(c, sb), subst(s, sb); T = tk[1][0]
+            it, u = (f'{p}.keys()', None) if o == '-' and not c else g.source([(z, T)], g.cs(c), v)[2:]
+            v2 = g.bind(z, T, v); c = ' && '.join(g.yes(y, v2) for y in g.cs(c) if y is not u and y != u) or 'true'
+            n = let(when(f'{{ let mut got = vec![]; for {z} in {it} {{ if {c} {{ for y in {g.iter(s, v2, g.res(tk[2]))} {{ got.push(({z}.clone(), y.clone())); }} }} }} got }}', 'vec![]'))
+            late.append(f'for (x, y) in {n} {{ {p}.{"add(x, y)" if o == "+" else "cut(&x, &y)"}; }}'); return True
+        return False
     # what follows an action: the actions still to be said, then the process again
     def after(g, b, v, ps, me):
-        if b[0] == 'if': return f'if {g.yes(b[1], v)} {{ {g.after(b[2], v, ps, me)} }} else {{ {g.after(b[3], v, ps, me) if b[3] else "self.over = true;"} }}'
-        if b[0] == 'act': return f'self.then.push_back({g.mk(b[1], b[2], v)}); {g.after(b[3], v, ps, me)}'
+        if b[0] == 'if': return f'if {g.yes(b[1], v)} {{ {g.after(b[2], v, ps, me)} }} else {{ {g.after(b[3], v, ps, me) if b[3] else "self._over = true;"} }}'
+        if b[0] == 'act': return f'self._then.push_back({g.mk(b[1], b[2], v)}); {g.after(b[3], v, ps, me)}'
         n, a = b[1], b[2]
-        if n == 'delta': return 'self.over = true;'
+        if n == 'delta': return 'self._over = true;'
         if n != me:
             q, ss = g.m.procs[n]; assert len(ss) == 1; s = {p: x for (p, _), (_, x) in zip(q, a)}
             return g.after(subst(ss[0], s), v, ps, me)
         a = [(k or ps[i][0], e) for i, (k, e) in enumerate(a)]; t = dict(ps); late, now = [], []
         for k, e in a:
-            x = ('id', k)
-            if e == x: continue
-            p = f'self.{rn(k)}'; tk = g.res(t[k])
-            if e[0] == 'op' and e[1] in '+-' and e[2] == x and e[3][0] == 'set' and g.isset(tk):
-                for y in e[3][1]: now.append(f'let n{len(now)} = {g.own_(y, v, tk[1])};'); late.append(f'{p}.{"insert" if e[1] == "+" else "remove"}({"" if e[1] == "+" else "&"}n{len(now)-1});')
-            elif e[0] == 'upd' and e[1] == x and e[3][0] == 'op' and e[3][1] in '+-' and e[3][2] == ('app', k, [e[2]]) and e[3][3][0] == 'set':
-                for y in e[3][3][1]:
-                    now.append(f'let n{len(now)} = {g.own_(e[2], v, tk[1][0])};'); now.append(f'let n{len(now)} = {g.own_(y, v, g.res(tk[2])[1])};')
-                    late.append(f'{p}.{"add" if e[3][1] == "+" else "cut"}({"" if e[3][1] == "+" else "&"}n{len(now)-2}, {"" if e[3][1] == "+" else "&"}n{len(now)-1});')
-            elif e[0] == 'upd' and e[1] == x:
-                now.append(f'let n{len(now)} = {g.own_(e[2], v, tk[1][0])};'); now.append(f'let n{len(now)} = {g.own_(e[3], v, tk[2])};'); late.append(f'{p}.put(n{len(now)-2}, n{len(now)-1});')
-            else: now.append(f'let n{len(now)} = {g.own_(e, v, tk)};'); late.append(f'{p} = n{len(now)-1};')
+            n = (len(now), len(late))
+            if g.change(k, e, v, None, now, late): continue
+            del now[n[0]:], late[n[1]:]
+            now.append(f'let n{len(now)} = {g.own_(e, v, t[k])};'); late.append(f'self.{rn(k)} = n{len(now)-1};')
         return ' '.join(now + late)
     def mk(g, n, a, v): return f'Act::{rn(n)}' + (f'({", ".join(g.own_(x, v, t) for x, t in zip(a, g.args(g.m.acts[n])))})' if a else '')
     def summands(g, me):
@@ -458,7 +533,7 @@ class Gen:
             yield vs, c, s
     def proc(g, me, out):
         ps = g.m.procs[me][0]; v = {}
-        for n, t in ps: v[n] = (g.res(t), f'self.{rn(n)}', f'&self.{rn(n)}' if not g.islist(g.res(t)) else f'&self.{rn(n)}[..]')
+        for n, t in ps: v[n] = (g.res(t), f'self.{rn(n)}', f'&self.{rn(n)}' if not g.islist(g.res(t)) else f'&self.{rn(n)}[..]', *([t] if isinstance(t, str) else []))
         f = ', '.join(f'pub {rn(n)}: {g.ty(t)}' for n, t in ps)
         step, vis = {}, []
         for vs, c, s in g.summands(me):
@@ -481,13 +556,13 @@ class Gen:
             k = len(g.args(g.m.acts[n])); arms.append(f'            Act::{rn(n)}{"(" + ", ".join(f"a{i}" for i in range(k)) + ")" if k else ""} => {{\n' + '\n'.join(b) + '\n            }')
         new = ', '.join(f'{rn(n)}: {g.ty(t)}' for n, t in ps); R = f'''
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct {me} {{ {f}{", " if f else ""}then: VecDeque<Act>, over: bool }}
+pub struct {me} {{ {f}{", " if f else ""}_then: VecDeque<Act>, _over: bool }}
 impl {me} {{
-    pub fn new({new}) -> Self {{ {me} {{ {", ".join(rn(n) for n, _ in ps)}{", " if ps else ""}then: VecDeque::new(), over: false }} }}
+    pub fn new({new}) -> Self {{ {me} {{ {", ".join(rn(n) for n, _ in ps)}{", " if ps else ""}_then: VecDeque::new(), _over: false }} }}
     /// What happened, or what was said: false when it cannot be now.
     pub fn step(&mut self, w: &World, a: &Act) -> bool {{
-        if self.over {{ return false; }}
-        if let Some(x) = self.then.front() {{ if x != a {{ return false; }} self.then.pop_front(); return true; }}
+        if self._over {{ return false; }}
+        if let Some(x) = self._then.front() {{ if x != a {{ return false; }} self._then.pop_front(); return true; }}
         match a {{
 {chr(10).join(arms)}
             #[allow(unreachable_patterns)]
@@ -497,8 +572,8 @@ impl {me} {{
     }}
     /// Each thing it may say now, in the specification's order, until `f` takes one.
     pub fn may(&self, w: &World, f: &mut dyn FnMut(Act) -> bool) {{
-        if let Some(x) = self.then.front() {{ f(x.clone()); return; }}
-        if self.over {{ return; }}
+        if let Some(x) = self._then.front() {{ f(x.clone()); return; }}
+        if self._over {{ return; }}
 {chr(10).join(vis)}
     }}
     /// The next thing it says, done.
@@ -533,6 +608,9 @@ impl<K: Ord + Clone, V: Ord + Clone> Fun<K, V> {
     pub fn cut(&mut self, k: &K, x: &V) { if let Some(s) = self.m.get_mut(k) { s.remove(x); if s.is_empty() { self.m.remove(k); } } }
     pub fn set(mut self, k: K, s: BTreeSet<V>) -> Self { self.put(k, s); self }
 }
+/// Nothing in both; what is in both, looking from the smaller.
+pub fn apart<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; !a.iter().any(|x| b.contains(x)) }
+pub fn meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; a.iter().filter(move |x| b.contains(*x)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
 '''
@@ -540,7 +618,7 @@ pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
-    m, w = load(d, world); g = Gen(m, w); none = Model(); gw = Gen(w, none, True); fc = faces(d+'/faces.txt')
+    m, w = load(d, world); g = Gen(m, w); none = Model(); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, none, True); fc = faces(d+'/faces.txt')
     ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', 'use super::super::fun::*;',
         *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), '}'])
     done, out = set(), []
@@ -559,6 +637,8 @@ def walk(d, world, name, start):
             out.append(f'fn all_{n}() -> Vec<{R}> {{ let mut r = vec![]; {" ".join(al)} r }} fn show_{n}(x: &{R}) -> String {{ match x {{ {", ".join(sh)} }} }}')
         elif t[0] == 'FSet':
             k = show(t[1]); out.append(f'fn all_{n}() -> Vec<{R}> {{ let a = all_{k}(); (0..1usize << a.len()).map(|b| a.iter().enumerate().filter(|(i, _)| b >> i & 1 == 1).map(|(_, x)| x.clone()).collect()).collect() }} fn show_{n}(x: &{R}) -> String {{ format!("{{{{{{}}}}}}", x.iter().map(|y| show_{k}(y)).collect::<Vec<_>>().join(", ")) }}')
+        elif t[0] == 'List':
+            k = show(t[1]); out.append(f'fn all_{n}() -> Vec<{R}> {{ unimplemented!() }} fn show_{n}(x: &{R}) -> String {{ format!("[{{}}]", x.iter().map(|y| show_{k}(y)).collect::<Vec<_>>().join(", ")) }}')
         else: raise TypeError(f'walk: {t}')
         return n
     proc, vals = start; t = Toks(vals + ')'); vs = seqto(t, ')'); pars = m.procs[proc][0]
@@ -566,7 +646,9 @@ def walk(d, world, name, start):
     mine = {x for x in re.findall(r'\w+', ' '.join(str(b) for b in m.procs[proc][1]))} & set(m.acts)
     for a in sorted(mine):
         ks = [show(x) for x in g.args(m.acts[a])]; xs = [f'y{i}' for i in range(len(ks))]
-        go.append(''.join(f'for {x} in all_{k}() {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}' + (f'({", ".join(x + ".clone()" for x in xs)})' if xs else '') + f', {str(a in fc[proc]).lower()});' + ' }' * len(xs))
+        if f'some_{a}' in some and a in fc[proc]: go.append(f'for a in said.iter() {{ if matches!(a, Act::{rn(a)}(..)) {{ try_(a.clone(), true); }} }}')
+        elif f'some_{a}' in some: go.append(f'for y0 in {g.own_(some[f"some_{a}"][0][2], {}, ("List", m.acts[a]))} {{ try_(Act::{rn(a)}(y0.clone()), {str(a in fc[proc]).lower()}); }}')      # too many to try: some
+        else: go.append(''.join(f'for {x} in all_{k}() {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}' + (f'({", ".join(x + ".clone()" for x in xs)})' if xs else '') + f', {str(a in fc[proc]).lower()});' + ' }' * len(xs))
         sa.append(f'Act::{rn(a)}' + (f'({", ".join(xs)}) => format!("{a}({", ".join(["{}"] * len(xs))})", {", ".join(f"show_{k}({x})" for x, k in zip(xs, ks))})' if xs else f' => "{a}".to_string()'))
     return ws, f"""#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]
 use std::collections::*; use super::{{fun::*, {name}::*, world::{name}::*}};
