@@ -8,7 +8,8 @@ A list parameter kept sorted by a field of its elements, with no key twice (`rep
 docs/spec.md §3.10.8), is an ordered map in the Rust backend: the element after a key, before it or at it, whether there is
 one, and cutting a stretch off cost a look-up instead of a walk of the list. The model writes the list operations out;
 the generator recognises them, refuses any other write (G6), and the Python and TypeScript backends evaluate them.
-`tests/fixtures/ledger` shows it.
+`tests/fixtures/ledger` shows it. A walk over the list, or over the part after or before a key, reads the elements where
+they are. A function over a foreign sort can be found by hash (`repr = "hash"`, §3.10.9).
 
 ### Methods
 

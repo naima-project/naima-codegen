@@ -640,6 +640,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
                  (repr_ == "adj-fixed" and col and target[0] == "List" and id_el) or \
                  (repr_ == "adj-append" and col and target[0] in ("List", "FSet") and id_el) or \
                  (repr_ == "deque" and not col and target[0] == "List") or \
+                 (repr_ == "hash" and role == "map" and _resolve(lps, s[1][0])[1] in cfg.foreign) or \
                  (repr_ == "keyed" and not col and target[0] == "List" and _keyed_ok(lps, target, p.get("key")))
             if not ok:
                 rep.add("G6", TOML, w, "§3.6.2, §3.10.3", "repr %s does not fit %s with role %s" % (repr_, sort_str(s), role))

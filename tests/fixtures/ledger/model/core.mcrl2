@@ -7,6 +7,7 @@ map  put: List(Line) # Line -> List(Line);
      cut, upto, after, before, line_at: List(Line) # Tag -> List(Line);
      has: List(Line) # Tag -> Bool;
      fill: List(Line) # List(Line) -> List(Line);
+     total: List(Line) -> Nat;
 var  r, x: Line; l, m: List(Line); q: Tag;
 eqn  put([], x) = [x];
      put(r |> l, x) = if(lt(r) < lt(x), r |> put(l, x), if(lt(r) == lt(x), x |> l, x |> (r |> l)));
@@ -22,6 +23,8 @@ eqn  put([], x) = [x];
      line_at(r |> l, q) = if(lt(r) == q, r |> [], line_at(l, q));
      has([], q) = false;
      has(r |> l, q) = lt(r) == q || has(l, q);
+     total([]) = 0;
+     total(r |> l) = lv(r) + total(l);
      fill(l, []) = l;
      fill(l, x |> m) = fill(put(l, x), m);
 

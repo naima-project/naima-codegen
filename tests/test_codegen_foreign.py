@@ -79,6 +79,7 @@ fn main() {
     }
     let all: Vec<(String, i128)> = m.all().unwrap().into_iter().map(|Line { lt, lv }| (lt, lv)).collect();
     assert_eq!(all, [l("a", 1), l("b", 5), l("c", 3), l("d", 4)]);
+    assert_eq!((m.total_after(&"a".into()), m.total_after(&"d".into())), (Ok(12), Ok(0)));
     assert_eq!(ask(&mut m, "b"), (vec![l("c", 3), l("a", 1), l("b", 5)], 4));
     assert_eq!(ask(&mut m, "a"), (vec![l("b", 5), l("a", 1)], 4));
     assert_eq!(ask(&mut m, "bb"), (vec![l("c", 3), l("b", 5)], 4));
@@ -150,11 +151,18 @@ class Foreign(unittest.TestCase):
         self.run_main("shelf", MAIN)
 
     @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
+    def test_a_function_found_by_hash_answers_the_same(self):
+        self.edit("codegen.toml", 'role = "map"', 'role = "map"\nrepr = "hash"')
+        self.run_main("shelf", MAIN)
+        self.assertIn("pub at: HashFun<Label, Place>,", (self.proj / "generated/rust/shelf/src/lib.rs").read_text())
+
+    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
     def test_a_list_kept_by_key_is_an_ordered_map(self):
         self.use(FIXTURE.parent / "ledger")
         self.run_main("ledger", LEDGER)
         text = (self.proj / "generated" / "rust" / "ledger" / "src" / "lib.rs").read_text()
         self.assertIn("pub lines: BTreeMap<Tag, Line>,", text)
+        self.assertIn("m_total_in(rt::kabove(", text)  # no copy of the lines after the tag
         for old, new in (("lines = upto(lines, t)", "lines = after(lines, t)"),
                          ("upto(r |> l, q) = if(lt(r) <= q,", "upto(r |> l, q) = if(lt(r) < q,")):
             shutil.rmtree(self.proj)

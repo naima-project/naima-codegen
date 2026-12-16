@@ -1443,8 +1443,17 @@ On the parameter, or on a read of it, `head`, `rhead`, `#`, `== []` and `!= []` 
 look-ups of the map: `head(above(P, q))` is the first element after `q`,
 `rhead(below(P, q))` the last before it, `head(at(P, q))` the one at `q`, each in
 `O(log n)`; `#P` is `O(1)`, and `#` of a read counts its elements. Any other use reads
-the list of the elements, in order (`O(n)`, as every list read). The Python and
+the list of the elements, in order (`O(n)`, as every list read), copied, unless it is the
+list a walk (§3.4.8) walks and the walk only goes on to its rest: that walk reads the
+elements where they are, and stops where it stops. The Python and
 TypeScript backends keep the list and evaluate the model's maps.
+
+#### 3.10.9 Functions found by hash
+
+A function parameter over a foreign sort (§3.6.10; role `map`) declared
+`repr = "hash"` is a `HashMap` with std's own hasher, keyed per process, instead of a
+`BTreeMap`: a read costs `O(1)` and few cache misses, which matters when the keys are
+long and many. Its order never shows: `entries` sorts. The other backends ignore it.
 
 ### 3.11 The Rust backend
 

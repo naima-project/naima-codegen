@@ -356,6 +356,61 @@ impl<K: FunKey, V: Clone + PartialEq> GetSet<K, V> for Fun<K, V> {
     }
 }
 
+/// A stored function over keys that are no ids, found by hash (`repr = "hash"`, docs/spec.md §3.10.9): a default and
+/// the entries that differ from it. The order of the map never shows: `entries` sorts.
+#[derive(Debug, Clone)]
+pub struct HashFun<K, V> {
+    d: V,
+    m: std::collections::HashMap<K, V>,
+}
+
+impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
+    pub fn new(d: V) -> Self {
+        HashFun { d, m: std::collections::HashMap::new() }
+    }
+    /// The default.
+    pub fn default_value(&self) -> &V {
+        &self.d
+    }
+    /// The entries that differ from the default, in key order.
+    pub fn entries(&self) -> Vec<(K, &V)> {
+        let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone> Get<K, V> for HashFun<K, V> {
+    fn get(&self, k: &K) -> V {
+        self.get_ref(k).clone()
+    }
+    fn get_ref(&self, k: &K) -> &V {
+        self.m.get(k).unwrap_or(&self.d)
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone + PartialEq> GetSet<K, V> for HashFun<K, V> {
+    fn set(&mut self, k: K, v: V) {
+        if v == self.d {
+            self.m.remove(&k);
+        } else {
+            self.m.insert(k, v);
+        }
+    }
+    fn as_get(&self) -> &dyn Get<K, V> {
+        self
+    }
+    fn slot(&mut self, k: K) -> &mut V {
+        let d = &self.d;
+        self.m.entry(k).or_insert_with(|| d.clone())
+    }
+    fn tidy(&mut self, k: &K) {
+        if self.m.get(k) == Some(&self.d) {
+            self.m.remove(k);
+        }
+    }
+}
+
 /// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view.
 pub struct Ov<'a, K, V> {
     b: &'a dyn Get<K, V>,
@@ -1060,6 +1115,8 @@ class Emitter:
         # per-id growing lists (repr adj-append on a column of lists): an Adj in S (§3.10.3)
         self.adjs = {p.name for p in model.params if p.repr == "adj-append" and self.types.resolve(p.sort)[0] == "->"
                      and self.types.resolve(self.types.resolve(p.sort)[2])[0] == "List"}
+        # functions over keys that are no ids, found by hash (repr hash, §3.10.9)
+        self.hashes = {p.name for p in model.params if p.repr == "hash"}
         self.n = 0
         # occurrences of a variable whose value is moved, not cloned: {id(Var): code} (see takes)
         self.moves = {}
@@ -1071,6 +1128,7 @@ class Emitter:
         self.sorted = Sorted([model.lps], {}, {}, ())
         # keyed lists (docs/spec.md §3.10.8), set by emit
         self.keyed = None
+        self.lazy = set()  # the walks with a form over a keyed list's elements (see emit_walk)
 
     def fresh(self, base: str) -> str:
         self.n += 1
@@ -1127,6 +1185,8 @@ class Emitter:
             el, p = self.keyed.params[n]
             c, j = self.types.proj[p][0]
             return "BTreeMap<%s, %s>" % (self.rtype(self.lps.structs[el[1]].constructors[0][1][j][1]), self.rtype(el))
+        if n in self.hashes:
+            return "Hash" + self.rtype(s)
         if n in self.adjs:
             return "Adj<%s>" % self.rtype(self.types.resolve(self.types.resolve(s)[2])[1])
         return self.rtype(s)
@@ -1458,8 +1518,10 @@ class Emitter:
         return code if code == "s.%s" % ident(x.name) else None
 
     def _kiter(self, x, scope: dict):
-        """An iterator over the elements of a keyed list or of one of its keyed reads
+        """None, or an iterator over the elements of a keyed list or of one of its keyed reads
         above, below or at (§3.10.8), and whether x is the list itself."""
+        if self.keyed is None:
+            return None
         f = self._kp(x, scope)
         if f is not None:
             return "%s.values()" % f, True
@@ -1992,9 +2054,13 @@ class Emitter:
         """A call of a user map (without the `?`); `target` is passed at the result position."""
         name = x.head.name
         fpos, k = self.fun_maps.get(name, ((), None))
-        args = []
+        args, inner = [], ""
         for j, a in enumerate(x.args):
-            if j == k and target is not None:
+            it = self._kiter(a, scope) if name in self.lazy and j == self.walks[name].pos else None
+            if it is not None:
+                args.append(it[0])
+                inner = "_in"
+            elif j == k and target is not None:
                 args.append(target)
             elif j in fpos:
                 if j in self.written(name):
@@ -2008,7 +2074,7 @@ class Emitter:
             else:
                 args.append(self.expr(a, scope))
         lets, args = self.hoisted(x, args, list(range(len(args))))
-        return "%sm_%s(%s)" % (lets, ident(name), ", ".join(args))
+        return "%sm_%s%s(%s)" % (lets, ident(name), inner, ", ".join(args))
 
     def apply_fe(self, fe, target: str, scope: dict, lines: list, ind: str):
         """Statements that apply a function expression to `target` (an overlay whose
@@ -2149,6 +2215,32 @@ class Emitter:
         return lines
 
     def emit_walk(self, m, w) -> list:
+        """The walk over a list; where the model has keyed lists (§3.10.8) and the walk only goes on to the
+        rest of its list, also the walk over the elements of one where they are, `m_<name>_in`."""
+        lines = self._emit_walk(m, w)
+        self.lazy.discard(m.name)
+        if self.keyed is None or not self.keyed.params or any("rt::rest(" in x for x in lines):
+            return lines
+        self.lazy.add(m.name)
+        el = self.rtype(self.types.resolve(m.sort[1][w.pos])[1])
+        out, skip = [], False
+        for x in lines:
+            if x.startswith("pub fn "):
+                x = x.replace("pub fn m_%s(" % ident(m.name), "pub fn m_%s_in<'a>(" % ident(m.name), 1)
+                x = x.replace("a%d: %s" % (w.pos, self.param_type(m, w.pos)), "a%d: impl Iterator<Item = &'a %s>" % (w.pos, el), 1)
+            elif re.fullmatch(r"    let v_l_? = a%d;" % w.pos, x):
+                x = x.replace("let ", "let mut ")
+            elif x == "    let mut i: usize = 0;" or x.startswith("    let n = v_l") or x.startswith("        let x = rt::nth_ref(") \
+                    or x.strip() == "i = i.saturating_add(1);":
+                continue
+            elif x == "        if i == n {":
+                x, skip = "        let Some(x) = %s.next() else {" % ("v_l" if "    let v_l = a%d;" % w.pos in lines else "v_l_"), True
+            elif x == "        }" and skip:
+                x, skip = "        };", False
+            out.append(x)
+        return lines + [""] + out
+
+    def _emit_walk(self, m, w) -> list:
         n = len(w.params)
         params = ", ".join("a%d: %s" % (j, self.param_type(m, j)) for j in range(n))
         lines = ["pub fn m_%s(%s) -> Result<%s, StepError> {" % (ident(m.name), params, self.ret_type(m))]
@@ -2444,6 +2536,8 @@ def emit(model, st=None, package: str = "generated", workspace: bool = False) ->
             val = "VecDeque::from(%s)" % val
         if em.keyed is not None and n in em.keyed.params:
             val = "BTreeMap::new()"
+        if n in em.hashes:
+            val = "Hash" + val
         out.append("        %s: %s," % (ident(n), val))
     out += ["        %s: Default::default()," % f for f, _ in xfields]
     out += ["    })", "}", ""]
@@ -2638,7 +2732,10 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
     # A sorted per-id list is changed in place (docs/spec.md §3.10.6), after every other
     # value that reads the old state has been computed and before any is moved out of it.
     for n, e in inplace:
-        _apply_inplace(em, n, e, scope, lines)
+        if n in em.hashes:  # found by hash (§3.10.9): no overlay is built to be copied
+            em.apply_fe(e, "s.%s" % ident(n), scope, lines, "    ")
+        else:
+            _apply_inplace(em, n, e, scope, lines)
     # A set or list given a new value here is moved, not copied, into the one expression
     # that consumes it (its own new value, or another's: `X := X + Y, Y := {}`), once
     # every other expression that reads it has been evaluated: the step then costs what
@@ -2747,10 +2844,17 @@ def _keyed_write(em, n: str, plan, scope: dict, guard):
             continue
         v = em.fresh("ka_%s_" % t)
         x = em.expr(arg, scope)
+        own = re.fullmatch(r"(v_[A-Za-z0-9_]*)\.clone\(\)", x)
+        moved = guard is None and own and sum(isinstance(y, Var) and "v_" + ident(y.name) == own.group(1)
+                                              for _, b in plan[1] if b is not None for y in walk(b)) == 1
+        if moved:  # the summand's own value, read for the last time here: moved, not copied
+            v = own.group(1)
         op = {"put": "s.%s.insert(%s.%s.clone(), %s);" % (t, v, f, v), "drop": "s.%s.remove(&%s);" % (t, v),
               "upto": "rt::kupto(&mut s.%s, &%s);" % (t, v),
               "all": "s.%s.extend(%s.into_iter().map(|x| (x.%s.clone(), x)));" % (t, v, f)}[kind]
-        if guard is None:
+        if moved:
+            app.append("    " + op)
+        elif guard is None:
             pre.append("    let %s = %s;" % (v, x))
             app.append("    " + op)
         else:
@@ -2794,7 +2898,12 @@ def _inplace(em, model, s, n, e, fps: set, watched) -> bool:
     of the summand that reads it is computed before the change (see _fire_body: all
     but those of sets and lists moved or changed in place, computed after it)."""
     srt = em.sorted
-    if n not in srt.columns or (watched and n in watched) or not srt.preserves(e, n, srt.columns, srt.walks):
+    if watched and n in watched:
+        return False
+    if n in em.hashes:  # every update after the first reads the function only as the one it updates
+        if sum(isinstance(x, Var) and x.name == n for x in walk(e)) != 1:
+            return False
+    elif n not in srt.columns or not srt.preserves(e, n, srt.columns, srt.walks):
         return False
     for m2, e2 in s.assigns:
         if m2 == n or not _occurs(e2, n):

@@ -319,6 +319,61 @@ impl<K: FunKey, V: Clone + PartialEq> GetSet<K, V> for Fun<K, V> {
     }
 }
 
+/// A stored function over keys that are no ids, found by hash (`repr = "hash"`, docs/spec.md §3.10.9): a default and
+/// the entries that differ from it. The order of the map never shows: `entries` sorts.
+#[derive(Debug, Clone)]
+pub struct HashFun<K, V> {
+    d: V,
+    m: std::collections::HashMap<K, V>,
+}
+
+impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
+    pub fn new(d: V) -> Self {
+        HashFun { d, m: std::collections::HashMap::new() }
+    }
+    /// The default.
+    pub fn default_value(&self) -> &V {
+        &self.d
+    }
+    /// The entries that differ from the default, in key order.
+    pub fn entries(&self) -> Vec<(K, &V)> {
+        let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone> Get<K, V> for HashFun<K, V> {
+    fn get(&self, k: &K) -> V {
+        self.get_ref(k).clone()
+    }
+    fn get_ref(&self, k: &K) -> &V {
+        self.m.get(k).unwrap_or(&self.d)
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone + PartialEq> GetSet<K, V> for HashFun<K, V> {
+    fn set(&mut self, k: K, v: V) {
+        if v == self.d {
+            self.m.remove(&k);
+        } else {
+            self.m.insert(k, v);
+        }
+    }
+    fn as_get(&self) -> &dyn Get<K, V> {
+        self
+    }
+    fn slot(&mut self, k: K) -> &mut V {
+        let d = &self.d;
+        self.m.entry(k).or_insert_with(|| d.clone())
+    }
+    fn tidy(&mut self, k: &K) {
+        if self.m.get(k) == Some(&self.d) {
+            self.m.remove(k);
+        }
+    }
+}
+
 /// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view.
 pub struct Ov<'a, K, V> {
     b: &'a dyn Get<K, V>,

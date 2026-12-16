@@ -66,5 +66,12 @@ name = "all"
 type = "List(Line)"
 expr = "lines"
 
+[[observable]]
+name = "total_after"
+arg = "t"
+sort = "Tag"
+type = "Nat"
+expr = "total(after(lines, t))"
+
 [systems.groups]
 two = ["two"]

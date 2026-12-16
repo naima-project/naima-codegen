@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 ROLES = ("config", "column", "table", "map", "frontier", "scalar")
 WIDTHS = ("u8", "u16", "u32", "u64", "i32", "i64")
-REPRS = ("bitset", "adj-fixed", "adj-append", "deque", "keyed")
+REPRS = ("bitset", "adj-fixed", "adj-append", "deque", "keyed", "hash")
 KINDS = ("input", "output")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
