@@ -1526,6 +1526,14 @@ class Emitter:
             return "{ let mut r = true; for %s in %s { if !(%s) { r = false; break; } } r }" % (name, col, body)
         raise g10("binder %s" % x.kind, "no Rust for it here")
 
+    def _compared(self, sort, a) -> list:
+        """The sides of a comparison: two foreign values (§3.6.10) are compared where they are, not copied."""
+        s = self.types.resolve(sort)
+        if s[0] != "id" or s[1] not in self.model.config.foreign:
+            return a
+        places = [re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*\.[a-z_][A-Za-z0-9_]*|v_[A-Za-z0-9_]*)\.clone\(\)", x) for x in a]
+        return [m.group(1) for m in places] if all(places) else a
+
     def _app(self, x, hn, a) -> str:
         t = self.types
         sorts = x.head.sort
@@ -1543,6 +1551,9 @@ class Emitter:
             c, j = t.proj[hn][0]
             if c.shape == "id":
                 return "i128::from((%s).0)" % a[0]
+            b = _borrowed(a[0])
+            if b != a[0] and self.model.config.foreign and self.holds(c.sort, set(self.model.config.foreign)):
+                return "%s.%s.clone()" % (b, self.field(c.sort, c.index, j))  # the field alone, not the record around it
             return "(%s).%s" % (a[0], self.field(c.sort, c.index, j))
         if hn in t.recog:
             c = t.recog[hn]
@@ -1554,6 +1565,7 @@ class Emitter:
                 if y == "BTreeSet::new()" or y == "Vec::new()":
                     q = re.fullmatch(r"Vec::from\((s\.[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)\)", x)
                     return "%s(%s).is_empty()" % ("" if hn == "==" else "!", q.group(1) if q else _borrowed(x))
+            a = self._compared(dom[0], a)
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("<", "<=", ">", ">=") and len(a) == 2:
             if k0 == "FSet":
@@ -1562,6 +1574,7 @@ class Emitter:
                 if hn == ">=":
                     return "(%s).is_superset(&%s)" % (_borrowed(a[0]), _borrowed(a[1]))
                 raise g10("operator %s" % hn, "strict set inclusion")
+            a = self._compared(dom[0], a)
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn == "=>":
             return "(!%s || %s)" % (a[0], a[1])

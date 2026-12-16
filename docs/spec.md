@@ -655,10 +655,11 @@ the checks run on small numbers, and it is not an id sort (error G6).
 
 Core, its maps and its initial state never look into a foreign value: its constructor,
 projection and recogniser are refused there (error G3), and so is therefore any value
-of it that did not come in with an event. What remains is equality, storing, use as the
-argument of a function parameter, and passing on. The code so depends only on which
-values are equal, and the model's numbers stand for any type whose `Eq` is an
-equivalence its `Clone` keeps. The environment, which is not generated, may use the
+of it that did not come in with an event. What remains is equality, the order when
+`ordered` is true, storing, use as the argument of a function parameter, and passing
+on. The code so depends only on which values are equal and which come first, and the
+model's numbers stand for any type whose `Eq` is an equivalence its `Clone` keeps and
+whose `Ord` is total. Two foreign values are compared in place, without a copy. The environment, which is not generated, may use the
 constructor.
 
 The Rust type is `Clone`, `Debug`, `PartialEq` and `Eq`, and also `Ord` and `Hash`
