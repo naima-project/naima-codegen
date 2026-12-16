@@ -1001,7 +1001,11 @@ def type_name(sort_name: str) -> str:
 def _place(code: str) -> str:
     """A field of the state or an owned variable read where it is, when only looked at; anything else as it is."""
     m = re.fullmatch(r"(s\.[A-Za-z_][A-Za-z0-9_]*|v_[A-Za-z0-9_]*)\.clone\(\)", code)
-    return m.group(1) if m else code
+    if m:
+        return m.group(1)
+    # a function's value only looked at: read where it is (`Get::get_ref`), not copied
+    m = re.fullmatch(r"\(\((&s\.[A-Za-z_][A-Za-z0-9_]*)\)\)\.get\(&([a-z_][A-Za-z0-9_]*)\.clone\(\)\)", code)
+    return "(%s).get_ref(&%s)" % (m.group(1), m.group(2)) if m else code
 
 
 def _borrowed(code: str) -> str:
