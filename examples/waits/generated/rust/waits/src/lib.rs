@@ -1075,7 +1075,7 @@ fn fire0(s: &mut S, env: (i128, )) -> Result<(), StepError> {
 fn match1(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_x = a0.clone();
     let v_y = a1.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Running) && ((v_x.clone() != v_y.clone()) && ((i128::from((v_y.clone()).0) < s.nt.clone()) && (((&s.st)).get(&v_y.clone()) != Phase::Free))))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Running) && ((v_x.clone() != v_y.clone()) && ((i128::from((v_y.clone()).0) < s.nt.clone()) && (*(&s.st).get_ref(&v_y) != Phase::Free))))) {
         return Ok(None);
     }
     Ok(Some((v_x, v_y, )))
@@ -1106,7 +1106,7 @@ fn fire1(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 // c_finish
 fn match2(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_x = a0.clone();
-    if !((((&s.st)).get(&v_x.clone()) == Phase::Running)) {
+    if !((*(&s.st).get_ref(&v_x) == Phase::Running)) {
         return Ok(None);
     }
     Ok(Some((v_x, )))
@@ -1127,7 +1127,7 @@ fn fire2(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 fn match3(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_x = a0.clone();
     let v_y = a1.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Running) && ((((&s.st)).get(&v_y.clone()) == Phase::Running) && (i128::from((v_x.clone()).0) < i128::from((v_y.clone()).0))))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Running) && ((*(&s.st).get_ref(&v_y) == Phase::Running) && (i128::from((v_x.clone()).0) < i128::from((v_y.clone()).0))))) {
         return Ok(None);
     }
     Ok(Some((v_x, v_y, )))
@@ -1149,7 +1149,7 @@ fn fire3(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 fn match4(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_v = a0.clone();
     let v_x = a1.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Done) && (!s.waiters.is_empty((v_x.clone()).0) && (v_v.clone() == s.waiters.head((v_x.clone()).0)?)))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Done) && (!s.waiters.is_empty((v_x.clone()).0) && (v_v.clone() == s.waiters.head((v_x.clone()).0)?)))) {
         return Ok(None);
     }
     Ok(Some((v_x, v_v, )))
@@ -1185,7 +1185,7 @@ fn fire4(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 // c_drop
 fn match5(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_x = a0.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Done) && s.waiters.is_empty((v_x.clone()).0))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Done) && s.waiters.is_empty((v_x.clone()).0))) {
         return Ok(None);
     }
     Ok(Some((v_x, )))
@@ -1223,7 +1223,7 @@ fn fire5(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 // c_start
 fn match6(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_x = a0.clone();
-    if !((((&s.st)).get(&v_x.clone()) == Phase::Queued)) {
+    if !((*(&s.st).get_ref(&v_x) == Phase::Queued)) {
         return Ok(None);
     }
     Ok(Some((v_x, )))
@@ -1454,7 +1454,7 @@ pub fn decode(bytes: &[u8]) -> Result<Entry, DecodeError> {
 }
 
 fn ixmem_telling(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == Phase::Done) && !s.waiters.is_empty((v.clone()).0)))
+    Ok(((*(&s.st).get_ref(&v) == Phase::Done) && !s.waiters.is_empty((v.clone()).0)))
 }
 
 fn ixbound_telling(s: &S) -> Result<i128, StepError> {
@@ -1481,7 +1481,7 @@ fn ixrefresh_telling(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_droppable(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == Phase::Done) && s.waiters.is_empty((v.clone()).0)))
+    Ok(((*(&s.st).get_ref(&v) == Phase::Done) && s.waiters.is_empty((v.clone()).0)))
 }
 
 fn ixbound_droppable(s: &S) -> Result<i128, StepError> {
@@ -1508,7 +1508,7 @@ fn ixrefresh_droppable(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_queue(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok((((&s.st)).get(&v.clone()) == Phase::Queued))
+    Ok((*(&s.st).get_ref(&v) == Phase::Queued))
 }
 
 fn ixkey_queue(s: &S, v: Task) -> Result<Vec<i128>, StepError> {
@@ -1615,7 +1615,7 @@ fn fire_s0(s: &mut S, env: (i128, )) -> Result<(), StepError> {
 fn match_s1(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_x = a0.clone();
     let v_y = a1.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Running) && ((v_x.clone() != v_y.clone()) && ((i128::from((v_y.clone()).0) < s.nt.clone()) && (((&s.st)).get(&v_y.clone()) != Phase::Free))))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Running) && ((v_x.clone() != v_y.clone()) && ((i128::from((v_y.clone()).0) < s.nt.clone()) && (*(&s.st).get_ref(&v_y) != Phase::Free))))) {
         return Ok(None);
     }
     Ok(Some((v_x, v_y, )))
@@ -1648,7 +1648,7 @@ fn fire_s1(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 // c_finish
 fn match_s2(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_x = a0.clone();
-    if !((((&s.st)).get(&v_x.clone()) == Phase::Running)) {
+    if !((*(&s.st).get_ref(&v_x) == Phase::Running)) {
         return Ok(None);
     }
     Ok(Some((v_x, )))
@@ -1670,7 +1670,7 @@ fn fire_s2(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 fn match_s3(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_x = a0.clone();
     let v_y = a1.clone();
-    if !(((((&s.st)).get(&v_x.clone()) == Phase::Running) && ((((&s.st)).get(&v_y.clone()) == Phase::Running) && (i128::from((v_x.clone()).0) < i128::from((v_y.clone()).0))))) {
+    if !(((*(&s.st).get_ref(&v_x) == Phase::Running) && ((*(&s.st).get_ref(&v_y) == Phase::Running) && (i128::from((v_x.clone()).0) < i128::from((v_y.clone()).0))))) {
         return Ok(None);
     }
     Ok(Some((v_x, v_y, )))
@@ -1691,7 +1691,7 @@ fn fire_s3(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 
 // c_tell
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_telling(s)? && { let w_2 = ixfirst_telling(s)?; ((((&s.st)).get(&w_2.clone()) == Phase::Done) && !s.waiters.is_empty((w_2.clone()).0)) })) {
+    if !((ixsome_telling(s)? && { let w_2 = ixfirst_telling(s)?; ((*(&s.st).get_ref(&w_2) == Phase::Done) && !s.waiters.is_empty((w_2.clone()).0)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
@@ -1727,7 +1727,7 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_drop
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_droppable(s)? && { let w_12 = ixfirst_droppable(s)?; ((((&s.st)).get(&w_12.clone()) == Phase::Done) && s.waiters.is_empty((w_12.clone()).0)) })) {
+    if !((ixsome_droppable(s)? && { let w_12 = ixfirst_droppable(s)?; ((*(&s.st).get_ref(&w_12) == Phase::Done) && s.waiters.is_empty((w_12.clone()).0)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
@@ -1765,7 +1765,7 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_start
 fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_queue(s)? && { let w_18 = ixfirst_queue(s)?; (((&s.st)).get(&w_18.clone()) == Phase::Queued) })) {
+    if !((ixsome_queue(s)? && { let w_18 = ixfirst_queue(s)?; (*(&s.st).get_ref(&w_18) == Phase::Queued) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]

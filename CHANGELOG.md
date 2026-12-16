@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Methods
+
+`[[method]]` (docs/spec.md §3.6.11) writes a method of `State` per declared input in the Rust backend, answering with the
+arguments of a declared output: the first part of the public face.
+
 ### Observables
 
 `[[observable]]` (docs/spec.md §3.6.7) now gives a getter in the Rust backend: a question on the machine's state, typed by

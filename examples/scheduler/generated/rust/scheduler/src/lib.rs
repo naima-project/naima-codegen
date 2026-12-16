@@ -1139,7 +1139,7 @@ fn fire2(s: &mut S, env: ()) -> Result<(), StepError> {
 // c_finished
 fn match3(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((((&s.st)).get(&v_t.clone()) == TSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_t) == TSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1169,7 +1169,7 @@ fn fire3(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 // c_failed
 fn match4(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((((&s.st)).get(&v_t.clone()) == TSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_t) == TSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1200,7 +1200,7 @@ fn fire4(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 fn match5(s: &S, a0: &Task, a1: &bool) -> Result<Option<(Task, bool, )>, StepError> {
     let v_t = a0.clone();
     let v_b = a1.clone();
-    if !((s.begun.clone() && (((&s.isgoal)).get(&v_t.clone()) && ((!((&s.told)).get(&v_t.clone())) && (((((&s.st)).get(&v_t.clone()) == TSt::DONE) || (((&s.st)).get(&v_t.clone()) == TSt::FAILED)) && (v_b.clone() == (((&s.st)).get(&v_t.clone()) == TSt::DONE))))))) {
+    if !((s.begun.clone() && (((&s.isgoal)).get(&v_t.clone()) && ((!((&s.told)).get(&v_t.clone())) && (((*(&s.st).get_ref(&v_t) == TSt::DONE) || (*(&s.st).get_ref(&v_t) == TSt::FAILED)) && (v_b.clone() == (*(&s.st).get_ref(&v_t) == TSt::DONE))))))) {
         return Ok(None);
     }
     Ok(Some((v_t, v_b, )))
@@ -1223,7 +1223,7 @@ fn fire5(s: &mut S, env: (Task, bool, )) -> Result<(), StepError> {
 fn match6(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepError> {
     let v_t = a0.clone();
     let v_v = a1.clone();
-    if !((((((&s.st)).get(&v_t.clone()) == TSt::DONE) || (((&s.st)).get(&v_t.clone()) == TSt::FAILED)) && (!((&s.todo)).get_ref(&v_t.clone()).is_empty() && (v_v.clone() == rt::head_ref(((&s.todo)).get_ref(&v_t.clone()))?)))) {
+    if !((((*(&s.st).get_ref(&v_t) == TSt::DONE) || (*(&s.st).get_ref(&v_t) == TSt::FAILED)) && (!((&s.todo)).get_ref(&v_t.clone()).is_empty() && (v_v.clone() == rt::head_ref(((&s.todo)).get_ref(&v_t.clone()))?)))) {
         return Ok(None);
     }
     Ok(Some((v_t, v_v, )))
@@ -1232,10 +1232,10 @@ fn match6(s: &S, a0: &Task, a1: &Task) -> Result<Option<(Task, Task, )>, StepErr
 fn fire6(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
     let (v_t, v_v, ) = env;
     let mut o_missing = Ov::over(&s.missing);
-    o_missing.set(v_v.clone(), (if (((&s.st)).get(&v_t.clone()) == TSt::DONE) { rt::int2nat(rt::sub(((&s.missing)).get(&v_v.clone()), 1i128)?)? } else { ((&s.missing)).get(&v_v.clone()) }));
+    o_missing.set(v_v.clone(), (if (*(&s.st).get_ref(&v_t) == TSt::DONE) { rt::int2nat(rt::sub(((&s.missing)).get(&v_v.clone()), 1i128)?)? } else { ((&s.missing)).get(&v_v.clone()) }));
     let w_missing = o_missing.writes();
     let mut o_broken = Ov::over(&s.broken);
-    o_broken.set(v_v.clone(), (((&s.broken)).get(&v_v.clone()) || (((&s.st)).get(&v_t.clone()) == TSt::FAILED)));
+    o_broken.set(v_v.clone(), (((&s.broken)).get(&v_v.clone()) || (*(&s.st).get_ref(&v_t) == TSt::FAILED)));
     let w_broken = o_broken.writes();
     let lk_todo = v_t.clone();
     for (k, v) in w_missing {
@@ -1252,7 +1252,7 @@ fn fire6(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 // c_abandon
 fn match7(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((s.begun.clone() && ((((&s.st)).get(&v_t.clone()) == TSt::WAITING) && ((&s.broken)).get(&v_t.clone())))) {
+    if !((s.begun.clone() && ((*(&s.st).get_ref(&v_t) == TSt::WAITING) && ((&s.broken)).get(&v_t.clone())))) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1280,7 +1280,7 @@ fn fire7(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 // c_ready
 fn match8(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((s.begun.clone() && ((((&s.st)).get(&v_t.clone()) == TSt::WAITING) && ((((&s.missing)).get(&v_t.clone()) == 0i128) && (!((&s.broken)).get(&v_t.clone())))))) {
+    if !((s.begun.clone() && ((*(&s.st).get_ref(&v_t) == TSt::WAITING) && ((((&s.missing)).get(&v_t.clone()) == 0i128) && (!((&s.broken)).get(&v_t.clone())))))) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1300,7 +1300,7 @@ fn fire8(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 // c_start
 fn match9(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !(((s.free.clone() > 0i128) && (((&s.st)).get(&v_t.clone()) == TSt::READY))) {
+    if !(((s.free.clone() > 0i128) && (*(&s.st).get_ref(&v_t) == TSt::READY))) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1598,7 +1598,7 @@ pub fn decode(bytes: &[u8]) -> Result<Entry, DecodeError> {
 }
 
 fn ixmem_due(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok((((&s.isgoal)).get(&v.clone()) && ((!((&s.told)).get(&v.clone())) && ((((&s.st)).get(&v.clone()) == TSt::DONE) || (((&s.st)).get(&v.clone()) == TSt::FAILED)))))
+    Ok((((&s.isgoal)).get(&v.clone()) && ((!((&s.told)).get(&v.clone())) && ((*(&s.st).get_ref(&v) == TSt::DONE) || (*(&s.st).get_ref(&v) == TSt::FAILED)))))
 }
 
 fn ixbound_due(s: &S) -> Result<i128, StepError> {
@@ -1625,7 +1625,7 @@ fn ixrefresh_due(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_doomed(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == TSt::WAITING) && ((&s.broken)).get(&v.clone())))
+    Ok(((*(&s.st).get_ref(&v) == TSt::WAITING) && ((&s.broken)).get(&v.clone())))
 }
 
 fn ixbound_doomed(s: &S) -> Result<i128, StepError> {
@@ -1652,7 +1652,7 @@ fn ixrefresh_doomed(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_telling(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok((((((&s.st)).get(&v.clone()) == TSt::DONE) || (((&s.st)).get(&v.clone()) == TSt::FAILED)) && !((&s.todo)).get_ref(&v.clone()).is_empty()))
+    Ok((((*(&s.st).get_ref(&v) == TSt::DONE) || (*(&s.st).get_ref(&v) == TSt::FAILED)) && !((&s.todo)).get_ref(&v.clone()).is_empty()))
 }
 
 fn ixbound_telling(s: &S) -> Result<i128, StepError> {
@@ -1679,7 +1679,7 @@ fn ixrefresh_telling(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_runnable(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == TSt::WAITING) && ((((&s.missing)).get(&v.clone()) == 0i128) && (!((&s.broken)).get(&v.clone())))))
+    Ok(((*(&s.st).get_ref(&v) == TSt::WAITING) && ((((&s.missing)).get(&v.clone()) == 0i128) && (!((&s.broken)).get(&v.clone())))))
 }
 
 fn ixbound_runnable(s: &S) -> Result<i128, StepError> {
@@ -1706,7 +1706,7 @@ fn ixrefresh_runnable(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_queued(s: &S, v: Task) -> Result<bool, StepError> {
-    Ok((((&s.st)).get(&v.clone()) == TSt::READY))
+    Ok((*(&s.st).get_ref(&v) == TSt::READY))
 }
 
 fn ixbound_queued(s: &S) -> Result<i128, StepError> {
@@ -1859,7 +1859,7 @@ fn fire_s2(s: &mut S, env: ()) -> Result<(), StepError> {
 // c_finished
 fn match_s3(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((((&s.st)).get(&v_t.clone()) == TSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_t) == TSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1891,7 +1891,7 @@ fn fire_s3(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 // c_failed
 fn match_s4(s: &S, a0: &Task) -> Result<Option<(Task, )>, StepError> {
     let v_t = a0.clone();
-    if !((((&s.st)).get(&v_t.clone()) == TSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_t) == TSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_t, )))
@@ -1922,12 +1922,12 @@ fn fire_s4(s: &mut S, env: (Task, )) -> Result<(), StepError> {
 
 // c_deliver
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_due(s)? && { let w_3 = ixfirst_due(s)?; (s.begun.clone() && (((&s.isgoal)).get(&w_3.clone()) && ((!((&s.told)).get(&w_3.clone())) && ((((&s.st)).get(&w_3.clone()) == TSt::DONE) || (((&s.st)).get(&w_3.clone()) == TSt::FAILED))))) })) {
+    if !((ixsome_due(s)? && { let w_3 = ixfirst_due(s)?; (s.begun.clone() && (((&s.isgoal)).get(&w_3.clone()) && ((!((&s.told)).get(&w_3.clone())) && ((*(&s.st).get_ref(&w_3) == TSt::DONE) || (*(&s.st).get_ref(&w_3) == TSt::FAILED))))) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Deliver({ let w_4 = ixfirst_due(s)?; w_4.clone() }, { let w_5 = ixfirst_due(s)?; (((&s.st)).get(&w_5.clone()) == TSt::DONE) });
+    let act = Action::Deliver({ let w_4 = ixfirst_due(s)?; w_4.clone() }, { let w_5 = ixfirst_due(s)?; (*(&s.st).get_ref(&w_5) == TSt::DONE) });
     let n_pending = rt::int2nat(rt::sub(s.pending.clone(), 1i128)?)?;
     let mut o_told = Ov::over(&s.told);
     o_told.set({ let w_6 = ixfirst_due(s)?; w_6.clone() }, true);
@@ -1943,17 +1943,17 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_tell
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_telling(s)? && { let w_7 = ixfirst_telling(s)?; (((((&s.st)).get(&w_7.clone()) == TSt::DONE) || (((&s.st)).get(&w_7.clone()) == TSt::FAILED)) && !((&s.todo)).get_ref(&w_7.clone()).is_empty()) })) {
+    if !((ixsome_telling(s)? && { let w_7 = ixfirst_telling(s)?; (((*(&s.st).get_ref(&w_7) == TSt::DONE) || (*(&s.st).get_ref(&w_7) == TSt::FAILED)) && !((&s.todo)).get_ref(&w_7.clone()).is_empty()) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
     let act = Action::Tell({ let w_8 = ixfirst_telling(s)?; w_8.clone() }, { let w_9 = ixfirst_telling(s)?; rt::head_ref(((&s.todo)).get_ref(&w_9.clone()))? });
     let mut o_missing = Ov::over(&s.missing);
-    o_missing.set({ let w_10 = ixfirst_telling(s)?; rt::head_ref(((&s.todo)).get_ref(&w_10.clone()))? }, { let w_11 = ixfirst_telling(s)?; (if (((&s.st)).get(&w_11.clone()) == TSt::DONE) { rt::int2nat(rt::sub(((&s.missing)).get(&rt::head_ref(((&s.todo)).get_ref(&w_11.clone()))?), 1i128)?)? } else { ((&s.missing)).get(&rt::head_ref(((&s.todo)).get_ref(&w_11.clone()))?) }) });
+    o_missing.set({ let w_10 = ixfirst_telling(s)?; rt::head_ref(((&s.todo)).get_ref(&w_10.clone()))? }, { let w_11 = ixfirst_telling(s)?; (if (*(&s.st).get_ref(&w_11) == TSt::DONE) { rt::int2nat(rt::sub(((&s.missing)).get(&rt::head_ref(((&s.todo)).get_ref(&w_11.clone()))?), 1i128)?)? } else { ((&s.missing)).get(&rt::head_ref(((&s.todo)).get_ref(&w_11.clone()))?) }) });
     let w_missing = o_missing.writes();
     let mut o_broken = Ov::over(&s.broken);
-    o_broken.set({ let w_12 = ixfirst_telling(s)?; rt::head_ref(((&s.todo)).get_ref(&w_12.clone()))? }, { let w_13 = ixfirst_telling(s)?; (((&s.broken)).get(&rt::head_ref(((&s.todo)).get_ref(&w_13.clone()))?) || (((&s.st)).get(&w_13.clone()) == TSt::FAILED)) });
+    o_broken.set({ let w_12 = ixfirst_telling(s)?; rt::head_ref(((&s.todo)).get_ref(&w_12.clone()))? }, { let w_13 = ixfirst_telling(s)?; (((&s.broken)).get(&rt::head_ref(((&s.todo)).get_ref(&w_13.clone()))?) || (*(&s.st).get_ref(&w_13) == TSt::FAILED)) });
     let w_broken = o_broken.writes();
     let mut o_todo = Ov::over(&s.todo);
     o_todo.set({ let w_14 = ixfirst_telling(s)?; w_14.clone() }, { let w_15 = ixfirst_telling(s)?; rt::tail(((&s.todo)).get(&w_15.clone()))? });
@@ -1976,7 +1976,7 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_abandon
 fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_doomed(s)? && { let w_16 = ixfirst_doomed(s)?; (s.begun.clone() && ((((&s.st)).get(&w_16.clone()) == TSt::WAITING) && ((&s.broken)).get(&w_16.clone()))) })) {
+    if !((ixsome_doomed(s)? && { let w_16 = ixfirst_doomed(s)?; (s.begun.clone() && ((*(&s.st).get_ref(&w_16) == TSt::WAITING) && ((&s.broken)).get(&w_16.clone()))) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
@@ -2004,7 +2004,7 @@ fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_ready
 fn out3(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_runnable(s)? && { let w_21 = ixfirst_runnable(s)?; (s.begun.clone() && ((((&s.st)).get(&w_21.clone()) == TSt::WAITING) && ((((&s.missing)).get(&w_21.clone()) == 0i128) && (!((&s.broken)).get(&w_21.clone()))))) })) {
+    if !((ixsome_runnable(s)? && { let w_21 = ixfirst_runnable(s)?; (s.begun.clone() && ((*(&s.st).get_ref(&w_21) == TSt::WAITING) && ((((&s.missing)).get(&w_21.clone()) == 0i128) && (!((&s.broken)).get(&w_21.clone()))))) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
@@ -2023,7 +2023,7 @@ fn out3(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_start
 fn out4(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_queued(s)? && { let w_24 = ixfirst_queued(s)?; ((s.free.clone() > 0i128) && (((&s.st)).get(&w_24.clone()) == TSt::READY)) })) {
+    if !((ixsome_queued(s)? && { let w_24 = ixfirst_queued(s)?; ((s.free.clone() > 0i128) && (*(&s.st).get_ref(&w_24) == TSt::READY)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]

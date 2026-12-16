@@ -18,10 +18,11 @@ KINDS = ("input", "output")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
 _TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted",
-        "foreign"}
+        "foreign", "method"}
 _PARAM = {"name", "role", "repr", "width", "sort", "init"}
 _ACTION = {"label", "kind", "args"}
 _OBS = {"name", "arg", "sort", "expr", "type"}
+_METHOD = {"name", "event", "answer", "doc"}
 _PROJECT_PATHS = {"model": "model", "generated": "generated", "catalogue": "catalogue", "properties": None}
 _PROJECT = set(_PROJECT_PATHS) | {"backends", "rust_crate", "rust_package", "rust_workspace", "rust_loop", "python_package",
                                    "typescript_module"}
@@ -43,6 +44,7 @@ class Config:
     constants: dict = field(default_factory=dict)  # name -> sort text
     widths: dict = field(default_factory=dict)
     observables: list = field(default_factory=list)
+    methods: list = field(default_factory=list)  # the public face: a method per input (§3.6.11)
     project: dict = field(default_factory=dict)  # the [project] table, defaults filled in (§3.6.9)
     systems: dict = field(default_factory=dict)  # the [systems] table: groups, ids (§3.17)
     cost_known: list = field(default_factory=list)  # "<summand>: <kind> <parameter>" sites G8 still lets through
@@ -163,6 +165,17 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
         if ("arg" in o) != ("sort" in o):
             problems.append((where, "§3.6.7", "an id argument needs both arg and sort"))
         cfg.observables.append(o)
+
+    for i, o in enumerate(_tables(data, "method", problems)):
+        where = "method %d (%s)" % (i + 1, o.get("name", "?"))
+        for k in sorted(set(o) - _METHOD):
+            problems.append((where, "§3.6.11", "unknown key %r" % k))
+        for k in ("name", "event"):
+            if not isinstance(o.get(k), str) or not _IDENT.match(o.get(k, "")):
+                problems.append((where, "§3.6.11", "%s missing or not an identifier" % k))
+        if "answer" in o and (not isinstance(o["answer"], str) or not _IDENT.match(o["answer"])):
+            problems.append((where, "§3.6.11", "answer is not a label"))
+        cfg.methods.append(o)
 
     cfg.project = _project(data.get("project", {}), problems)
     cfg.systems = _systems(data.get("systems", {}), problems)

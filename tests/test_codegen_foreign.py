@@ -43,8 +43,8 @@ fn main() {
     assert_eq!(step(&mut m, Event::Put("a".into(), p(2))), vec![Action::Give("a".into(), p(1))]);
     assert_eq!((m.holds(&"a".into()), m.holds(&"b".into()), m.busy()), (Ok(true), Ok(false), Ok(false)));
     assert_eq!(step(&mut m, Event::Take("b".into())), vec![]);
-    assert_eq!(step(&mut m, Event::Take("a".into())), vec![Action::Give("a".into(), p(2))]);
-    assert_eq!(step(&mut m, Event::Take("a".into())), vec![]);
+    assert_eq!(m.take("a".into()), Ok(Some(("a".into(), p(2)))));
+    assert_eq!(m.take("a".into()), Ok(None));
     assert!(m.state().at.entries().is_empty());
     println!("ok");
 }
@@ -103,6 +103,10 @@ class Foreign(unittest.TestCase):
     def test_a_foreign_sort_is_a_record_of_one_number(self):
         self.edit("codegen.toml", 'Label = "String"', 'Place = "String"')
         self.refused("G6", "Place is not a record with one field of sort Nat")
+
+    def test_a_method_of_no_input_is_refused(self):
+        self.edit("codegen.toml", 'event = "c_take"', 'event = "c_give"')
+        self.refused("G6", "event c_give is not an input label")
 
     def test_a_loop_crate_is_refused(self):
         self.edit("codegen.toml", 'rust_crate = "shelf"', 'rust_crate = "shelf"\nrust_loop = "shelf_loop"')

@@ -699,6 +699,13 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
     # §3.6.8: the probe labels are the generator's, declared in the probe Core only.
     act_names = {a.name for a in lps.acts}
     probe = {"probe_enabled", "probe_quiet", "probe_ambiguous"}
+    kinds = {a.label: a.kind for a in model.actions}
+    for o in cfg.methods:
+        w = "method %s" % o.get("name")
+        if kinds.get(o.get("event")) != "input":
+            rep.add("G6", TOML, w, "§3.6.11", "event %s is not an input label" % o.get("event"))
+        if "answer" in o and kinds.get(o["answer"]) != "output":
+            rep.add("G6", TOML, w, "§3.6.11", "answer %s is not an output label" % o["answer"])
     for a in model.actions:
         if a.kind == "input":
             probe |= {"c_%s_refused" % a.label[2:], "refused_%s" % a.label[2:]}

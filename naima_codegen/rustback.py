@@ -1582,7 +1582,7 @@ class Emitter:
                     return "%s(%s).is_empty()" % ("" if hn == "==" else "!", q.group(1) if q else _borrowed(x))
             a = self._compared(dom[0], a)
             if any(re.fullmatch(r"[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*", y) for y in a):
-                a = [_place(y) for y in a]  # against a constant of no fields: the field itself, not a copy
+                a = [(lambda z: "*" + z if ".get_ref(" in z else z)(_place(y)) for y in a]  # the field itself, not a copy
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("<", "<=", ">", ">=") and len(a) == 2:
             if k0 == "FSet":
@@ -2910,7 +2910,34 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
     out += ['            "%s" => Some(self.s.ix_%s.ordered()),' % (ix.name, ix.name) for ix in st.indexes]
     out += ["            _ => None,", "        }", "    }"]
     out += _observables(em, model, fps)
+    out += _methods(em, model)
     out += ["}", ""]
+    return out
+
+
+def _methods(em, model) -> list:
+    """The public face (§3.6.11): a method per declared input, its arguments the label's, answering with the arguments
+    of the first action of the declared output label, or with every action."""
+    acts = {a.label: a for a in model.actions}
+    out = []
+    for o in model.config.methods:
+        a = acts[o["event"]]
+        args = ["%s: %s" % (ident(n), em.rtype(s)) for n, s in zip(a.args, a.sorts)]
+        call = "Event::%s%s" % (camel(a.label), "(%s)" % ", ".join(ident(n) for n in a.args) if a.args else "")
+        out += ["", "    /// %s" % o.get("doc", "The input %s (docs/spec.md §3.6.11)." % a.label)]
+        if "answer" in o:
+            r = acts[o["answer"]]
+            rt = em.rtype(r.sorts[0]) if len(r.sorts) == 1 else "(%s)" % ", ".join(em.rtype(s) for s in r.sorts)
+            vs = ", ".join("x%d" % j for j in range(len(r.sorts)))
+            pat = "Action::%s%s" % (camel(r.label), "(%s)" % vs if r.sorts else "")
+            val = vs if len(r.sorts) == 1 else "(%s)" % vs
+            out += ["    pub fn %s(&mut self%s) -> Result<Option<%s>, StepError> {" % (ident(o["name"]), "".join(", " + x for x in args), rt),
+                    "        let mut out = Vec::new();", "        self.step(&%s, &mut out)?;" % call,
+                    "        Ok(out.into_iter().find_map(|a| match a {", "            %s => Some(%s)," % (pat, val),
+                    "            #[allow(unreachable_patterns)]", "            _ => None,", "        }))", "    }"]
+        else:
+            out += ["    pub fn %s(&mut self%s) -> Result<Vec<Action>, StepError> {" % (ident(o["name"]), "".join(", " + x for x in args)),
+                    "        let mut out = Vec::new();", "        self.step(&%s, &mut out)?;" % call, "        Ok(out)", "    }"]
     return out
 
 

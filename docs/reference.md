@@ -29,6 +29,7 @@ an error. The `generated/` directory always ends up with the same layout, writte
 | `parameter` | array of tables | One `[[parameter]]` per parameter of `proc Core`, in order. |
 | `action` | array of tables | One `[[action]]` per label of the model. |
 | `observable` | array of tables | Read-only getters over the state. |
+| `method` | array of tables | Methods of the public face, one per input (§3.6.11). |
 | `project` | table | Where things are and what to generate. |
 | `systems` | table | How the instances are grouped for the checks. |
 
@@ -74,6 +75,15 @@ of arguments, which gives two entries.
 | `sort` | string | The id sort of that argument. |
 
 The Rust backend writes each as a method of `State`; the Python and TypeScript backends do not yet.
+
+### `[[method]]` (spec §3.6.11)
+
+| key | type | meaning |
+| --- | --- | --- |
+| `name` | string, required | The name of the method. |
+| `event` | string, required | The input label it steps the machine with; its arguments are the method's. |
+| `answer` | string | An output label: the method returns the arguments of its first action. |
+| `doc` | string | The method's documentation. |
 
 ### `[project]` (spec §3.6.9)
 

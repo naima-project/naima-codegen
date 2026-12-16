@@ -674,6 +674,14 @@ may be the program's own, the Rust output of such a model is a module and not a 
 entry codec, no `bytes` or `state_bytes` and no firing hook, and `rust_loop` is
 refused (error G6). The Python and TypeScript backends write the sort as the record it is.
 
+3.6.11. `[[method]]`: the public face of an input. A `name`, the input label `event`,
+an optional output label `answer` and an optional `doc`. The Rust backend writes a
+method of `State`, `fn <name>(&mut self, <the label's arguments>)`, which steps the
+machine with that input. With `answer` it returns `Result<Option<T>, StepError>`, the
+arguments of the first action of that label the step gave (a tuple for several, `()`
+for none); without, every action. A label that is not an input, or an answer that is
+not an output, is G6. The Python and TypeScript backends do not write them yet.
+
 ### 3.7 The policy and the refined Core
 
 The model may leave choices open: which of several enabled outputs happens first,

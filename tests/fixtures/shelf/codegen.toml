@@ -43,5 +43,11 @@ name = "busy"
 type = "Bool"
 expr = "due != []"
 
+[[method]]
+name = "take"
+event = "c_take"
+answer = "c_give"
+doc = "Takes what lies under a label."
+
 [systems.groups]
 two = ["two"]

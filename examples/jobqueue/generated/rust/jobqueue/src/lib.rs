@@ -1034,7 +1034,7 @@ fn fire0(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_finished
 fn match1(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !((((&s.st)).get(&v_j.clone()) == JSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_j) == JSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1062,7 +1062,7 @@ fn fire1(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_crashed
 fn match2(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !((((&s.st)).get(&v_j.clone()) == JSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_j) == JSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1090,7 +1090,7 @@ fn fire2(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_give_up
 fn match3(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !(((((&s.st)).get(&v_j.clone()) == JSt::FAILED) && m_spent(((&s.tries)).get(&v_j.clone()))?)) {
+    if !(((*(&s.st).get_ref(&v_j) == JSt::FAILED) && m_spent(((&s.tries)).get(&v_j.clone()))?)) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1116,7 +1116,7 @@ fn fire3(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_retry
 fn match4(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !(((((&s.st)).get(&v_j.clone()) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&v_j.clone()))?))) {
+    if !(((*(&s.st).get_ref(&v_j) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&v_j.clone()))?))) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1368,7 +1368,7 @@ pub fn decode(bytes: &[u8]) -> Result<Entry, DecodeError> {
 }
 
 fn ixmem_retryable(s: &S, v: Job) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == JSt::FAILED) && (((&s.tries)).get(&v.clone()) < m_retries()?)))
+    Ok(((*(&s.st).get_ref(&v) == JSt::FAILED) && (((&s.tries)).get(&v.clone()) < m_retries()?)))
 }
 
 fn ixbound_retryable(s: &S) -> Result<i128, StepError> {
@@ -1395,7 +1395,7 @@ fn ixrefresh_retryable(s: &mut S, v: u32) -> Result<(), StepError> {
 }
 
 fn ixmem_spent(s: &S, v: Job) -> Result<bool, StepError> {
-    Ok(((((&s.st)).get(&v.clone()) == JSt::FAILED) && (((&s.tries)).get(&v.clone()) >= m_retries()?)))
+    Ok(((*(&s.st).get_ref(&v) == JSt::FAILED) && (((&s.tries)).get(&v.clone()) >= m_retries()?)))
 }
 
 fn ixbound_spent(s: &S) -> Result<i128, StepError> {
@@ -1485,7 +1485,7 @@ fn fire_s0(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_finished
 fn match_s1(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !((((&s.st)).get(&v_j.clone()) == JSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_j) == JSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1514,7 +1514,7 @@ fn fire_s1(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 // c_crashed
 fn match_s2(s: &S, a0: &Job) -> Result<Option<(Job, )>, StepError> {
     let v_j = a0.clone();
-    if !((((&s.st)).get(&v_j.clone()) == JSt::RUNNING)) {
+    if !((*(&s.st).get_ref(&v_j) == JSt::RUNNING)) {
         return Ok(None);
     }
     Ok(Some((v_j, )))
@@ -1542,7 +1542,7 @@ fn fire_s2(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 
 // c_give_up
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_spent(s)? && { let w_1 = ixfirst_spent(s)?; ((((&s.st)).get(&w_1.clone()) == JSt::FAILED) && m_spent(((&s.tries)).get(&w_1.clone()))?) })) {
+    if !((ixsome_spent(s)? && { let w_1 = ixfirst_spent(s)?; ((*(&s.st).get_ref(&w_1) == JSt::FAILED) && m_spent(((&s.tries)).get(&w_1.clone()))?) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
@@ -1567,7 +1567,7 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_retry
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_retryable(s)? && { let w_4 = ixfirst_retryable(s)?; ((((&s.st)).get(&w_4.clone()) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&w_4.clone()))?)) })) {
+    if !((ixsome_retryable(s)? && { let w_4 = ixfirst_retryable(s)?; ((*(&s.st).get_ref(&w_4) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&w_4.clone()))?)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
