@@ -1128,7 +1128,8 @@ class Emitter:
     def __init__(self, model):
         self.model = model
         self.lps = model.lps
-        self.types = Types(model.lps, model.config.id_sorts, model.config.foreign)
+        self.how = model.config.types  # §3.6.12
+        self.types = Types(model.lps, model.config.id_sorts, model.config.foreign, {n for n, h in self.how.items() if "native" in h})
         self.maps = {m.name: m for m in model.lps.maps}
         self.fun_maps = model.fun_maps
         self.walks = model.walks
@@ -1231,6 +1232,19 @@ class Emitter:
                 stack += [fs for _, fields, _ in self.lps.structs[s[1]].constructors for _, fs in fields]
         return False
 
+    def tag(self, sort: str, cons: str) -> str:
+        """A constructor of a union or an enumeration, as Rust names it (§3.6.12)."""
+        if "option" in self.how.get(sort, ()):
+            return "None" if self.types.cons[cons].index == 0 else "Some"
+        return "%s::%s" % (type_name(sort), ident(cons))
+
+    def variant(self, sort: str, cons: str, values: list) -> str:
+        """That constructor with its fields, built or matched."""
+        c = self.types.cons[cons]
+        if "named" in self.how.get(sort, ()) and values:
+            return "%s { %s }" % (self.tag(sort, cons), ", ".join("%s: %s" % (self.field(sort, c.index, j), v) for j, v in enumerate(values)))
+        return "%s%s" % (self.tag(sort, cons), "(%s)" % ", ".join(values) if values else "")
+
     def emit_types(self) -> list:
         """The sorts as Rust types. A foreign sort (§3.6.10) is the program's type under the model's name; a sort
         that holds one has no default, no text and, when that type has no order, no order either."""
@@ -1246,7 +1260,15 @@ class Emitter:
                 if f["ordered"] and f["rust"] not in keys:
                     keys.add(f["rust"])
                     lines += ["impl FunKey for %s {}" % type_name(name), ""]
-            elif foreign and self.holds(name, set(foreign)):
+            elif t.shape[name] == "native" or "option" in self.how.get(name, ()):
+                st = self.lps.structs[name]
+                rust = self.how[name].get("native") or "Option<%s>" % self.rtype(st.constructors[1][1][0][1])
+                ordered = not self.holds(name, loose)
+                lines += ["/// Written as the language has it (docs/spec.md §3.6.12).", "pub type %s = %s;" % (type_name(name), rust), ""]
+                if ordered and rust not in keys:
+                    keys.add(rust)
+                    lines += ["impl FunKey for %s {}" % type_name(name), ""]
+            elif foreign and self.holds(name, {*foreign, *self.how}):
                 lines += self._emit_holder(name, self.holds(name, loose))
             else:
                 lines += self._emit_type(name)
@@ -1262,8 +1284,10 @@ class Emitter:
             lines += ["    pub %s: %s," % (self.field(name, 0, j), self.rtype(fs)) for j, (_, fs) in enumerate(cons[0][1])]
         else:
             lines.append("pub enum %s {" % tn)
-            lines += ["    %s%s," % (ident(c), "(%s)" % ", ".join(self.rtype(fs) for _, fs in fields) if fields else "")
-                      for c, fields, _ in cons]
+            lines += ["    %s%s," % (ident(c), "" if not fields else " { %s }" % ", ".join(
+                          "%s: %s" % (self.field(name, k, j), self.rtype(fs)) for j, (_, fs) in enumerate(fields))
+                          if "named" in self.how.get(name, ()) else "(%s)" % ", ".join(self.rtype(fs) for _, fs in fields))
+                      for k, (c, fields, _) in enumerate(cons)]
         return lines + ["}", ""]
 
     def _emit_type(self, name: str) -> list:
@@ -1699,7 +1723,7 @@ class Emitter:
             return "BTreeSet::new()"
         if n in self.types.cons:
             c = self.types.cons[n]
-            return "%s::%s" % (type_name(c.sort), ident(n))
+            return self.tag(c.sort, n)
         if n in self.maps:
             return "m_%s()?" % ident(n)
         raise g10("operator %s" % n, "no Rust for this constant")
@@ -1738,20 +1762,25 @@ class Emitter:
             tn = type_name(c.sort)
             if c.shape == "id":
                 return "%s(rt::id(%s)?)" % (tn, a[0])
+            if c.shape == "native":
+                return '%s::try_from(%s).map_err(|_| StepError::Overflow("%s"))?' % (tn, a[0], c.sort)
             if c.shape == "record":
                 return "(%s { %s })" % (tn, ", ".join("%s: %s" % (self.field(c.sort, 0, j), v) for j, v in enumerate(a)))
-            return "%s::%s(%s)" % (tn, ident(hn), ", ".join(a))
+            return self.variant(c.sort, hn, a)
         if hn in t.proj:
             c, j = t.proj[hn][0]
             if c.shape == "id":
                 return "i128::from((%s).0)" % a[0]
+            if c.shape == "native":
+                return 'i128::try_from(%s).map_err(|_| StepError::Overflow("%s"))?' % (a[0], c.sort)
             b = _borrowed(a[0])
             if b != a[0] and self.model.config.foreign and self.holds(c.sort, set(self.model.config.foreign)):
                 return "%s.%s.clone()" % (b, self.field(c.sort, c.index, j))  # the field alone, not the record around it
             return "(%s).%s" % (a[0], self.field(c.sort, c.index, j))
         if hn in t.recog:
             c = t.recog[hn]
-            return "matches!(%s, %s::%s { .. })" % (_place(a[0]), type_name(c.sort), ident(c.name))
+            tag = self.tag(c.sort, c.name)
+            return "matches!(%s, %s)" % (_place(a[0]), tag if tag == "None" else tag + " { .. }")
         if hn in ("&&", "||") and len(a) == 2:
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("==", "!=") and len(a) == 2:
@@ -1760,7 +1789,7 @@ class Emitter:
                     q = re.fullmatch(r"Vec::from\((s\.[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)\)", x)
                     return "%s(%s).is_empty()" % ("" if hn == "==" else "!", q.group(1) if q else _borrowed(x))
             a = self._compared(dom[0], a)
-            if any(re.fullmatch(r"[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*", y) for y in a):
+            if any(re.fullmatch(r"[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*|None", y) for y in a):
                 a = [(lambda z: "*" + z if ".get_ref(" in z else z)(_place(y)) for y in a]  # the field itself, not a copy
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("<", "<=", ">", ">=") and len(a) == 2:
@@ -2209,10 +2238,10 @@ class Emitter:
                 scope[q.name] = self._param_scope(m, j)
             tn = type_name(first)
             if isinstance(p, Op):
-                pat = "%s::%s" % (tn, ident(p.name))
+                pat = self.tag(first, p.name)
             else:
                 names = [self.fresh("f") for _ in p.args]
-                pat = "%s::%s(%s)" % (tn, ident(p.head.name), ", ".join(names))
+                pat = self.variant(first, p.head.name, names)
                 for v, nm in zip(p.args, names):
                     scope[v.name] = (nm, "val")
             lines.append("        %s => {" % pat)
@@ -2548,7 +2577,7 @@ def emit(model, st=None, package: str = "generated", workspace: bool = False) ->
         out += ["fn proj_%s(v: &%s) -> Result<%s, StepError> {" % (ident(p), tn, ft), "    match v {"]
         for cc, jj in cands:
             names = ["f%d" % k for k in range(len(cc.fields))]
-            out.append("        %s::%s(%s) => Ok(%s.clone())," % (tn, ident(cc.name), ", ".join(names), names[jj]))
+            out.append("        %s => Ok(%s.clone())," % (em.variant(cc.sort, cc.name, names), names[jj]))
         out += ['        _ => Err(StepError::Undefined("%s")),' % p, "    }", "}", ""]
     eqs: dict = {}
     for e in lps.equations:
@@ -2692,15 +2721,17 @@ def _emit_summand(em: Emitter, model, s, k, fps: set, watched: dict | None = Non
     for b in plan.binds:
         acc = "a%d" % b.arg
         for c, j in b.steps:
-            if c.shape == "id":
+            if c.shape == "native":
+                acc = 'i128::try_from(%s).map_err(|_| StepError::Overflow("%s"))?' % (acc, c.sort)
+            elif c.shape == "id":
                 acc = "i128::from((%s).0)" % acc
             elif c.shape == "record":
                 acc = "(%s).%s" % (acc, em.field(c.sort, 0, j))
             else:
                 names = ["f%d" % q for q in range(len(c.fields))]
                 tmp = em.fresh("p")
-                lines.append("    let %s = match &%s { %s::%s(%s) => %s, _ => return Ok(None) };"
-                             % (tmp, acc, type_name(c.sort), ident(c.name), ", ".join(names), names[j]))
+                lines.append("    let %s = match &%s { %s => %s, _ => return Ok(None) };"
+                             % (tmp, acc, em.variant(c.sort, c.name, names), names[j]))
                 acc = "(*%s)" % tmp
         lines.append("    let %s = %s.clone();" % (sv[b.var], acc))
         scope[b.var] = (sv[b.var], "val")

@@ -150,6 +150,48 @@ class Foreign(unittest.TestCase):
     def test_a_program_holds_its_own_types_in_the_machine(self):
         self.run_main("shelf", MAIN)
 
+    def tally(self):
+        """The shelf, answering with one value: what it gave, and how many labels were asked for before."""
+        self.edit("codegen.toml", "[[parameter]]\nname = \"at\"", '[types]\nPlace = { option = true }\nCount = { native = "usize" }\n'
+                  'Said = { named = true }\n\n[[parameter]]\nname = "n"\nrole = "scalar"\n\n[[parameter]]\nname = "at"')
+        self.edit("codegen.toml", 'args = ["label", "parcel"]\n\n[[observable]]', 'args = ["said"]\n\n[[observable]]')
+        self.edit("model/codegen-init.mcrl2", "Core(", "Core(times(0), ")
+        for old, new in (("sort Label", "sort Count = struct times(cx: Nat);\n     Said = struct Nothing | Gave(label: Label, parcel: Parcel, after: Count)?is_gave;\n     Label"),
+                         ("act  c_put, c_give: Label # Parcel;", "act  c_put: Label # Parcel;\n     c_give: Said;"),
+                         ("Core(at: Label", "Core(n: Count, at: Label"),
+                         ("      Core(at = at[l -> free],", "      Core(n = times(cx(n) + 1), at = at[l -> free],"),
+                         ("sum l: Label, p: Parcel . (due != [] && l == dl(head(due)) && p == dp(head(due))) -> c_give(l, p)",
+                          "sum g: Said . (due != [] && g == Gave(dl(head(due)), dp(head(due)), n)) -> c_give(g)")):
+            self.edit("model/core.mcrl2", old, new)
+        for old, new in (("act e_put, put, e_give, give: Label # Parcel;", "act e_put, put: Label # Parcel;\n    e_give, give: Said;"),
+                         ("sum l: Label, p: Parcel . e_give(l, p)", "sum g: Said . e_give(g)"), ("Core(lambda", "Core(times(0), lambda")):
+            self.edit("model/env.mcrl2", old, new)
+
+    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
+    def test_sorts_written_as_the_language_has_them(self):
+        self.tally()
+        self.run_main("shelf", MAIN[:MAIN.index("fn main()")].replace("State};", "Said, State};") + """fn main() {
+    let mut m = State::new(Config { }, &mut Vec::new()).unwrap();
+    let p = Parcel(vec![f32Bits(1)]);
+    assert_eq!(step(&mut m, Event::Put("a".into(), p.clone())), vec![]);
+    let place: Option<Parcel> = shelf::Get::get(&m.state().at, &"a".to_string());
+    assert_eq!(place, Some(p.clone()));
+    let after: usize = 1;
+    assert_eq!(m.take("a".into()), Ok(Some(Said::Gave { label: "a".into(), parcel: p, after })));
+    println!("ok");
+}
+""")
+
+    def test_a_native_sort_is_a_record_of_one_number(self):
+        for how, want in (('Place = { native = "usize" }', "Place is not a record with one field of sort Nat"),
+                          ("Due = { option = true }", "Due is not a constructor without fields, then one with one field"),
+                          ("Due = { named = true }", "Due is not a union")):
+            with self.subTest(how):
+                self.use(FIXTURE) if not self.proj.exists() else None
+                self.edit("codegen.toml", "[[parameter]]\nname = \"at\"", "[types]\n%s\n\n[[parameter]]\nname = \"at\"" % how)
+                self.refused("G6", want)
+                shutil.rmtree(self.proj)
+
     @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
     def test_a_function_found_by_hash_answers_the_same(self):
         self.edit("codegen.toml", 'role = "map"', 'role = "map"\nrepr = "hash"')

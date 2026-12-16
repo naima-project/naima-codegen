@@ -686,6 +686,15 @@ arguments of the first action of that label the step gave (a tuple for several, 
 for none); without, every action. A label that is not an input, or an answer that is
 not an output, is G6. The Python and TypeScript backends do not write them yet.
 
+3.6.12. `[types]`: how Rust writes a sort of a model with foreign sorts, so that the
+program can use the machine's own types as its public ones. `{ native = "usize" }` (or
+`u64`, `u32`, `i64`) writes a record with one field of sort `Nat` as that integer; its
+constructor checks the range (`StepError::Overflow`). `{ option = true }` writes a sort
+with a constructor without fields, then one with one field, as `Option`. `{ named =
+true }` gives a union's variants named fields, after its projections. The meaning does
+not change, and the other backends ignore the table; a sort of another shape is error
+G6.
+
 ### 3.7 The policy and the refined Core
 
 The model may leave choices open: which of several enabled outputs happens first,

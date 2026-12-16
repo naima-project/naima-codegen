@@ -18,10 +18,11 @@ KINDS = ("input", "output")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
 _TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted",
-        "foreign", "method"}
+        "foreign", "method", "types"}
 _PARAM = {"name", "role", "repr", "width", "sort", "init", "key"}
 _ACTION = {"label", "kind", "args", "silent"}
 _OBS = {"name", "arg", "sort", "expr", "type"}
+NATIVES = ("usize", "u64", "u32", "i64")
 _METHOD = {"name", "event", "answer", "doc"}
 _PROJECT_PATHS = {"model": "model", "generated": "generated", "catalogue": "catalogue", "properties": None}
 _PROJECT = set(_PROJECT_PATHS) | {"backends", "rust_crate", "rust_package", "rust_workspace", "rust_loop", "python_package",
@@ -44,6 +45,7 @@ class Config:
     constants: dict = field(default_factory=dict)  # name -> sort text
     widths: dict = field(default_factory=dict)
     observables: list = field(default_factory=list)
+    types: dict = field(default_factory=dict)  # sort -> how Rust writes it: native, option, named (§3.6.12)
     methods: list = field(default_factory=list)  # the public face: a method per input (§3.6.11)
     project: dict = field(default_factory=dict)  # the [project] table, defaults filled in (§3.6.9)
     systems: dict = field(default_factory=dict)  # the [systems] table: groups, ids (§3.17)
@@ -84,6 +86,14 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
                              "a table of sorts to a Rust type, or to { rust = \"<type>\", ordered = <bool> }"))
         else:
             cfg.foreign[k] = {"rust": d["rust"].strip(), "ordered": d.get("ordered", True)}
+    ty = data.get("types", {})
+    for k, d in (ty.items() if isinstance(ty, dict) else [("", None)]):
+        if not isinstance(d, dict) or set(d) not in ({"native"}, {"option"}, {"named"}) or d.get("option", True) is not True \
+                or d.get("named", True) is not True or d.get("native", NATIVES[0]) not in NATIVES:
+            problems.append(("types.%s" % k if k else "types", "§3.6.12",
+                             "a table of sorts to { native = \"<%s>\" }, { option = true } or { named = true }" % "|".join(NATIVES)))
+        else:
+            cfg.types[k] = dict(d)
     ck = data.get("cost_known", [])
     if not isinstance(ck, list) or not all(isinstance(x, str) for x in ck):
         problems.append(("cost_known", "§3.13.1", "a list of strings"))

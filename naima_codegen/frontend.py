@@ -603,6 +603,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
             rep.add("G6", TOML, "id_sorts", "§3.3.3, §3.6.4", "%s is not a record with one field of sort Nat" % name)
     ids = set(cfg.id_sorts)
     _check_foreign(lps, cfg, rep)
+    _check_types(lps, cfg, rep)
 
     assigned = {n for s in lps.summands for n, _ in s.assigns}
     by_name = {p.get("name"): p for p in cfg.parameters}
@@ -720,6 +721,23 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
         rep.add("G6", CORE, "act %s" % nm, "§3.1.1, §3.6.3", "declared, but no summand of Core performs it")
 
     return model
+
+
+def _check_types(lps: Lps, cfg: Config, rep: _Report):
+    """§3.6.12: how Rust writes a sort, for the faces of a module of the program."""
+    if cfg.types and not cfg.foreign:
+        rep.add("G6", TOML, "types", "§3.6.12", "only a model with foreign sorts is written as a module of the program")
+    for name, how in cfg.types.items():
+        st = lps.structs.get(name)
+        cons = st.constructors if st is not None else []
+        ok, want = {
+            "native": (st is not None and st.shape == "record" and len(cons[0][1]) == 1 and _resolve(lps, cons[0][1][0][1]) == ("id", "Nat"),
+                       "a record with one field of sort Nat"),
+            "option": ([len(f) for _, f, _ in cons] == [0, 1], "a constructor without fields, then one with one field"),
+            "named": (st is not None and st.shape == "union", "a union"),
+        }[next(iter(how))]
+        if not ok or name in cfg.foreign or name in cfg.id_sorts:
+            rep.add("G6", TOML, "types.%s" % name, "§3.6.12", "%s is not %s" % (name, want))
 
 
 def _check_foreign(lps: Lps, cfg: Config, rep: _Report):
