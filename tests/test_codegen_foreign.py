@@ -72,7 +72,7 @@ fn ask(m: &mut State, t: &str) -> (Vec<(String, i128)>, i128) {
 
 fn main() {
     let mut m = State::new(Config {}, &mut Vec::new()).unwrap();
-    let mut go = |m: &mut State, e: Event| m.step(&e, &mut Vec::new()).unwrap();
+    let go = |m: &mut State, e: Event| m.step(&e, &mut Vec::new()).unwrap();
     let l = |t: &str, v| (t.to_string(), v);
     for (t, v) in [("d", 4), ("b", 2), ("a", 1), ("c", 3), ("b", 5)] {
         go(&mut m, Event::Put(t.into(), v));
@@ -92,6 +92,11 @@ fn main() {
     assert_eq!(ask(&mut m, "d"), (vec![l("b", 5), l("d", 4)], 2));
     go(&mut m, Event::Keep("a".into()));
     assert_eq!((ask(&mut m, "b"), m.state().lines.len()), ((vec![], 0), 0));
+    let some = |l: &[(&str, i128)]| l.iter().map(|(t, v)| Line { lt: t.to_string(), lv: *v }).collect::<Vec<_>>();
+    go(&mut m, Event::Again(false, some(&[("c", 1), ("a", 2), ("c", 3)])));
+    assert_eq!(m.all().unwrap(), some(&[("a", 2), ("c", 3)]));
+    go(&mut m, Event::Again(true, some(&[("b", 7)])));
+    assert_eq!(m.all().unwrap(), some(&[("b", 7)]));
     println!("ok");
 }
 """

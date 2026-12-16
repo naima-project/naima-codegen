@@ -2153,9 +2153,10 @@ class Emitter:
         params = ", ".join("a%d: %s" % (j, self.param_type(m, j)) for j in range(n))
         lines = ["pub fn m_%s(%s) -> Result<%s, StepError> {" % (ident(m.name), params, self.ret_type(m))]
         scope = {}
+        vl = "v_l" if all(p != "l" for j, p in enumerate(w.params) if j != w.pos) else "v_l_"  # the walked list
         for j, p in enumerate(w.params):
             if j == w.pos:
-                lines.append("    let v_l = a%d;" % j)
+                lines.append("    let %s = a%d;" % (vl, j))
                 continue
             v = "v_" + ident(p)
             if is_fun(self.lps, m.sort[1][j]):
@@ -2167,7 +2168,7 @@ class Emitter:
             else:
                 lines.append("    let mut %s = a%d;" % (v, j))
                 scope[p] = (v, "val")
-        lines += ["    let mut i: usize = 0;", "    let n = v_l.len();"]
+        lines += ["    let mut i: usize = 0;", "    let n = %s.len();" % vl]
         if w.op == "+":
             lines.append("    let mut acc: i128 = 0;")
         elif w.op == "|>":
@@ -2178,10 +2179,10 @@ class Emitter:
         lines.append("        if i == n {")
         lines += self._walk_exit(w, w.base, self._lit(base_scope), "            ", m)
         lines.append("        }")
-        lines.append("        let x = rt::nth_ref(&v_l, i)?;  // read in place, not copied")
+        lines.append("        let x = rt::nth_ref(&%s, i)?;  // read in place, not copied" % vl)
         body_scope = dict(scope)
         body_scope[w.head] = ("x", "val")
-        body_scope[w.tail] = ("rt::rest(&v_l, i)", "lit")
+        body_scope[w.tail] = ("rt::rest(&%s, i)" % vl, "lit")
         body_scope = self._lit(body_scope)
         stack = [("R", w.body, "        ", body_scope)]
         while stack:
@@ -2741,10 +2742,14 @@ def _keyed_write(em, n: str, plan, scope: dict, guard):
     f = em.field(c.sort, c.index, j)
     pre, app = [], []
     for kind, arg in plan[1]:
+        if kind == "clear":
+            app.append("    s.%s.clear();" % t)
+            continue
         v = em.fresh("ka_%s_" % t)
         x = em.expr(arg, scope)
         op = {"put": "s.%s.insert(%s.%s.clone(), %s);" % (t, v, f, v), "drop": "s.%s.remove(&%s);" % (t, v),
-              "upto": "rt::kupto(&mut s.%s, &%s);" % (t, v)}[kind]
+              "upto": "rt::kupto(&mut s.%s, &%s);" % (t, v),
+              "all": "s.%s.extend(%s.into_iter().map(|x| (x.%s.clone(), x)));" % (t, v, f)}[kind]
         if guard is None:
             pre.append("    let %s = %s;" % (v, x))
             app.append("    " + op)

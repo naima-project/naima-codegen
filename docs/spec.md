@@ -1424,8 +1424,10 @@ are exactly one of
           f(r |> l, q) = if(p(r) == q, l, r |> f(l, q));
     upto  f([], q) = [];
           f(r |> l, q) = if(p(r) <= q, r |> f(l, q), []);
+    all   f(l, []) = l;
+          f(l, x |> m) = f(g(l, x), m);                     g a put by the same key
 
-By induction on the run every value is then sorted by `p` with no key twice, so the map
+or such a chain on `[]`. By induction on the run every value is then sorted by `p` with no key twice, so the map
 holds exactly the list; any other new value is error G6, for an undeclared order would
 make the two differ. The writes are applied in place after every other new value, their
 operands read from the old state.

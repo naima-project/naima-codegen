@@ -14,9 +14,12 @@ twice. A keyed write is a map whose equations are exactly one of
           f(r |> l, x) = if(p(r) < p(x), r |> f(l, x), if(p(r) == p(x), x |> l, x |> (r |> l)));
     drop  f([], q) = [];  f(r |> l, q) = if(p(r) == q, l, r |> f(l, q));
     upto  f([], q) = [];  f(r |> l, q) = if(p(r) <= q, r |> f(l, q), []);
+    all   f(l, []) = l;   f(l, x |> m) = f(g(l, x), m);       with g a put by the same key
 
 with `p` the key's projection: put places `x` at its key, replacing the element there;
-drop removes the element at `q`; upto keeps the elements whose keys are at most `q`.
+drop removes the element at `q`; upto keeps the elements whose keys are at most `q`;
+all puts each element of a list, in turn. `[]` in place of the parameter starts again
+from the empty list.
 
 Reads are maps whose equations are exactly one of
 
@@ -36,7 +39,7 @@ from __future__ import annotations
 
 from .expr import App, Op, Var, show
 
-WRITES = ("put", "drop", "upto")
+WRITES = ("put", "drop", "upto", "all")
 READS = ("above", "below", "at", "find")
 
 
@@ -64,6 +67,25 @@ def _templates(f: str, p: str, r: str, l: str, a: str) -> dict:
         "at": "if((%s(%s) == %s), (%s |> []), %s(%s, %s))" % (p, r, a, r, f, l, a),
         "find": "((%s(%s) == %s) || %s(%s, %s))" % (p, r, a, f, l, a),
     }
+
+
+def _puts_all(eqs: list, name: str, kinds: dict):
+    """The put map g of an `all` (see the module), or None."""
+    if len(eqs) != 2 or not all(isinstance(e.lhs, App) and len(e.lhs.args) == 2 and _true(e.cond) for e in eqs):
+        return None
+    base = [e for e in eqs if _is_nil(e.lhs.args[1])]
+    step = [e for e in eqs if _head(e.lhs.args[1]) == "|>"]
+    if len(base) != 1 or len(step) != 1:
+        return None
+    b, st = base[0], step[0]
+    l, cell = st.lhs.args[0], st.lhs.args[1].args
+    if not all(isinstance(v, Var) for v in (b.lhs.args[0], l, *cell)) or show(b.rhs) != b.lhs.args[0].name \
+            or len({l.name, cell[0].name, cell[1].name}) != 3:
+        return None
+    for g, k in kinds.items():
+        if k[0] == "put" and show(st.rhs) == "%s(%s(%s, %s), %s)" % (name, g, l.name, cell[0].name, cell[1].name):
+            return g
+    return None
 
 
 def keyed_maps(lps, projections: dict) -> dict:
@@ -105,6 +127,12 @@ def keyed_maps(lps, projections: dict) -> dict:
                 if show(b.rhs) == base_want and (list_out or kind == "find") \
                         and (kind != "put" or s[1][1] == el):
                     out[m.name] = (kind, el, p)
+    for m in lps.maps:
+        s = m.sort
+        if m.name not in out and s[0] == "->" and len(s[1]) == 2 and s[1][0] == s[1][1] == s[2]:
+            g = _puts_all(eqs.get(m.name, []), m.name, out)
+            if g is not None and out[g][1] == s[2][1]:
+                out[m.name] = ("all",) + out[g][1:]
     return out
 
 
@@ -130,7 +158,7 @@ class Keyed:
         return k[0] if k is not None and k[2] == self.params[n][1] and k[1] == self.params[n][0] else None
 
     def write_plan(self, e, n: str):
-        """("keep",) | ("ops", [(kind, arg)...]) | ("if", cond, plan, plan); None when e is
+        """("keep",) | ("ops", [(kind, arg)...], kind of WRITES or "clear") | ("if", cond, plan, plan); None when e is
         not the parameter under keyed writes on every path."""
         if isinstance(e, Var) and e.name == n:
             return ("keep",)
@@ -143,7 +171,11 @@ class Keyed:
             ops.append((self.kind(h, n), e.args[1]))
             e = e.args[0]
             h = _head(e)
-        if ops and isinstance(e, Var) and e.name == n:
+        if _is_nil(e):
+            ops.append(("clear", None))
+        elif not (isinstance(e, Var) and e.name == n):
+            return None
+        if ops:
             return ("ops", list(reversed(ops)))
         return None
 

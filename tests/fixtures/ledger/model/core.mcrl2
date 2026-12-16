@@ -6,7 +6,8 @@ sort Tag = struct tag(tx: Nat);
 map  put: List(Line) # Line -> List(Line);
      cut, upto, after, before, line_at: List(Line) # Tag -> List(Line);
      has: List(Line) # Tag -> Bool;
-var  r, x: Line; l: List(Line); q: Tag;
+     fill: List(Line) # List(Line) -> List(Line);
+var  r, x: Line; l, m: List(Line); q: Tag;
 eqn  put([], x) = [x];
      put(r |> l, x) = if(lt(r) < lt(x), r |> put(l, x), if(lt(r) == lt(x), x |> l, x |> (r |> l)));
      cut([], q) = [];
@@ -21,11 +22,14 @@ eqn  put([], x) = [x];
      line_at(r |> l, q) = if(lt(r) == q, r |> [], line_at(l, q));
      has([], q) = false;
      has(r |> l, q) = lt(r) == q || has(l, q);
+     fill(l, []) = l;
+     fill(l, x |> m) = fill(put(l, x), m);
 
 act  c_put, c_say: Tag # Nat;
      c_cut, c_keep, c_ask: Tag;
      c_move: Tag # Tag;
      c_done: Nat;
+     c_again: Bool # List(Line);
 
 proc Core(lines: List(Line), asked: Bool, out: List(Line)) =
 %@input
@@ -37,6 +41,8 @@ proc Core(lines: List(Line), asked: Bool, out: List(Line)) =
 %@input
   + sum t, u: Tag . (!asked) -> c_move(t, u) .
       Core(lines = if(line_at(lines, t) != [], put(cut(lines, t), line(u, lv(head(line_at(lines, t))))), lines))
+%@input
+  + sum b: Bool, m: List(Line) . (!asked) -> c_again(b, m) . Core(lines = if(b, fill([], m), fill(lines, m)))
 %@input
   + sum t: Tag . (!asked) -> c_ask(t) .
       Core(asked = true, out = if(after(lines, t) == [], [], [head(after(lines, t))])
