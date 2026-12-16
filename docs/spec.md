@@ -571,13 +571,17 @@ by the constants' names, each value the constant's sort as mCRL2 text.
 
 3.6.7. `[[observable]]`: a `name`, an optional id argument (its name `arg` and its
 `sort`, an id sort), and an mCRL2 expression `expr` over the parameters (and the
-argument). The generator emits a read-only getter for each (§3.11.2), and refuses
-one whose cost class is not `O(1)` or `O(log F)` (error G8). Observables are how the
+argument), and `type`, the sort of its value; without `type` the declaration is
+read and checked and no getter is written. The argument's sort may be any sort the
+model accepts. The generator adds the map `gen_obs_<name>(parameters..., arg) = expr`
+before linearising, so that mCRL2 types it as it types the init expressions (§3.6.2),
+and emits a read-only getter for each (§3.11.2): `fn <name>(&self[, a: &Arg]) ->
+Result<T, StepError>`, the expression over the state's fields. Observables are how the
 caller reads, between steps, what it reports (such as the count of ids in each state,
 or the state of one id) without reading the state's layout.
 
-Not implemented yet: the getters, in any backend, and the cost check of an
-observable. The front end reads and checks the declaration only.
+Not implemented yet: the getters in the Python and TypeScript backends, and the cost
+check of an observable (G8 for one that walks a whole collection).
 
 3.6.8. For each input label `c_x` with argument sorts `T1 … Tm`, the generator
 declares `c_x_refused: T1 # ... # Tm` and `refused_x: T1 # ... # Tm`, and it declares
@@ -1439,7 +1443,7 @@ feature `python`, builds the `Config`, calls `State::new` and `step`, feeds an
 `Acceptor` in its runtime monitor and frames the bytes of `encode` in its action
 record. No Python object and no PyO3 type appears in that use of the crate.
 
-Not implemented yet: the observable methods (§3.6.7). `bytes()` is an estimate.
+`bytes()` is an estimate.
 
 #### 3.11.3 No panic
 

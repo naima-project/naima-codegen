@@ -104,10 +104,14 @@ def read_core(text: str) -> CoreSource:
                 body = "=".join(eq[1:]) if len(eq) > 1 else ""
                 head = eq[0][m.end():].strip()
                 if head.startswith("(") and head.endswith(")"):
+                    waiting = []  # names written before their sort, as in `p, q: Nat`
                     for d in split_top(head[1:-1], ","):
                         if ":" in d:
                             n, s = d.split(":", 1)
-                            params.append((n.strip(), " ".join(s.split())))
+                            params += [(w, " ".join(s.split())) for w in waiting + [n.strip()]]
+                            waiting = []
+                        elif d.strip():
+                            waiting.append(d.strip())
     sumvars = set()
     for m in re.finditer(r"\bsum\b(.*?)\.", body, re.S):
         for d in split_top(m.group(1), ","):

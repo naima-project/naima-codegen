@@ -21,7 +21,7 @@ _TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths
         "foreign"}
 _PARAM = {"name", "role", "repr", "width", "sort", "init"}
 _ACTION = {"label", "kind", "args"}
-_OBS = {"name", "arg", "sort", "expr"}
+_OBS = {"name", "arg", "sort", "expr", "type"}
 _PROJECT_PATHS = {"model": "model", "generated": "generated", "catalogue": "catalogue", "properties": None}
 _PROJECT = set(_PROJECT_PATHS) | {"backends", "rust_crate", "rust_package", "rust_workspace", "rust_loop", "python_package",
                                    "typescript_module"}
@@ -158,6 +158,8 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
             problems.append((where, "§3.6.7", "name missing or not an identifier"))
         if not isinstance(o.get("expr"), str) or not o.get("expr", "").strip():
             problems.append((where, "§3.6.7", "expr missing"))
+        if "type" in o and (not isinstance(o["type"], str) or not o["type"].strip()):
+            problems.append((where, "§3.6.7", "type must be the sort of its value"))
         if ("arg" in o) != ("sort" in o):
             problems.append((where, "§3.6.7", "an id argument needs both arg and sort"))
         cfg.observables.append(o)

@@ -29,6 +29,7 @@ TOML = "model/codegen.toml"
 CATALOGUE = "catalogue"  # as the refusals name it; the directory is [project] catalogue (§3.6.9)
 
 INIT_PREFIX = "gen_init_"  # the maps of init expressions the generator adds before linearising (§3.6.2)
+OBS_PREFIX = "gen_obs_"  # the maps of observables, added the same way (§3.6.7)
 
 SCALARS = {"Bool", "Pos", "Nat", "Int"}
 COLLECTIONS = ("List", "FSet", "FBag")
@@ -104,7 +105,7 @@ def check(core_text: str, toml_text: str, aterm_text: str, catalogue: list[Entry
     struct_names = _struct_names(lps)
     cat_maps, cat_sorts, used_entries = _check_catalogue(lps, core_text, catalogue or [], rep)
     _check_sorts(lps, src, cat_sorts, rep)
-    user_maps = [m for m in lps.maps if m.name not in cat_maps and not m.name.startswith(INIT_PREFIX)
+    user_maps = [m for m in lps.maps if m.name not in cat_maps and not m.name.startswith((INIT_PREFIX, OBS_PREFIX))
                  and m.name not in struct_names]
     walks, fun_maps = _check_maps(lps, cfg, user_maps, rep)
     _check_core(lps, src, cfg, rep)
@@ -707,9 +708,6 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
     for nm in sorted(act_names - used - probe):
         rep.add("G6", CORE, "act %s" % nm, "§3.1.1, §3.6.3", "declared, but no summand of Core performs it")
 
-    for o in cfg.observables:
-        if "sort" in o and o["sort"] not in ids:
-            rep.add("G6", TOML, "observable %s" % o.get("name"), "§3.6.7", "argument sort %s is not an id sort" % o["sort"])
     return model
 
 
@@ -783,7 +781,21 @@ def init_refs(src: CoreSource, cfg: Config, text: str) -> list:
 
 def linearisation_input(core: str, init: str, src: CoreSource, cfg: Config) -> str:
     """What is linearised (§3.1.1): model/core.mcrl2, the init maps, model/codegen-init.mcrl2."""
-    return core + init_block(src, cfg) + init
+    return core + init_block(src, cfg) + obs_block(src, cfg) + init
+
+
+def obs_block(src: CoreSource, cfg: Config) -> str:
+    """The maps of the observables (§3.6.7), appended like those of the init expressions:
+    `gen_obs_n(parameters..., arg) = expr`, so that mCRL2 types the expression."""
+    out = []
+    for o in cfg.observables:
+        if not all(isinstance(o.get(k), str) for k in ("name", "expr", "type")):
+            continue
+        args = list(src.params) + ([(o["arg"], o["sort"])] if "arg" in o else [])
+        out.append("map %s%s: %s -> %s;\nvar %s;\neqn %s%s(%s) = %s;\n" % (
+            OBS_PREFIX, o["name"], " # ".join("(%s)" % s if "->" in s else s for _, s in args), o["type"], "; ".join("%s: %s" % a for a in args),
+            OBS_PREFIX, o["name"], ", ".join(n for n, _ in args), o["expr"]))
+    return "".join(out)
 
 
 def init_block(src: CoreSource, cfg: Config) -> str:

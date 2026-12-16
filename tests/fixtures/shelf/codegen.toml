@@ -31,5 +31,17 @@ label = "c_give"
 kind = "output"
 args = ["label", "parcel"]
 
+[[observable]]
+name = "holds"
+arg = "l"
+sort = "Label"
+type = "Bool"
+expr = "is_taken(at(l))"
+
+[[observable]]
+name = "busy"
+type = "Bool"
+expr = "due != []"
+
 [systems.groups]
 two = ["two"]

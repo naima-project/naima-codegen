@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Observables
+
+`[[observable]]` (docs/spec.md §3.6.7) now gives a getter in the Rust backend: a question on the machine's state, typed by
+mCRL2 like an init expression, with an optional argument of any sort, and the new key `type` for the sort of its value.
+Process parameters declared together (`p, q: Nat`) are now all seen by the init and observable maps; only the last was.
+
 ### Walks read their list in place
 
 A walk over a list reads each element where it is instead of copying it, and the rest of the list it returns is built once,

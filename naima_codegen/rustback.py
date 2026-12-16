@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 
 from .expr import App, Bind, Num, Op, Var, Whr, show, walk
-from .frontend import INIT_PREFIX
+from .frontend import INIT_PREFIX, OBS_PREFIX
 from .functions import is_fun, mentions
 from .sortedlists import Sorted
 from .lower import Types, g8, g10, plan_summand, width_range
@@ -2896,5 +2896,28 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
             "", "    /// The members of an index in its order, for tests.", "    pub fn index(&self, name: &str) -> Option<Vec<u32>> {",
             "        match name {"]
     out += ['            "%s" => Some(self.s.ix_%s.ordered()),' % (ix.name, ix.name) for ix in st.indexes]
-    out += ["            _ => None,", "        }", "    }", "}", ""]
+    out += ["            _ => None,", "        }", "    }"]
+    out += _observables(em, model, fps)
+    out += ["}", ""]
+    return out
+
+
+def _observables(em, model, fps) -> list:
+    """One read-only method per observable (§3.6.7): its expression over the state's fields."""
+    lps, out = model.lps, []
+    for o in model.config.observables:
+        name = OBS_PREFIX + o["name"]
+        m = next((m for m in lps.maps if m.name == name), None)
+        eq = next((e for e in lps.equations if isinstance(e.lhs, App) and e.lhs.head.name == name), None)
+        if m is None or eq is None:  # a linearised input made before the observable was declared
+            continue
+        scope = {n: em.param_scope(n, fps) for n, _ in lps.params}
+        arg = ""
+        if "arg" in o:
+            v = eq.lhs.args[-1].name
+            scope[v] = ("a", "val")
+            arg = ", a: &%s" % em.rtype(m.sort[1][-1])
+        out += ["", "    /// The observable %s (docs/spec.md §3.6.7): %s." % (o["name"], " ".join(o["expr"].split())),
+                "    pub fn %s(&self%s) -> Result<%s, StepError> {" % (ident(o["name"]), arg, em.rtype(m.sort[2])),
+                "        let s = &self.s;", "        Ok(%s)" % em.expr(eq.rhs, scope), "    }"]
     return out

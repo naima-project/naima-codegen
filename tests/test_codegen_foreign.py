@@ -29,20 +29,22 @@ pub struct f32Bits(u32);
 
 use shelf::{Action, Config, Event, State};
 
+fn step(m: &mut State, e: Event) -> Vec<Action> {
+    let mut out = Vec::new();
+    m.step(&e, &mut out).unwrap();
+    out
+}
+
 fn main() {
     let p = |n: u32| Parcel(vec![f32Bits(n)]);
     let mut m = State::new(Config {}, &mut Vec::new()).unwrap();
-    let mut step = |e: Event| {
-        let mut out = Vec::new();
-        m.step(&e, &mut out).unwrap();
-        out
-    };
-    assert_eq!(step(Event::Put("a".into(), p(1))), vec![]);
-    assert_eq!(step(Event::Put("a".into(), p(1))), vec![]);
-    assert_eq!(step(Event::Put("a".into(), p(2))), vec![Action::Give("a".into(), p(1))]);
-    assert_eq!(step(Event::Take("b".into())), vec![]);
-    assert_eq!(step(Event::Take("a".into())), vec![Action::Give("a".into(), p(2))]);
-    assert_eq!(step(Event::Take("a".into())), vec![]);
+    assert_eq!(step(&mut m, Event::Put("a".into(), p(1))), vec![]);
+    assert_eq!(step(&mut m, Event::Put("a".into(), p(1))), vec![]);
+    assert_eq!(step(&mut m, Event::Put("a".into(), p(2))), vec![Action::Give("a".into(), p(1))]);
+    assert_eq!((m.holds(&"a".into()), m.holds(&"b".into()), m.busy()), (Ok(true), Ok(false), Ok(false)));
+    assert_eq!(step(&mut m, Event::Take("b".into())), vec![]);
+    assert_eq!(step(&mut m, Event::Take("a".into())), vec![Action::Give("a".into(), p(2))]);
+    assert_eq!(step(&mut m, Event::Take("a".into())), vec![]);
     assert!(m.state().at.entries().is_empty());
     println!("ok");
 }

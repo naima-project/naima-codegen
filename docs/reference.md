@@ -69,10 +69,11 @@ of arguments, which gives two entries.
 | --- | --- | --- |
 | `name` | string, required | The name of the getter. |
 | `expr` | string, required | An mCRL2 expression over the parameters. |
-| `arg` | string | The name of an id argument. Given together with `sort`. |
+| `type` | string | The sort of its value; without it no getter is written. |
+| `arg` | string | The name of an argument. Given together with `sort`. |
 | `sort` | string | The id sort of that argument. |
 
-The spec marks observables as not implemented yet in the generated code; the declaration is read and checked.
+The Rust backend writes each as a method of `State`; the Python and TypeScript backends do not yet.
 
 ### `[project]` (spec §3.6.9)
 
