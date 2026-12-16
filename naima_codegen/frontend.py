@@ -21,7 +21,7 @@ from .evaluate import NotEvaluable, evaluate
 from .expr import App, Bind, Op, Var, free_vars, show, sort_parts, sort_str, walk
 from .functions import calls_in_place, check_map_body, check_uses, is_fun, recognise_walk, ret_position
 from .lps import Lps, read_lps
-from .source import CoreSource, Entry, forbidden_in_core, read_core
+from .source import CoreSource, Entry, expand, forbidden_in_core, read_core
 
 CORE = "model/core.mcrl2"
 INIT = "model/codegen-init.mcrl2"
@@ -911,6 +911,7 @@ def _run(proj, tools) -> Model:
     if not cfg.mcrl2_version:
         raise GeneratorError([Diagnostic("G6", TOML, "mcrl2_version", "§3.6.1", "missing: the pinned toolset version")])
     check_version(tools, cfg.mcrl2_version, TOML)
+    texts[CORE] = expand(texts[CORE])
     src = read_core(texts[CORE])
     clashes = sumvar_clashes(src)  # §3.5.8: before linearising, which would fail on them (G2)
     if clashes:

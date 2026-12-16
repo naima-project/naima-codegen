@@ -6,6 +6,7 @@ The tests need mcrl22lps, the first one cargo too, and skip, saying so, without 
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -211,6 +212,27 @@ class Foreign(unittest.TestCase):
             self.use(FIXTURE.parent / "ledger")
             self.edit("model/core.mcrl2", old, new)
             self.refused("G6", "a new value of lines that is not lines under keyed writes by lt")
+
+    def test_the_maps_of_a_keyed_list_are_written_for_a_model_that_names_it(self):
+        def generated(declared):
+            shutil.rmtree(self.proj, ignore_errors=True)
+            self.use(FIXTURE.parent / "ledger")
+            core = self.proj / "model" / "core.mcrl2"
+            text = core.read_text()
+            for old, new in (("fill", "puts"), ("cut", "drop"), ("after", "above"), ("before", "below")):
+                text = re.sub(r"\b%s\b" % old, new, text)
+            if declared:
+                text = re.sub(r"(?m)^ +(put|puts|drop|upto|above|below)\(.*;\n", "", text)
+                text = text.replace("eqn  put([], x) = [x];\n", "eqn\n").replace("map  put: List(Line) # Line -> List(Line);\n", "%@keyed Line Tag lt\nmap\n")
+                text = text.replace("drop, upto, above, below, line_at:", "line_at:").replace("     puts: List(Line) # List(Line) -> List(Line);\n", "")
+            core.write_text(text)
+            self.edit("codegen.toml", "after(", "above(")
+            self.assertEqual("puts(l, x |> m)" in text, not declared)
+            r = self.generate()
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            rust = (self.proj / "generated" / "rust" / "ledger" / "src" / "lib.rs").read_text()
+            return "".join(l for l in rust.splitlines(True) if not l.startswith("//"))
+        self.assertEqual(sorted(generated(True).split("\n")), sorted(generated(False).split("\n")))
 
     def test_a_key_is_a_field_of_the_elements(self):
         self.use(FIXTURE.parent / "ledger")

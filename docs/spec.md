@@ -1444,6 +1444,13 @@ holds exactly the list; any other new value is error G6, for an undeclared order
 make the two differ. The writes are applied in place after every other new value, their
 operands read from the old state.
 
+A line `%@keyed <element> <key> <field>` of `core.mcrl2`, alone on its line, stands for
+those of the maps `put`, `puts` (all), `drop`, `upto`, `above` and `below` that the rest of
+the file uses, written by the generator with the equations above and below for that element sort,
+key sort and field: a model then says which list is kept sorted, not how. The generated
+model files hold the maps written out, so the formulas are checked on them. One list sort
+of a model may be declared so.
+
 The *keyed reads* are maps whose equations are exactly one of
 
     above f([], q) = [];     f(r |> l, q) = if(p(r) <= q, f(l, q), r |> l);

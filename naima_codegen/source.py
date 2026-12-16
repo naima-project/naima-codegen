@@ -22,6 +22,35 @@ def strip_comments(text: str) -> str:
     return re.sub(r"%[^\n]*", lambda m: " " * len(m.group(0)), text)
 
 
+_KEYED = {  # the maps of a list kept sorted by the field p of its elements (§3.10.8): result, second argument, equations
+    "put": ("L", "E", "put([], x) = [x]; put(r |> l, x) = if(p(r) < p(x), r |> put(l, x), if(p(r) == p(x), x |> l, x |> (r |> l)));"),
+    "puts": ("L", "L", "puts(l, []) = l; puts(l, x |> m) = puts(put(l, x), m);"),
+    "drop": ("L", "K", "drop([], q) = []; drop(r |> l, q) = if(p(r) == q, l, r |> drop(l, q));"),
+    "upto": ("L", "K", "upto([], q) = []; upto(r |> l, q) = if(p(r) <= q, r |> upto(l, q), []);"),
+    "above": ("L", "K", "above([], q) = []; above(r |> l, q) = if(p(r) <= q, above(l, q), r |> l);"),
+    "below": ("L", "K", "below([], q) = []; below(r |> l, q) = if(p(r) < q, r |> below(l, q), []);"),
+}
+_USE = re.compile(r"^%@keyed[ \t]+(\w+)[ \t]+(\w+)[ \t]+(\w+)[ \t]*$", re.M)
+
+
+def expand(text: str) -> str:
+    """text with each line `%@keyed <element> <key> <field>` replaced by the maps of a keyed list that the rest of the
+    text uses (§3.10.8), all on that one line, so that every other line keeps its number."""
+    body = strip_comments(text)
+
+    def write(m) -> str:
+        sorts = {"L": "List(%s)" % m.group(1), "E": m.group(1), "K": m.group(2)}
+        used = [n for n in _KEYED if re.search(r"\b%s\s*\(" % n, body)]
+        if "puts" in used and "put" not in used:
+            used.insert(0, "put")
+        if not used:
+            return m.group(0)
+        maps = " ".join("%s: %s # %s -> %s;" % (n, sorts["L"], sorts[_KEYED[n][1]], sorts[_KEYED[n][0]]) for n in used)
+        eqs = " ".join(re.sub(r"\bp\(", m.group(3) + "(", _KEYED[n][2]) for n in used)
+        return "map %s var r, x: %s; l, m: %s; q: %s; eqn %s" % (maps, sorts["E"], sorts["L"], sorts["K"], eqs)
+    return _USE.sub(write, text)
+
+
 def split_top(text: str, sep: str) -> list[str]:
     """text split at sep where no bracket is open."""
     out, depth, cur, i = [], 0, [], 0

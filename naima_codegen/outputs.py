@@ -152,10 +152,11 @@ def _refinement(proj, model, tools):
     from .errors import Diagnostic, GeneratorError
     from .policy import check_policy, read_policy
     from .refine import fixed_vars, read_core_text, probe_mcf, refine
+    from .source import expand
     from .toolchain import Toolchain
 
     tools = tools or Toolchain()
-    core = proj.path(proj.m("core.mcrl2")).read_text(encoding="utf-8")
+    core = expand(proj.path(proj.m("core.mcrl2")).read_text(encoding="utf-8"))
     pol, problems = read_policy(proj.path(proj.m("policy.toml")).read_text(encoding="utf-8"))
     diags = [Diagnostic("G9", "model/policy.toml", w, sec, msg) for w, sec, msg in problems]
     ct = read_core_text(core)
