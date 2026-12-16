@@ -36,7 +36,7 @@
     "naima_codegen/pyback.py": "6e6f581a015e8c77076eb0dcf91d1b5b2a9c62594954fd240f527a13dbfbbde4",
     "naima_codegen/refine.py": "53ed4840a4d9f8b6de9757262cfb7102ec2abff542831c22c322d83d5a08b5f7",
     "naima_codegen/render.py": "8a5f47bd336590430275ece48c3c09e3a5f79c88e4bac24d5ca44e910bf1efff",
-    "naima_codegen/rustback.py": "ebae6f87c102d0f6eb53ed3e6b4b4f382d4d2402567e907da42dd52de8177a5a",
+    "naima_codegen/rustback.py": "fe66b90a33ebc1921ea832ea541337f788f7e701b9b6a5ec433b95e3a27a6259",
     "naima_codegen/sortedlists.py": "ca78229145d99c4fac84bd5f64634ccc154ba1a1a1d1ac1270095474e8f9449c",
     "naima_codegen/source.py": "f9fd2061318ff8545491e6dea3d672dfbf9ec1ec6013d43607aaf226c08bccbd",
     "naima_codegen/stepper.py": "a8b27c95f39f47a89668962722c05654dff3047166456cc0ff5903f84e451d4e",

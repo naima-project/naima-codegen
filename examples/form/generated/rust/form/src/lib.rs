@@ -950,7 +950,7 @@ pub enum Entry {
 // c_edit
 fn match0(s: &S, a0: &bool) -> Result<Option<(bool, )>, StepError> {
     let v_v = a0.clone();
-    if !(((s.phase.clone() == Phase::EDITING) || (s.phase.clone() == Phase::FAILED))) {
+    if !(((s.phase == Phase::EDITING) || (s.phase == Phase::FAILED))) {
         return Ok(None);
     }
     Ok(Some((v_v, )))
@@ -967,7 +967,7 @@ fn fire0(s: &mut S, env: (bool, )) -> Result<(), StepError> {
 
 // c_submit
 fn match1(s: &S) -> Result<Option<()>, StepError> {
-    if !((((s.phase.clone() == Phase::EDITING) || (s.phase.clone() == Phase::FAILED)) && (s.valid.clone() && (s.tries.clone() < s.limit.clone())))) {
+    if !((((s.phase == Phase::EDITING) || (s.phase == Phase::FAILED)) && (s.valid.clone() && (s.tries.clone() < s.limit.clone())))) {
         return Ok(None);
     }
     Ok(Some(()))
@@ -984,7 +984,7 @@ fn fire1(s: &mut S, env: ()) -> Result<(), StepError> {
 
 // c_succeeded
 fn match2(s: &S) -> Result<Option<()>, StepError> {
-    if !(((s.phase.clone() == Phase::SENDING) && (!s.queued.clone()))) {
+    if !(((s.phase == Phase::SENDING) && (!s.queued.clone()))) {
         return Ok(None);
     }
     Ok(Some(()))
@@ -999,7 +999,7 @@ fn fire2(s: &mut S, env: ()) -> Result<(), StepError> {
 
 // c_failed
 fn match3(s: &S) -> Result<Option<()>, StepError> {
-    if !(((s.phase.clone() == Phase::SENDING) && (!s.queued.clone()))) {
+    if !(((s.phase == Phase::SENDING) && (!s.queued.clone()))) {
         return Ok(None);
     }
     Ok(Some(()))
@@ -1195,7 +1195,7 @@ fn stepper_init(s: &mut S) -> Result<(), StepError> {
 // c_edit
 fn match_s0(s: &S, a0: &bool) -> Result<Option<(bool, )>, StepError> {
     let v_v = a0.clone();
-    if !(((s.phase.clone() == Phase::EDITING) || (s.phase.clone() == Phase::FAILED))) {
+    if !(((s.phase == Phase::EDITING) || (s.phase == Phase::FAILED))) {
         return Ok(None);
     }
     Ok(Some((v_v, )))
@@ -1212,7 +1212,7 @@ fn fire_s0(s: &mut S, env: (bool, )) -> Result<(), StepError> {
 
 // c_submit
 fn match_s1(s: &S) -> Result<Option<()>, StepError> {
-    if !((((s.phase.clone() == Phase::EDITING) || (s.phase.clone() == Phase::FAILED)) && (s.valid.clone() && (s.tries.clone() < s.limit.clone())))) {
+    if !((((s.phase == Phase::EDITING) || (s.phase == Phase::FAILED)) && (s.valid.clone() && (s.tries.clone() < s.limit.clone())))) {
         return Ok(None);
     }
     Ok(Some(()))
@@ -1229,7 +1229,7 @@ fn fire_s1(s: &mut S, env: ()) -> Result<(), StepError> {
 
 // c_succeeded
 fn match_s2(s: &S) -> Result<Option<()>, StepError> {
-    if !(((s.phase.clone() == Phase::SENDING) && (!s.queued.clone()))) {
+    if !(((s.phase == Phase::SENDING) && (!s.queued.clone()))) {
         return Ok(None);
     }
     Ok(Some(()))
@@ -1244,7 +1244,7 @@ fn fire_s2(s: &mut S, env: ()) -> Result<(), StepError> {
 
 // c_failed
 fn match_s3(s: &S) -> Result<Option<()>, StepError> {
-    if !(((s.phase.clone() == Phase::SENDING) && (!s.queued.clone()))) {
+    if !(((s.phase == Phase::SENDING) && (!s.queued.clone()))) {
         return Ok(None);
     }
     Ok(Some(()))

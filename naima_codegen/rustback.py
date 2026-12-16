@@ -998,6 +998,12 @@ def type_name(sort_name: str) -> str:
     return n + "_" if n in _TAKEN else n
 
 
+def _place(code: str) -> str:
+    """A field of the state or an owned variable read where it is, when only looked at; anything else as it is."""
+    m = re.fullmatch(r"(s\.[A-Za-z_][A-Za-z0-9_]*|v_[A-Za-z0-9_]*)\.clone\(\)", code)
+    return m.group(1) if m else code
+
+
 def _borrowed(code: str) -> str:
     """A parameter or variable read without its clone, where a reference serves."""
     m = re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)", code)
@@ -1382,7 +1388,7 @@ class Emitter:
                     out.append(self.call(x, scope) + "?")
                 continue
             if hn in self.types.proj and self.types.proj[hn][0][0].shape == "union":
-                out.append("proj_%s(&%s)?" % (ident(hn), self.expr(x.args[0], scope)))
+                out.append("proj_%s(&%s)?" % (ident(hn), _place(self.expr(x.args[0], scope))))
                 continue
             if not seen:
                 stack.append((x, True))
@@ -1562,7 +1568,7 @@ class Emitter:
             return "(%s).%s" % (a[0], self.field(c.sort, c.index, j))
         if hn in t.recog:
             c = t.recog[hn]
-            return "matches!(%s, %s::%s { .. })" % (a[0], type_name(c.sort), ident(c.name))
+            return "matches!(%s, %s::%s { .. })" % (_place(a[0]), type_name(c.sort), ident(c.name))
         if hn in ("&&", "||") and len(a) == 2:
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("==", "!=") and len(a) == 2:
@@ -1571,6 +1577,8 @@ class Emitter:
                     q = re.fullmatch(r"Vec::from\((s\.[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)\)", x)
                     return "%s(%s).is_empty()" % ("" if hn == "==" else "!", q.group(1) if q else _borrowed(x))
             a = self._compared(dom[0], a)
+            if any(re.fullmatch(r"[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*", y) for y in a):
+                a = [_place(y) for y in a]  # against a constant of no fields: the field itself, not a copy
             return "(%s %s %s)" % (a[0], hn, a[1])
         if hn in ("<", "<=", ">", ">=") and len(a) == 2:
             if k0 == "FSet":
