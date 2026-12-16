@@ -647,6 +647,28 @@ directory, `--check` compares instead (§3.15.3), and `--front-end` only judges 
 model (§3.1–§3.6, §3.14.1). `check-refinement` runs the checks of §3.9 on the given
 groups, every group by default.
 
+3.6.10. `[foreign]`: sorts whose values belong to the program, such as a name of 32
+bytes or a document. Each entry gives the Rust type written for the sort, as a string
+or as a table `{ rust = "<type>", ordered = <bool> }`, `ordered` being true when it is
+left out. In the model a foreign sort is a record with one field of sort `Nat`, so that
+the checks run on small numbers, and it is not an id sort (error G6).
+
+Core, its maps and its initial state never look into a foreign value: its constructor,
+projection and recogniser are refused there (error G3), and so is therefore any value
+of it that did not come in with an event. What remains is equality, storing, use as the
+argument of a function parameter, and passing on. The code so depends only on which
+values are equal, and the model's numbers stand for any type whose `Eq` is an
+equivalence its `Clone` keeps. The environment, which is not generated, may use the
+constructor.
+
+The Rust type is `Clone`, `Debug`, `PartialEq` and `Eq`, and also `Ord` and `Hash`
+unless `ordered` is false. A sort that holds an unordered one has no order either, so it
+cannot be a function's argument or a member of a set (rustc refuses it). Since the type
+may be the program's own, the Rust output of such a model is a module and not a crate:
+`src/lib.rs` without `Cargo.toml`, which the program includes with `#[path]`. It has no
+entry codec, no `bytes` or `state_bytes` and no firing hook, and `rust_loop` is
+refused (error G6). The Python and TypeScript backends write the sort as the record it is.
+
 ### 3.7 The policy and the refined Core
 
 The model may leave choices open: which of several enabled outputs happens first,

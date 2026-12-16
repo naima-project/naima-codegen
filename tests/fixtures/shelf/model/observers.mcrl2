@@ -1,0 +1,4 @@
+% @act
+act o_many;
+% @summands
+  + (#due > 1) -> o_many . Core()

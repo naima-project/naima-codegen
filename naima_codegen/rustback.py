@@ -1009,7 +1009,7 @@ class Emitter:
     def __init__(self, model):
         self.model = model
         self.lps = model.lps
-        self.types = Types(model.lps, model.config.id_sorts)
+        self.types = Types(model.lps, model.config.id_sorts, model.config.foreign)
         self.maps = {m.name: m for m in model.lps.maps}
         self.fun_maps = model.fun_maps
         self.walks = model.walks
@@ -1087,11 +1087,60 @@ class Emitter:
         s = self.types.resolve(s)
         return self.rtype(s[1][0]), self.rtype(s[2])
 
+    def holds(self, name: str, kinds: set) -> bool:
+        """Whether a value of the structured sort `name` can hold one of the sorts `kinds`."""
+        seen, stack = set(), [("id", name)]
+        while stack:
+            s = self.types.resolve(stack.pop())
+            if s[0] != "id":
+                stack += [x for x in (s[1:] if s[0] != "->" else (*s[1], s[2]))]
+            elif s[1] in kinds:
+                return True
+            elif s[1] in self.lps.structs and s[1] not in seen:
+                seen.add(s[1])
+                stack += [fs for _, fields, _ in self.lps.structs[s[1]].constructors for _, fs in fields]
+        return False
+
     def emit_types(self) -> list:
+        """The sorts as Rust types. A foreign sort (§3.6.10) is the program's type under the model's name; a sort
+        that holds one has no default, no text and, when that type has no order, no order either."""
+        lines = []
+        t = self.types
+        foreign = self.model.config.foreign
+        loose = {n for n, f in foreign.items() if not f["ordered"]}
+        keys = set()
+        for name in sorted(self.lps.structs):
+            if t.shape[name] == "foreign":
+                f = foreign[name]
+                lines += ["/// The program's own type (docs/spec.md §3.6.10).", "pub type %s = %s;" % (type_name(name), f["rust"]), ""]
+                if f["ordered"] and f["rust"] not in keys:
+                    keys.add(f["rust"])
+                    lines += ["impl FunKey for %s {}" % type_name(name), ""]
+            elif foreign and self.holds(name, set(foreign)):
+                lines += self._emit_holder(name, self.holds(name, loose))
+            else:
+                lines += self._emit_type(name)
+        return lines
+
+    def _emit_holder(self, name: str, loose: bool) -> list:
+        """A record or union with a foreign sort inside (§3.6.10)."""
+        tn, cons = type_name(name), self.lps.structs[name].constructors
+        lines = [] if loose else ["impl FunKey for %s {}" % tn, ""]
+        lines.append("#[derive(Debug, Clone, PartialEq, Eq%s)]" % ("" if loose else ", PartialOrd, Ord, Hash"))
+        if self.types.shape[name] == "record":
+            lines.append("pub struct %s {" % tn)
+            lines += ["    pub %s: %s," % (self.field(name, 0, j), self.rtype(fs)) for j, (_, fs) in enumerate(cons[0][1])]
+        else:
+            lines.append("pub enum %s {" % tn)
+            lines += ["    %s%s," % (ident(c), "(%s)" % ", ".join(self.rtype(fs) for _, fs in fields) if fields else "")
+                      for c, fields, _ in cons]
+        return lines + ["}", ""]
+
+    def _emit_type(self, name: str) -> list:
         lines = []
         t = self.types
         derive = "#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash"
-        for name in sorted(self.lps.structs):
+        for name in (name,):
             st = self.lps.structs[name]
             tn = type_name(name)
             shape = t.shape[name]
@@ -2287,6 +2336,10 @@ def emit(model, st=None, package: str = "generated", workspace: bool = False) ->
         out.append("                Err(Reject::Rejected)")
         out.append("            }")
     out += ["        }", "    }", "}", ""]
+    if model.config.foreign:  # no bytes are known for the program's own types (§3.6.10)
+        if st is not None:
+            out += _emit_stepper(em, model, st, inputs, outputs)
+        return {"src/lib.rs": "\n".join(out) + "\n"}
     out += em.emit_codec_types()
     out += ["/// The bytes of an entry (docs/spec.md §3.8.10).", "pub fn encode(entry: &Entry, out: &mut Vec<u8>) {",
             "    match entry {"]
@@ -2737,6 +2790,7 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         a = next(a for a in inputs if a.label == s.label and len(a.sorts) == len(s.args))
         by_label.setdefault((a.label, len(a.sorts)), []).append(k)
         out += _emit_summand(em, m, s, "_s%d" % k, fps, st.watched)
+    coded = not model.config.foreign  # a module of the program: no crate, no bytes for its types (§3.6.10)
     pscope = {}
     for n, _ in lps.params:
         pscope[n] = em.param_scope(n, fps)
@@ -2746,10 +2800,10 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         s = lps.summands[k]
         a = next(a for a in outputs if a.label == s.label and len(a.sorts) == len(s.args))
         out += ["// %s" % s.name, "fn out%d(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {" % j,
-                "    if !(%s) {" % em.expr(s.cond, pscope), "        return Ok(false);", "    }",
-                # The firing hook (§3.11.6): one relaxed store, compiled only with the feature.
-                "    #[cfg(feature = \"firing\")]",
-                "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
+                "    if !(%s) {" % em.expr(s.cond, pscope), "        return Ok(false);", "    }"]
+        if coded:  # the firing hook (§3.11.6): one relaxed store, compiled only with the crate's feature
+            out += ["    #[cfg(feature = \"firing\")]",
+                    "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
         labels.append(s.name)
         args = [em.expr(x, pscope) for x in s.args]
         out.append("    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else ""))
@@ -2757,7 +2811,7 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         out += ["    out.push(act);", "    Ok(true)", "}", ""]
         outs.append("out%d" % j)
     out += ["const OUTS: [fn(&mut S, &mut Vec<Action>) -> Result<bool, StepError>; %d] = [%s];" % (len(outs), ", ".join(outs)), ""]
-    out += firing_hook(labels)
+    out += firing_hook(labels) if coded else []
     out += [
             "/// The output loop (docs/spec.md §3.8.3): the first enabled output in policy",
             "/// order, until none is.",
@@ -2768,8 +2822,9 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
             "        n = n.saturating_add(1);", "        if n >= 1 << 24 {", "            return Err(StepError::StepLimit);",
             "        }", "    }", "}", ""]
     # The state's encoding, for comparing the backends.
-    out += ["fn state_bytes(s: &S, out: &mut Vec<u8>) {"]
-    for n, srt in lps.params:
+    if coded:
+        out += ["fn state_bytes(s: &S, out: &mut Vec<u8>) {"]
+    for n, srt in lps.params if coded else []:
         t = em.types.resolve(srt)
         if n in em.adjs:
             out += ["    {", "        let f = &s.%s;" % ident(n)] + em.enc_stmt(t[2], "&f.d", "        ") + \
@@ -2786,7 +2841,8 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
                    em.enc_stmt(t[1], "x", "        ") + ["    }"]
         else:
             out += em.enc_stmt(t, "&s.%s" % ident(n), "    ")
-    out += ["}", ""]
+    if coded:
+        out += ["}", ""]
     out += ["/// The stepper of the refined Core (docs/spec.md §3.8.1, §3.8.2, §3.11.2).",
             "#[derive(Debug, Clone)]", "pub struct State {", "    s: S,", "}", "", "impl State {",
             "    pub fn new(config: Config, out: &mut Vec<Action>) -> Result<State, StepError> {",
@@ -2811,12 +2867,14 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         else:
             out.append("                return Err(StepError::Refused(event.clone()));")
         out.append("            }")
-    out += ["        }", "        refresh(s)?;", "        run_loop(s, out)", "    }", "",
-            "    /// An estimate of the memory the state holds (§3.13.4).", "    pub fn bytes(&self) -> usize {",
+    out += ["        }", "        refresh(s)?;", "        run_loop(s, out)", "    }", ""]
+    if coded:
+        out += ["    /// An estimate of the memory the state holds (§3.13.4).", "    pub fn bytes(&self) -> usize {",
             "        let mut b = Vec::new();", "        state_bytes(&self.s, &mut b);", "        b.len()", "    }", "",
             "    /// Every parameter's value, encoded as entries are (for comparing the backends).",
             "    pub fn state_bytes(&self) -> Vec<u8> {", "        let mut b = Vec::new();", "        state_bytes(&self.s, &mut b);",
-            "        b", "    }", "", "    /// The state, for tests.", "    pub fn state(&self) -> &S {", "        &self.s", "    }",
+            "        b", "    }", ""]
+    out += ["    /// The state, for tests.", "    pub fn state(&self) -> &S {", "        &self.s", "    }",
             "", "    /// The members of an index in its order, for tests.", "    pub fn index(&self, name: &str) -> Option<Vec<u32>> {",
             "        match name {"]
     out += ['            "%s" => Some(self.s.ix_%s.ordered()),' % (ix.name, ix.name) for ix in st.indexes]

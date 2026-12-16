@@ -1,0 +1,21 @@
+% One parcel per label: a parcel put where one lies gives the old one back, unless it is the same.
+sort Label = struct label(lx: Nat);
+     Parcel = struct parcel(px: Nat);
+     Place = struct free | taken(what: Parcel)?is_taken;
+     Due = struct due_(dl: Label, dp: Parcel);
+
+act  c_put, c_give: Label # Parcel;
+     c_take: Label;
+
+proc Core(at: Label -> Place, due: List(Due)) =
+%@input
+    sum l: Label, p: Parcel . (due == []) -> c_put(l, p) .
+      Core(at = at[l -> taken(p)], due = if(is_taken(at(l)) && what(at(l)) != p, [due_(l, what(at(l)))], []))
+%@input
+  + sum l: Label . (due == []) -> c_take(l) .
+      Core(at = at[l -> free], due = if(is_taken(at(l)), [due_(l, what(at(l)))], []))
+%@order 1
+  + sum l: Label, p: Parcel . (due != [] && l == dl(head(due)) && p == dp(head(due))) -> c_give(l, p) . Core(due = tail(due))
+
+%@observers
+  + delta;

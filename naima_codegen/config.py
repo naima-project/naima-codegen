@@ -17,7 +17,8 @@ REPRS = ("bitset", "adj-fixed", "adj-append", "deque")
 KINDS = ("input", "output")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
-_TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted"}
+_TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted",
+        "foreign"}
 _PARAM = {"name", "role", "repr", "width", "sort", "init"}
 _ACTION = {"label", "kind", "args"}
 _OBS = {"name", "arg", "sort", "expr"}
@@ -46,6 +47,7 @@ class Config:
     systems: dict = field(default_factory=dict)  # the [systems] table: groups, ids (§3.17)
     cost_known: list = field(default_factory=list)  # "<summand>: <kind> <parameter>" sites G8 still lets through
     bytes_per_id: dict = field(default_factory=dict)  # id sort -> the limit of its per-id layout (G11, §3.13.4)
+    foreign: dict = field(default_factory=dict)  # sort -> {"rust": the type written for it, "ordered": bool} (§3.6.10)
     key_sorted: dict = field(default_factory=dict)  # list column -> the key function it is kept sorted by (§3.10.7)
 
 
@@ -71,6 +73,15 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
         problems.append(("key_sorted", "§3.10.7", "a table of list columns to key functions"))
     else:
         cfg.key_sorted = dict(ks)
+    fo = data.get("foreign", {})
+    for k, v in (fo.items() if isinstance(fo, dict) else [("", None)]):
+        d = {"rust": v} if isinstance(v, str) else v
+        if not isinstance(d, dict) or not isinstance(d.get("rust"), str) or not d["rust"].strip() \
+                or set(d) - {"rust", "ordered"} or not isinstance(d.get("ordered", True), bool):
+            problems.append(("foreign.%s" % k if k else "foreign", "§3.6.10",
+                             "a table of sorts to a Rust type, or to { rust = \"<type>\", ordered = <bool> }"))
+        else:
+            cfg.foreign[k] = {"rust": d["rust"].strip(), "ordered": d.get("ordered", True)}
     ck = data.get("cost_known", [])
     if not isinstance(ck, list) or not all(isinstance(x, str) for x in ck):
         problems.append(("cost_known", "§3.13.1", "a list of strings"))

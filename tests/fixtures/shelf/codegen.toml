@@ -1,0 +1,35 @@
+mcrl2_version = "202607.0"
+
+[project]
+backends = ["rust"]
+rust_crate = "shelf"
+
+[foreign]
+Label = "String"
+Parcel = { rust = "crate::Parcel", ordered = false }
+
+[[parameter]]
+name = "at"
+role = "map"
+
+[[parameter]]
+name = "due"
+role = "frontier"
+
+[[action]]
+label = "c_put"
+kind = "input"
+args = ["label", "parcel"]
+
+[[action]]
+label = "c_take"
+kind = "input"
+args = ["label"]
+
+[[action]]
+label = "c_give"
+kind = "output"
+args = ["label", "parcel"]
+
+[systems.groups]
+two = ["two"]

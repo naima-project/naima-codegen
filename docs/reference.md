@@ -25,6 +25,7 @@ an error. The `generated/` directory always ends up with the same layout, writte
 | `cost_known` | list of strings | Sites of the form `"<summand>: <kind> <parameter>"` whose cost the generator should accept although it cannot bound it (§3.13.1). |
 | `bytes_per_id` | table | Per id sort, the limit in bytes of the generated per-id layout (§3.13.4). |
 | `key_sorted` | table | Per list column, the key function the list is kept sorted by (§3.10.7). |
+| `foreign` | table | Sorts the model never looks into, written in Rust as a type of the program (§3.6.10). |
 | `parameter` | array of tables | One `[[parameter]]` per parameter of `proc Core`, in order. |
 | `action` | array of tables | One `[[action]]` per label of the model. |
 | `observable` | array of tables | Read-only getters over the state. |
@@ -32,6 +33,13 @@ an error. The `generated/` directory always ends up with the same layout, writte
 | `systems` | table | How the instances are grouped for the checks. |
 
 The values of `widths` are `u8`, `u16`, `u32`, `u64`, `i32` and `i64`.
+
+### `[foreign]` (spec §3.6.10)
+
+`Name = "<Rust type>"`, or `Name = { rust = "<Rust type>", ordered = false }` for a type that is not `Ord` and `Hash`. The
+model declares the sort as a record of one number, `sort Name = struct name(n: Nat)`, and only compares, stores and passes
+on its values. The Rust output is then one file, a module the program includes with `#[path]`, so that the type may be the
+program's own.
 
 ### `[[parameter]]` (spec §3.6.2)
 

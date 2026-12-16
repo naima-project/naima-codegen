@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Foreign sorts
+
+A sort the model only compares, stores and passes on can be written in Rust as a type of the program (`[foreign]` in
+`codegen.toml`, docs/spec.md §3.6.10), so that a machine holds names of 32 bytes or whole documents without translating them
+to numbers. `tests/test_codegen_foreign.py` and its fixture show it. Models without `[foreign]` generate the same code.
+
 ### Every generated system linearises
 
 Three defects kept the systems of §3.9.7 from linearising, so their checks never ran (found on a project's models, 11 Dec

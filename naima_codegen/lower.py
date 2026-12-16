@@ -40,10 +40,11 @@ class Cons:
 class Types:
     """Structured sorts and their representation (§3.10.3).
 
-    An id sort is its Nat; an enumeration the index of its constructor; a record
+    An id sort is its Nat; an enumeration the index of its constructor; a foreign
+    sort (§3.6.10) a value the generated code compares, stores and passes on; a record
     the tuple of its fields; a union the tuple (constructor index, fields...)."""
 
-    def __init__(self, lps, id_sorts):
+    def __init__(self, lps, id_sorts, foreign=()):
         self.lps = lps
         self.ids = set(id_sorts)
         self.cons: dict = {}
@@ -51,7 +52,7 @@ class Types:
         self.recog: dict = {}  # recogniser -> Cons
         self.shape: dict = {}
         for name, st in lps.structs.items():
-            shape = "id" if name in self.ids else st.shape
+            shape = "id" if name in self.ids else "foreign" if name in foreign else st.shape
             self.shape[name] = shape
             for k, (c, fields, r) in enumerate(st.constructors):
                 cn = Cons(name, k, c, list(fields), shape)

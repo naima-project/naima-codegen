@@ -599,6 +599,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
         if st is None or st.shape != "record" or len(st.constructors[0][1]) != 1 or _resolve(lps, st.constructors[0][1][0][1]) != ("id", "Nat"):
             rep.add("G6", TOML, "id_sorts", "§3.3.3, §3.6.4", "%s is not a record with one field of sort Nat" % name)
     ids = set(cfg.id_sorts)
+    _check_foreign(lps, cfg, rep)
 
     assigned = {n for s in lps.summands for n, _ in s.assigns}
     by_name = {p.get("name"): p for p in cfg.parameters}
@@ -710,6 +711,32 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
         if "sort" in o and o["sort"] not in ids:
             rep.add("G6", TOML, "observable %s" % o.get("name"), "§3.6.7", "argument sort %s is not an id sort" % o["sort"])
     return model
+
+
+def _check_foreign(lps: Lps, cfg: Config, rep: _Report):
+    """§3.6.10: a foreign sort is a record of one number the model never looks at: no
+    constructor, projection, recogniser or order on it in Core, its maps or its initial state."""
+    hidden: dict = {}
+    for name in cfg.foreign:
+        st = lps.structs.get(name)
+        if st is None or st.shape != "record" or len(st.constructors[0][1]) != 1 \
+                or _resolve(lps, st.constructors[0][1][0][1]) != ("id", "Nat"):
+            rep.add("G6", TOML, "foreign.%s" % name, "§3.6.10", "%s is not a record with one field of sort Nat" % name)
+            continue
+        if name in cfg.id_sorts:
+            rep.add("G6", TOML, "foreign.%s" % name, "§3.6.10", "%s is an id sort too" % name)
+        c, fields, recog = st.constructors[0]
+        hidden.update({n: name for n in (c, fields[0][0], recog) if n})
+    if not hidden:
+        return
+    if cfg.project.get("rust_loop"):
+        rep.add("G6", TOML, "project.rust_loop", "§3.6.10", "a model with foreign sorts is written as a module, which no loop crate can depend on")
+    where = [("summand %s" % s.name, [s.cond, *s.args, *(e for _, e in s.assigns)]) for s in lps.summands]
+    where += [("equation of %s" % (e.lhs.head if isinstance(e.lhs, App) else e.lhs).name, [e.lhs, e.rhs]) for e in lps.equations]
+    where += [("init of %s" % n, [v]) for (n, _), v in zip(lps.params, lps.init)]
+    for w, es in where:
+        for nm in sorted({x.name for e in es for x in walk(e) if isinstance(x, Op) and x.name in hidden}):
+            rep.add("G3", CORE, w, "§3.6.10", "%s looks into the foreign sort %s" % (nm, hidden[nm]))
 
 
 def _check_init(lps: Lps, src: CoreSource, cfg: Config, name: str, text: str, role: str, model: Model, rep: _Report):
