@@ -51,14 +51,63 @@ fn main() {
 """
 
 
+LEDGER = """#[path = "%s"]
+#[allow(unused)]
+mod ledger;
+
+use ledger::{Action, Config, Event, Line, State};
+
+fn ask(m: &mut State, t: &str) -> (Vec<(String, i128)>, i128) {
+    let mut out = Vec::new();
+    m.step(&Event::Ask(t.into()), &mut out).unwrap();
+    let mut said = Vec::new();
+    for a in out {
+        match a {
+            Action::Say(t, v) => said.push((t, v)),
+            Action::Done(n) => return (said, n),
+        }
+    }
+    unreachable!()
+}
+
+fn main() {
+    let mut m = State::new(Config {}, &mut Vec::new()).unwrap();
+    let mut go = |m: &mut State, e: Event| m.step(&e, &mut Vec::new()).unwrap();
+    let l = |t: &str, v| (t.to_string(), v);
+    for (t, v) in [("d", 4), ("b", 2), ("a", 1), ("c", 3), ("b", 5)] {
+        go(&mut m, Event::Put(t.into(), v));
+    }
+    let all: Vec<(String, i128)> = m.all().unwrap().into_iter().map(|Line { lt, lv }| (lt, lv)).collect();
+    assert_eq!(all, [l("a", 1), l("b", 5), l("c", 3), l("d", 4)]);
+    assert_eq!(ask(&mut m, "b"), (vec![l("c", 3), l("a", 1), l("b", 5)], 4));
+    assert_eq!(ask(&mut m, "a"), (vec![l("b", 5), l("a", 1)], 4));
+    assert_eq!(ask(&mut m, "bb"), (vec![l("c", 3), l("b", 5)], 4));
+    assert_eq!(ask(&mut m, "z"), (vec![l("d", 4)], 4));
+    go(&mut m, Event::Cut("c".into()));
+    go(&mut m, Event::Cut("x".into()));
+    go(&mut m, Event::Move("a".into(), "e".into()));
+    go(&mut m, Event::Move("y".into(), "f".into()));
+    assert_eq!(ask(&mut m, "d"), (vec![l("e", 1), l("b", 5), l("d", 4)], 3));
+    go(&mut m, Event::Keep("d".into()));
+    assert_eq!(ask(&mut m, "d"), (vec![l("b", 5), l("d", 4)], 2));
+    go(&mut m, Event::Keep("a".into()));
+    assert_eq!((ask(&mut m, "b"), m.state().lines.len()), ((vec![], 0), 0));
+    println!("ok");
+}
+"""
+
+
 @unittest.skipIf(shutil.which("mcrl22lps") is None, "needs mcrl22lps")
 class Foreign(unittest.TestCase):
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="naima-codegen-foreign-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
-        self.proj = self.dir / "proj"
-        shutil.copytree(FIXTURE, self.proj)
+        self.use(FIXTURE)
+
+    def use(self, fixture):
+        self.proj = self.dir / fixture.name
+        shutil.copytree(fixture, self.proj)
 
     def generate(self):
         return subprocess.run([sys.executable, "-m", "naima_codegen", "generate", "--project", str(self.proj)],
@@ -76,21 +125,44 @@ class Foreign(unittest.TestCase):
         for w in words:
             self.assertIn(w, r.stdout + r.stderr)
 
-    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
-    def test_a_program_holds_its_own_types_in_the_machine(self):
+    def run_main(self, name, main):
         r = self.generate()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        crate = self.proj / "generated" / "rust" / "shelf"
+        crate = self.proj / "generated" / "rust" / name
         self.assertFalse((crate / "Cargo.toml").exists())
         d = self.dir / "main"
         (d / "src").mkdir(parents=True)
-        (d / "Cargo.toml").write_text('[package]\nname = "shelf-main"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
-                                      '[workspace]\n')
-        (d / "src" / "main.rs").write_text(MAIN % (crate / "src" / "lib.rs"))
+        (d / "Cargo.toml").write_text('[package]\nname = "%s-main"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
+                                      '[workspace]\n' % name)
+        (d / "src" / "main.rs").write_text(main % (crate / "src" / "lib.rs"))
         shutil.copyfile(ROOT / "rust-toolchain.toml", d / "rust-toolchain.toml")
         env = dict(os.environ, CARGO_TARGET_DIR=os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target" / "codegen-tests")))
         r = subprocess.run(["cargo", "run", "--quiet", "--offline"], cwd=d, capture_output=True, text=True, env=env)
         self.assertEqual((r.returncode, r.stdout), (0, "ok\n"), r.stderr[-4000:])
+
+    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
+    def test_a_program_holds_its_own_types_in_the_machine(self):
+        self.run_main("shelf", MAIN)
+
+    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
+    def test_a_list_kept_by_key_is_an_ordered_map(self):
+        self.use(FIXTURE.parent / "ledger")
+        self.run_main("ledger", LEDGER)
+        text = (self.proj / "generated" / "rust" / "ledger" / "src" / "lib.rs").read_text()
+        self.assertIn("pub lines: BTreeMap<Tag, Line>,", text)
+        for old, new in (("lines = upto(lines, t)", "lines = after(lines, t)"),
+                         ("upto(r |> l, q) = if(lt(r) <= q,", "upto(r |> l, q) = if(lt(r) < q,")):
+            shutil.rmtree(self.proj)
+            self.use(FIXTURE.parent / "ledger")
+            self.edit("model/core.mcrl2", old, new)
+            self.refused("G6", "a new value of lines that is not lines under keyed writes by lt")
+
+    def test_a_key_is_a_field_of_the_elements(self):
+        self.use(FIXTURE.parent / "ledger")
+        self.edit("codegen.toml", 'key = "lt"', 'key = "lx"')
+        self.refused("G6", "repr keyed does not fit List(Line)")
+        self.edit("codegen.toml", 'key = "lx"\n', "")
+        self.refused("G6", "key names the key's projection")
 
     def test_looking_into_a_foreign_value_is_refused(self):
         self.edit("model/core.mcrl2", "what(at(l)) != p,", "px(what(at(l))) < px(p),")

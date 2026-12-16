@@ -1,0 +1,52 @@
+% A ledger: one value per tag, the tags in their order; asked about a tag, it says the line after it, the line before
+% it and the line at it, then how many lines it holds.
+sort Tag = struct tag(tx: Nat);
+     Line = struct line(lt: Tag, lv: Nat);
+
+map  put: List(Line) # Line -> List(Line);
+     cut, upto, after, before, line_at: List(Line) # Tag -> List(Line);
+     has: List(Line) # Tag -> Bool;
+var  r, x: Line; l: List(Line); q: Tag;
+eqn  put([], x) = [x];
+     put(r |> l, x) = if(lt(r) < lt(x), r |> put(l, x), if(lt(r) == lt(x), x |> l, x |> (r |> l)));
+     cut([], q) = [];
+     cut(r |> l, q) = if(lt(r) == q, l, r |> cut(l, q));
+     upto([], q) = [];
+     upto(r |> l, q) = if(lt(r) <= q, r |> upto(l, q), []);
+     after([], q) = [];
+     after(r |> l, q) = if(lt(r) <= q, after(l, q), r |> l);
+     before([], q) = [];
+     before(r |> l, q) = if(lt(r) < q, r |> before(l, q), []);
+     line_at([], q) = [];
+     line_at(r |> l, q) = if(lt(r) == q, r |> [], line_at(l, q));
+     has([], q) = false;
+     has(r |> l, q) = lt(r) == q || has(l, q);
+
+act  c_put, c_say: Tag # Nat;
+     c_cut, c_keep, c_ask: Tag;
+     c_move: Tag # Tag;
+     c_done: Nat;
+
+proc Core(lines: List(Line), asked: Bool, out: List(Line)) =
+%@input
+    sum t: Tag, v: Nat . (!asked) -> c_put(t, v) . Core(lines = put(lines, line(t, v)))
+%@input
+  + sum t: Tag . (!asked) -> c_cut(t) . Core(lines = if(has(lines, t), cut(lines, t), lines))
+%@input
+  + sum t: Tag . (!asked) -> c_keep(t) . Core(lines = upto(lines, t))
+%@input
+  + sum t, u: Tag . (!asked) -> c_move(t, u) .
+      Core(lines = if(line_at(lines, t) != [], put(cut(lines, t), line(u, lv(head(line_at(lines, t))))), lines))
+%@input
+  + sum t: Tag . (!asked) -> c_ask(t) .
+      Core(asked = true, out = if(after(lines, t) == [], [], [head(after(lines, t))])
+                               ++ if(before(lines, t) == [], [], [rhead(before(lines, t))])
+                               ++ line_at(lines, t))
+%@order 1
+  + sum t: Tag, v: Nat . (asked && out != [] && t == lt(head(out)) && v == lv(head(out))) -> c_say(t, v) .
+      Core(out = tail(out))
+%@order 1
+  + (asked && out == []) -> c_done(#lines) . Core(asked = false)
+
+%@observers
+  + delta;

@@ -26,6 +26,8 @@ from .expr import App, Bind, Num, Op, Var, Whr, show, walk
 from .frontend import INIT_PREFIX, OBS_PREFIX
 from .functions import is_fun, mentions
 from .sortedlists import Sorted
+from .keyedlists import Keyed
+from .errors import Diagnostic, GeneratorError
 from .lower import Types, g8, g10, plan_summand, width_range
 
 from .header import block as _header_block  # noqa: E402
@@ -754,6 +756,33 @@ mod rt {
         let p = l.partition_point(|x| key(x) <= ku);
         l.insert(p, u);
     }
+    /// A keyed list (docs/spec.md §3.10.8) read as the list of its elements, in key order.
+    pub fn kvals<K, X: Clone>(m: &std::collections::BTreeMap<K, X>) -> Vec<X> {
+        m.values().cloned().collect()
+    }
+    /// head of a keyed list, or of its elements after q (`above`).
+    pub fn kfirst<'a, X: Clone + 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<X, StepError> {
+        i.next().cloned().ok_or(StepError::Undefined("head"))
+    }
+    /// rhead of a keyed list, or of its elements before q (`below`).
+    pub fn klast<'a, X: Clone + 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<X, StepError> {
+        i.next_back().cloned().ok_or(StepError::Undefined("rhead"))
+    }
+    /// The elements of a keyed list whose keys are greater than q.
+    pub fn kabove<'a, K: Ord, X>(m: &'a std::collections::BTreeMap<K, X>, q: &K) -> impl DoubleEndedIterator<Item = &'a X> + 'a {
+        m.range((std::ops::Bound::Excluded(q), std::ops::Bound::Unbounded)).map(|(_, x)| x)
+    }
+    /// The elements of a keyed list whose keys are smaller than q.
+    pub fn kbelow<'a, K: Ord, X>(m: &'a std::collections::BTreeMap<K, X>, q: &K) -> impl DoubleEndedIterator<Item = &'a X> + 'a {
+        m.range((std::ops::Bound::Unbounded, std::ops::Bound::Excluded(q))).map(|(_, x)| x)
+    }
+    /// `upto`: the elements whose keys are greater than q go, in place.
+    pub fn kupto<K: Ord + Clone, X>(m: &mut std::collections::BTreeMap<K, X>, q: &K) {
+        let mut tail = m.split_off(q);
+        if let Some(x) = tail.remove(q) {
+            m.insert(q.clone(), x);
+        }
+    }
     /// tail of a list entry, in place.
     pub fn pop_first<X>(l: &mut Vec<X>) -> Result<(), StepError> {
         if l.is_empty() {
@@ -1040,6 +1069,8 @@ class Emitter:
         self.hoists = {}
         # sorted per-id lists (docs/spec.md §3.10.6), set by emit
         self.sorted = Sorted([model.lps], {}, {}, ())
+        # keyed lists (docs/spec.md §3.10.8), set by emit
+        self.keyed = None
 
     def fresh(self, base: str) -> str:
         self.n += 1
@@ -1092,6 +1123,10 @@ class Emitter:
         """The type of parameter n in S: its sort's, or its representation's (§3.10.3)."""
         if n in self.deques:
             return "VecDeque<%s>" % self.rtype(s)[len("Vec<"):-1]
+        if self.keyed is not None and n in self.keyed.params:
+            el, p = self.keyed.params[n]
+            c, j = self.types.proj[p][0]
+            return "BTreeMap<%s, %s>" % (self.rtype(self.lps.structs[el[1]].constructors[0][1][j][1]), self.rtype(el))
         if n in self.adjs:
             return "Adj<%s>" % self.rtype(self.types.resolve(self.types.resolve(s)[2])[1])
         return self.rtype(s)
@@ -1323,6 +1358,8 @@ class Emitter:
                     raise g10("expression %s" % show(e)[:80], "function %s used as a value" % x.name)
                 if x.name in self.deques and code == "s.%s" % ident(x.name):
                     out.append("Vec::from(%s.clone())" % code)
+                elif self._kp(x, scope) is not None:
+                    out.append("rt::kvals(&%s)" % code)
                 elif kind == "litval":  # a fresh value each time it is written: nothing to copy
                     out.append(code)
                 else:
@@ -1348,6 +1385,10 @@ class Emitter:
             adj = self.adj_read(x, scope)
             if adj is not None:
                 out.append(adj)
+                continue
+            kr = self.keyed_read(x, scope)
+            if kr is not None:
+                out.append(kr)
                 continue
             if is_fun(self.lps, self._sort_of(x)):
                 raise g10("expression %s" % show(x)[:80], "a function where a value is expected")
@@ -1408,6 +1449,60 @@ class Emitter:
                 continue
             out.append(self._app(x, hn, args))
         return out[-1]
+
+    def _kp(self, x, scope: dict):
+        """The state field of a keyed list when x is that parameter itself (§3.10.8)."""
+        if self.keyed is None or not isinstance(x, Var) or x.name not in self.keyed.params:
+            return None
+        code = scope.get(x.name, (None, None))[0]
+        return code if code == "s.%s" % ident(x.name) else None
+
+    def _kiter(self, x, scope: dict):
+        """An iterator over the elements of a keyed list or of one of its keyed reads
+        above, below or at (§3.10.8), and whether x is the list itself."""
+        f = self._kp(x, scope)
+        if f is not None:
+            return "%s.values()" % f, True
+        if not (isinstance(x, App) and isinstance(x.head, Op) and len(x.args) == 2):
+            return None
+        f = self._kp(x.args[0], scope)
+        if f is None:
+            return None
+        kind = self.keyed.kind(x.head.name, x.args[0].name)
+        q = _borrowed(self.expr(x.args[1], scope))
+        if kind == "above":
+            return "rt::kabove(&%s, &%s)" % (f, q), False
+        if kind == "below":
+            return "rt::kbelow(&%s, &%s)" % (f, q), False
+        if kind == "at":
+            return "%s.get(&%s).into_iter()" % (f, q), False
+        return None
+
+    def keyed_read(self, x, scope: dict):
+        """Rust for a read of a keyed list (§3.10.8), a look-up of its map; else None."""
+        if self.keyed is None or not self.keyed.params or not isinstance(x, App) or not isinstance(x.head, Op):
+            return None
+        hn, a = x.head.name, x.args
+        if len(a) == 2 and self._kp(a[0], scope) is not None and self.keyed.kind(hn, a[0].name) == "find":
+            return "%s.contains_key(&%s)" % (self._kp(a[0], scope), _borrowed(self.expr(a[1], scope)))
+        if hn in ("head", "rhead", "#") and len(a) == 1:
+            it = self._kiter(a[0], scope)
+            if it is None:
+                return None
+            if hn == "#" and it[1]:
+                return "rt::count(%s.len())?" % self._kp(a[0], scope)
+            return {"head": "rt::kfirst(%s)?", "rhead": "rt::klast(%s)?", "#": "rt::count((%s).count())?"}[hn] % it[0]
+        if hn in ("==", "!=") and len(a) == 2:
+            for y, z in ((a[0], a[1]), (a[1], a[0])):
+                if isinstance(z, Op) and z.name == "[]":
+                    it = self._kiter(y, scope)
+                    if it is not None:
+                        return "(%s).next().%s()" % (it[0], "is_none" if hn == "==" else "is_some")
+            return None
+        it = self._kiter(x, scope)
+        if it is not None and not it[1]:
+            return "(%s).cloned().collect::<Vec<_>>()" % it[0]
+        return None
 
     def adj_list(self, x, scope: dict):
         """(column, id code) when x reads a per-id growing list, f(i) (§3.10.3)."""
@@ -2256,12 +2351,38 @@ def map_borrows(model) -> dict:
     return em.borrowable({m.name: (m, eqs.get(m.name, [])) for m in maps})
 
 
+def _keyed(model, st):
+    """The keyed lists of the model (docs/spec.md §3.10.8); G6 when one is written
+    otherwise than under keyed writes, or does not start empty."""
+    lps = model.lps
+    params = {}
+    for p in model.params:
+        if p.repr == "keyed":
+            params[p.name] = (dict(lps.params)[p.name][1], p.key)
+    projections = {}
+    for name, st_ in lps.structs.items():
+        if len(st_.constructors) == 1:
+            for f, _ in st_.constructors[0][1]:
+                if f:
+                    projections[f] = ("id", name)
+    k = Keyed([lps] + ([st.model.lps] if st is not None else []), params, projections)
+    bad = [(n, why) for n, _, why in k.problems]
+    for x in [lps] + ([st.model.lps] if st is not None else []):
+        for (n, _), v in zip(x.params, x.init):
+            if n in params and show(v) != "[]":
+                bad.append((n, "it starts as %s, not []" % show(v)[:60]))
+    if bad:
+        raise GeneratorError([Diagnostic("G6", "codegen.toml", "parameter %s" % n, "§3.10.8", why) for n, why in bad])
+    return k
+
+
 def emit(model, st=None, package: str = "generated", workspace: bool = False) -> dict:
     """The files of <generated>/rust/<rust_crate>: {relative path: text}; with st (a
     `stepper.Stepper`), the stepper of the refined Core too (docs/spec.md §3.8)."""
     em = Emitter(st.model if st is not None else model)
     em.sorted = Sorted([model.lps] + ([st.model.lps] if st is not None else []), em.walks, em.fun_maps,
                        model.config.id_sorts)
+    em.keyed = _keyed(model, st)
     lps = model.lps
     out = [HEADER.rstrip("\n"), "//! The model's generated code (docs/spec.md §3.11).", RUNTIME]
     out += em.emit_types()
@@ -2320,6 +2441,8 @@ def emit(model, st=None, package: str = "generated", workspace: bool = False) ->
             val = 'rt::fit(%s, %d, %d, "%s")?' % (val, r[0], r[1], n)
         if n in em.deques:
             val = "VecDeque::from(%s)" % val
+        if em.keyed is not None and n in em.keyed.params:
+            val = "BTreeMap::new()"
         out.append("        %s: %s," % (ident(n), val))
     out += ["        %s: Default::default()," % f for f, _ in xfields]
     out += ["    })", "}", ""]
@@ -2455,7 +2578,7 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
     """The next state: overlays and new values first, then the writes (§3.8.4); a
     write to what an index reads dirties its id (docs/spec.md §3.8.3)."""
     lines = []
-    commits, writes, deferred, adjs, inplace, listops = [], [], [], [], [], []
+    commits, writes, deferred, adjs, inplace, listops, keyedops = [], [], [], [], [], [], []
     for n, e in s.assigns:
         if n in em.adjs:
             ov = "a_" + ident(n)
@@ -2477,6 +2600,10 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
             em.apply_fe(e, o, scope, lines, "    ")
             lines.append("    let w_%s = %s.writes();" % (ident(n), o))
             commits.append(n)
+        elif em.keyed is not None and n in em.keyed.params:
+            pre, app = _keyed_write(em, n, em.keyed.write_plan(e, n), scope, None)
+            lines += pre
+            keyedops += app
         elif _set_inplace(em, model, n, e) is not None:
             ops = _set_inplace(em, model, n, e)
             plan = []
@@ -2590,7 +2717,42 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
         else:
             lines.append("    rt::rem_first(s.%s.slot(lk_%s.clone()), &lu_%s);" % (t, t, t))
             lines.append("    s.%s.tidy(&lk_%s);" % (t, t))
+    # A keyed list changed in place (§3.10.8), its operands computed with the other new values.
+    lines += keyedops
     return lines
+
+
+def _keyed_write(em, n: str, plan, scope: dict, guard):
+    """(lines computing the operands, lines applying them to the map) of a keyed list's
+    new value (docs/spec.md §3.10.8); guard: the Rust condition of the path, or None."""
+    t = ident(n)
+    if plan[0] == "keep":
+        return [], []
+    if plan[0] == "if":
+        cv = em.fresh("kc_%s_" % t)
+        c = em.expr(plan[1], scope)
+        pre = ["    let %s = %s;" % (cv, c if guard is None else "%s && %s" % (guard, c))]
+        pa, aa = _keyed_write(em, n, plan[2], scope, cv)
+        pb, ab = _keyed_write(em, n, plan[3], scope, "!%s" % cv if guard is None else "(%s && !%s)" % (guard, cv))
+        app = ["    if %s {" % cv] + ["    " + x for x in aa] + ["    } else {"] + ["    " + x for x in ab] + ["    }"]
+        return pre + pa + pb, app
+    el, p = em.keyed.params[n]
+    c, j = em.types.proj[p][0]
+    f = em.field(c.sort, c.index, j)
+    pre, app = [], []
+    for kind, arg in plan[1]:
+        v = em.fresh("ka_%s_" % t)
+        x = em.expr(arg, scope)
+        op = {"put": "s.%s.insert(%s.%s.clone(), %s);" % (t, v, f, v), "drop": "s.%s.remove(&%s);" % (t, v),
+              "upto": "rt::kupto(&mut s.%s, &%s);" % (t, v)}[kind]
+        if guard is None:
+            pre.append("    let %s = %s;" % (v, x))
+            app.append("    " + op)
+        else:
+            pre.append("    let %s = if %s { Some(%s) } else { None };" % (v, guard, x))
+            app.append("    if let Some(%s) = %s {" % (v, v))
+            app += ["        " + op, "    }"]
+    return pre, app
 
 
 def _list_op(em, model, s, n, e, watched):
@@ -2866,6 +3028,9 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
                    ["        let e = f.entries();", "        codec::len(e.len(), out);", "        for (k, v) in e {",
                     "            let k = &k;"] + \
                    em.enc_stmt(t[1][0], "k", "            ") + em.enc_stmt(t[2], "v", "            ") + ["        }", "    }"]
+        elif em.keyed is not None and n in em.keyed.params:
+            out += ["    codec::len(s.%s.len(), out);" % ident(n), "    for x in s.%s.values() {" % ident(n)] + \
+                   em.enc_stmt(t[1], "x", "        ") + ["    }"]
         elif t[0] == "FSet":
             out += ["    codec::len(s.%s.len(), out);" % ident(n), "    for x in s.%s.iter() {" % ident(n)] + \
                    em.enc_stmt(t[1], "x", "        ") + ["    }"]

@@ -13,13 +13,13 @@ from dataclasses import dataclass, field
 
 ROLES = ("config", "column", "table", "map", "frontier", "scalar")
 WIDTHS = ("u8", "u16", "u32", "u64", "i32", "i64")
-REPRS = ("bitset", "adj-fixed", "adj-append", "deque")
+REPRS = ("bitset", "adj-fixed", "adj-append", "deque", "keyed")
 KINDS = ("input", "output")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
 _TOP = {"mcrl2_version", "parameter", "action", "id_sorts", "constants", "widths", "observable", "project", "systems", "cost_known", "bytes_per_id", "key_sorted",
         "foreign", "method"}
-_PARAM = {"name", "role", "repr", "width", "sort", "init"}
+_PARAM = {"name", "role", "repr", "width", "sort", "init", "key"}
 _ACTION = {"label", "kind", "args"}
 _OBS = {"name", "arg", "sort", "expr", "type"}
 _METHOD = {"name", "event", "answer", "doc"}
@@ -106,6 +106,8 @@ def read_config(text: str) -> tuple[Config, list[tuple[str, str, str]]]:
             problems.append((where, "§3.6.2", "role %r is not one of %s" % (p.get("role"), ", ".join(ROLES))))
         if "repr" in p and p["repr"] not in REPRS:
             problems.append((where, "§3.6.2", "repr %r is not one of %s" % (p["repr"], ", ".join(REPRS))))
+        if ("key" in p) != (p.get("repr") == "keyed") or ("key" in p and not isinstance(p["key"], str)):
+            problems.append((where, "§3.6.2", "key names the key's projection, given with repr keyed and only then"))
         if "width" in p and p["width"] not in WIDTHS:
             problems.append((where, "§3.6.2", "width %r is not one of %s" % (p["width"], ", ".join(WIDTHS))))
         if "sort" in p and not isinstance(p["sort"], str):

@@ -50,7 +50,8 @@ program's own.
 | `role` | string, required | One of `config` (never assigned, becomes a field of the configuration given to the constructor), `column` (a function over an id sort), `table` (a function over an enumeration), `map` (a function over any other sort), `frontier` (a collection bounded by the active ids), `scalar` (anything else). |
 | `sort` | string | The sort as mCRL2 text. Optional; when given it is checked against the linearised process. |
 | `init` | string | An mCRL2 expression over the `config` parameters that gives the initial value. Without it the initial value is the one in `model/codegen-init.mcrl2`. |
-| `repr` | string | The representation, when the sort admits several: `bitset`, `adj-fixed`, `adj-append` or `deque`. |
+| `repr` | string | The representation, when the sort admits several: `bitset`, `adj-fixed`, `adj-append`, `deque` or `keyed`. |
+| `key` | string | With `repr = "keyed"`, the field of the list's elements it is kept sorted by: an ordered map in Rust (docs/spec.md §3.10.8). |
 | `width` | string | The integer width, one of the values listed under `widths`. |
 
 ### `[[action]]` (spec §3.6.3)

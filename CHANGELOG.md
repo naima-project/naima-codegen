@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Keyed lists: ordered maps
+
+A list parameter kept sorted by a field of its elements, with no key twice (`repr = "keyed"`, `key = "<field>"`,
+docs/spec.md §3.10.8), is an ordered map in the Rust backend: the element after a key, before it or at it, whether there is
+one, and cutting a stretch off cost a look-up instead of a walk of the list. The model writes the list operations out;
+the generator recognises them, refuses any other write (G6), and the Python and TypeScript backends evaluate them.
+`tests/fixtures/ledger` shows it.
+
 ### Methods
 
 `[[method]]` (docs/spec.md §3.6.11) writes a method of `State` per declared input in the Rust backend, answering with the

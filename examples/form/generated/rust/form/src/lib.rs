@@ -719,6 +719,33 @@ mod rt {
         let p = l.partition_point(|x| key(x) <= ku);
         l.insert(p, u);
     }
+    /// A keyed list (docs/spec.md §3.10.8) read as the list of its elements, in key order.
+    pub fn kvals<K, X: Clone>(m: &std::collections::BTreeMap<K, X>) -> Vec<X> {
+        m.values().cloned().collect()
+    }
+    /// head of a keyed list, or of its elements after q (`above`).
+    pub fn kfirst<'a, X: Clone + 'a>(mut i: impl Iterator<Item = &'a X>) -> Result<X, StepError> {
+        i.next().cloned().ok_or(StepError::Undefined("head"))
+    }
+    /// rhead of a keyed list, or of its elements before q (`below`).
+    pub fn klast<'a, X: Clone + 'a>(mut i: impl DoubleEndedIterator<Item = &'a X>) -> Result<X, StepError> {
+        i.next_back().cloned().ok_or(StepError::Undefined("rhead"))
+    }
+    /// The elements of a keyed list whose keys are greater than q.
+    pub fn kabove<'a, K: Ord, X>(m: &'a std::collections::BTreeMap<K, X>, q: &K) -> impl DoubleEndedIterator<Item = &'a X> + 'a {
+        m.range((std::ops::Bound::Excluded(q), std::ops::Bound::Unbounded)).map(|(_, x)| x)
+    }
+    /// The elements of a keyed list whose keys are smaller than q.
+    pub fn kbelow<'a, K: Ord, X>(m: &'a std::collections::BTreeMap<K, X>, q: &K) -> impl DoubleEndedIterator<Item = &'a X> + 'a {
+        m.range((std::ops::Bound::Unbounded, std::ops::Bound::Excluded(q))).map(|(_, x)| x)
+    }
+    /// `upto`: the elements whose keys are greater than q go, in place.
+    pub fn kupto<K: Ord + Clone, X>(m: &mut std::collections::BTreeMap<K, X>, q: &K) {
+        let mut tail = m.split_off(q);
+        if let Some(x) = tail.remove(q) {
+            m.insert(q.clone(), x);
+        }
+    }
     /// tail of a list entry, in place.
     pub fn pop_first<X>(l: &mut Vec<X>) -> Result<(), StepError> {
         if l.is_empty() {

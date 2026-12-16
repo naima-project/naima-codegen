@@ -1,0 +1,65 @@
+mcrl2_version = "202607.0"
+
+[project]
+backends = ["rust"]
+rust_crate = "ledger"
+
+[foreign]
+Tag = "String"
+
+[[parameter]]
+name = "lines"
+role = "frontier"
+repr = "keyed"
+key = "lt"
+
+[[parameter]]
+name = "asked"
+role = "scalar"
+
+[[parameter]]
+name = "out"
+role = "frontier"
+
+[[action]]
+label = "c_put"
+kind = "input"
+args = ["tag", "value"]
+
+[[action]]
+label = "c_cut"
+kind = "input"
+args = ["tag"]
+
+[[action]]
+label = "c_keep"
+kind = "input"
+args = ["tag"]
+
+[[action]]
+label = "c_move"
+kind = "input"
+args = ["from", "to"]
+
+[[action]]
+label = "c_ask"
+kind = "input"
+args = ["tag"]
+
+[[action]]
+label = "c_say"
+kind = "output"
+args = ["tag", "value"]
+
+[[action]]
+label = "c_done"
+kind = "output"
+args = ["count"]
+
+[[observable]]
+name = "all"
+type = "List(Line)"
+expr = "lines"
+
+[systems.groups]
+two = ["two"]

@@ -1,0 +1,4 @@
+% @act
+act o_full;
+% @summands
+  + (#lines > 2) -> o_full . Core()

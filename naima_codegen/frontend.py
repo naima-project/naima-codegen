@@ -57,6 +57,7 @@ class Param:
     repr: str | None
     width: str | None
     init: object
+    key: str | None = None
 
 
 @dataclass
@@ -638,7 +639,8 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
             ok = (repr_ == "bitset" and not col and target[0] == "FSet" and id_el) or \
                  (repr_ == "adj-fixed" and col and target[0] == "List" and id_el) or \
                  (repr_ == "adj-append" and col and target[0] in ("List", "FSet") and id_el) or \
-                 (repr_ == "deque" and not col and target[0] == "List")
+                 (repr_ == "deque" and not col and target[0] == "List") or \
+                 (repr_ == "keyed" and not col and target[0] == "List" and _keyed_ok(lps, target, p.get("key")))
             if not ok:
                 rep.add("G6", TOML, w, "§3.6.2, §3.10.3", "repr %s does not fit %s with role %s" % (repr_, sort_str(s), role))
         if width:
@@ -647,7 +649,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
                 rep.add("G6", TOML, w, "§3.6.2", "width %s does not fit %s" % (width, sort_str(s)))
         if "init" in p:
             _check_init(lps, src, cfg, name, p["init"], role, model, rep)
-        model.params.append(Param(name, srt, role, repr_, width, init))
+        model.params.append(Param(name, srt, role, repr_, width, init, p.get("key")))
     for k, w in sorted(cfg.widths.items()):
         if k in ("Nat", "Pos", "Int") or k in ids:
             if not _width_fits(("id", k), w, ids):
@@ -824,6 +826,14 @@ def init_block(src: CoreSource, cfg: Config) -> str:
         else:
             out.append("map %s: %s;\neqn %s = %s;\n" % (name, sorts[n], name, p["init"]))
     return "".join(out)
+
+
+def _keyed_ok(lps, target, key) -> bool:
+    """Whether a list of target's elements can be keyed by the projection key (§3.10.8):
+    elements of a structured sort of one constructor, key one of its fields."""
+    el = _resolve(lps, target[1])
+    st = lps.structs.get(el[1]) if el[0] == "id" else None
+    return st is not None and len(st.constructors) == 1 and any(f == key for f, _ in st.constructors[0][1])
 
 
 def _width_fits(s: tuple, width: str, ids: set) -> bool:

@@ -550,6 +550,7 @@ Core, described in §3.6.1 to §3.6.8.
   reserved for it. Without `init`, the initial value is the one in
   `<model>/codegen-init.mcrl2`, which must then not depend on the configuration;
 - `repr`: the catalogue representation (§3.10.3), when the sort admits more than one;
+- `key`: with `repr = "keyed"`, the field the list is kept sorted by (§3.10.8);
 - `width`: for a `Nat`, `Int` or `Pos` value, or a column of them, one of `u8 u16 u32
   u64 i32 i64`; default from `[widths]`.
 
@@ -1403,6 +1404,45 @@ write of it would be, so that the state's encoding does not depend on the path. 
 replaces a copy of the whole entry (`O(k)` per firing, quadratic over a list's life)
 with an `O(log k)` search, or a shift of the elements after the place changed.
 The Python backend evaluates the model's walks.
+
+#### 3.10.8 Keyed lists: an ordered map
+
+A list parameter declared `repr = "keyed"`, `key = "p"` (§3.6.2) is kept in the model
+as a list sorted by the field `p` of its elements, no key twice, and in Rust as a
+`BTreeMap` from the key to the element: what comes next after a key, what is last
+before one, and cutting a stretch off cost `O(log n)`. The elements are of a structured
+sort of one constructor, and `p` is one of its fields, whose sort has an order (a
+foreign sort's is its type's, §3.6.10).
+
+It starts as `[]`, and every new value a summand gives it is, on every path of its
+`if`s, the parameter itself or a chain of *keyed writes* on it, maps whose equations
+are exactly one of
+
+    put   f([], x) = [x];
+          f(r |> l, x) = if(p(r) < p(x), r |> f(l, x), if(p(r) == p(x), x |> l, x |> (r |> l)));
+    drop  f([], q) = [];
+          f(r |> l, q) = if(p(r) == q, l, r |> f(l, q));
+    upto  f([], q) = [];
+          f(r |> l, q) = if(p(r) <= q, r |> f(l, q), []);
+
+By induction on the run every value is then sorted by `p` with no key twice, so the map
+holds exactly the list; any other new value is error G6, for an undeclared order would
+make the two differ. The writes are applied in place after every other new value, their
+operands read from the old state.
+
+The *keyed reads* are maps whose equations are exactly one of
+
+    above f([], q) = [];     f(r |> l, q) = if(p(r) <= q, f(l, q), r |> l);
+    below f([], q) = [];     f(r |> l, q) = if(p(r) < q, r |> f(l, q), []);
+    at    f([], q) = [];     f(r |> l, q) = if(p(r) == q, r |> [], f(l, q));
+    find  f([], q) = false;  f(r |> l, q) = p(r) == q || f(l, q);
+
+On the parameter, or on a read of it, `head`, `rhead`, `#`, `== []` and `!= []` are
+look-ups of the map: `head(above(P, q))` is the first element after `q`,
+`rhead(below(P, q))` the last before it, `head(at(P, q))` the one at `q`, each in
+`O(log n)`; `#P` is `O(1)`, and `#` of a read counts its elements. Any other use reads
+the list of the elements, in order (`O(n)`, as every list read). The Python and
+TypeScript backends keep the list and evaluate the model's maps.
 
 ### 3.11 The Rust backend
 
