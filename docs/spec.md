@@ -1453,10 +1453,14 @@ TypeScript backends keep the list and evaluate the model's maps.
 
 #### 3.10.9 Functions found by hash
 
-A function parameter over a foreign sort (§3.6.10; role `map`) declared
+A function parameter over a foreign sort (§3.6.10; role `map`), or over a record with a
+foreign field, declared
 `repr = "hash"` is a `HashMap` with std's own hasher, keyed per process, instead of a
 `BTreeMap`: a read costs `O(1)` and few cache misses, which matters when the keys are
-long and many. Its order never shows: `entries` sorts. The other backends ignore it.
+long and many. Its order never shows: `entries` sorts, and `iter`, in no order, is for
+counting. A set or list held at one key and grown by its own value there,
+`f[k -> f(k) + y]`, `f[k -> f(k) - y]` or `f[k -> f(k) <| x]`, is changed where it is. The
+other backends ignore the declaration.
 
 ### 3.11 The Rust backend
 

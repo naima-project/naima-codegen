@@ -339,6 +339,10 @@ impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
     pub fn len(&self) -> usize {
         self.m.len()
     }
+    /// The entries that differ from the default, in no order: to count or look for, never to show.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.m.iter()
+    }
     /// The entries that differ from the default, in key order.
     pub fn entries(&self) -> Vec<(K, &V)> {
         let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();

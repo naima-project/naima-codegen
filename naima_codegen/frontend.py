@@ -641,7 +641,7 @@ def _check_interface(lps: Lps, src: CoreSource, cfg: Config, cat_sorts: set, rep
                  (repr_ == "adj-fixed" and col and target[0] == "List" and id_el) or \
                  (repr_ == "adj-append" and col and target[0] in ("List", "FSet") and id_el) or \
                  (repr_ == "deque" and not col and target[0] == "List") or \
-                 (repr_ == "hash" and role == "map" and _resolve(lps, s[1][0])[1] in cfg.foreign) or \
+                 (repr_ == "hash" and role == "map" and _holds_foreign(lps, s[1][0], cfg.foreign)) or \
                  (repr_ == "keyed" and not col and target[0] == "List" and _keyed_ok(lps, target, p.get("key")))
             if not ok:
                 rep.add("G6", TOML, w, "§3.6.2, §3.10.3", "repr %s does not fit %s with role %s" % (repr_, sort_str(s), role))
@@ -828,6 +828,15 @@ def init_block(src: CoreSource, cfg: Config) -> str:
         else:
             out.append("map %s: %s;\neqn %s = %s;\n" % (name, sorts[n], name, p["init"]))
     return "".join(out)
+
+
+def _holds_foreign(lps, s, foreign) -> bool:
+    """Whether s is a foreign sort, or a record of one constructor with a field that is one."""
+    s = _resolve(lps, s)
+    if s[0] != "id" or s[1] in foreign:
+        return s[0] == "id"
+    st = lps.structs.get(s[1])
+    return st is not None and len(st.constructors) == 1 and any(_resolve(lps, f)[1] in foreign for _, f in st.constructors[0][1])
 
 
 def _keyed_ok(lps, target, key) -> bool:

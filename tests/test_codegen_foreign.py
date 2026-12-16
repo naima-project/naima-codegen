@@ -206,6 +206,18 @@ class Emitting(unittest.TestCase):
         self.assertEqual([n for n, _ in _readers_first([a, b])], ["heads", "gaps"])
         self.assertEqual([n for n, _ in _readers_first([b, a])], ["heads", "gaps"])
 
+    def test_a_set_grown_by_its_own_value_is_found(self):
+        from naima_codegen.expr import App, Op, Var
+        from naima_codegen.rustback import _grown
+        srt = ("id", "X")
+        f, k, y = Var("f", srt), Var("k", srt), Var("y", srt)
+
+        def update(grown):
+            return App(Op("@func_update", srt), (f, k, App(Op("+", srt), (App(f, (grown,)), y))))
+        self.assertEqual(_grown(update(k), "f"), ("+", k, y))
+        self.assertIsNone(_grown(update(y), "f"))
+        self.assertIsNone(_grown(update(k), "g"))
+
     def test_a_field_of_a_head_is_read_where_it_is(self):
         from naima_codegen.rustback import fields_in_place
         self.assertEqual(fields_in_place("f(&((rt::head_ref(&s.l)?).a), ((rt::kfirst(s.m.values())?).k).c, rt::dq_head(&s.q)?)"),

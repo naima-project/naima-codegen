@@ -376,6 +376,10 @@ impl<K: Ord + Clone + std::hash::Hash, V: Clone + PartialEq> HashFun<K, V> {
     pub fn len(&self) -> usize {
         self.m.len()
     }
+    /// The entries that differ from the default, in no order: to count or look for, never to show.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.m.iter()
+    }
     /// The entries that differ from the default, in key order.
     pub fn entries(&self) -> Vec<(K, &V)> {
         let mut out: Vec<(K, &V)> = self.m.iter().map(|(k, v)| (k.clone(), v)).collect();
@@ -1824,11 +1828,11 @@ class Emitter:
         if hn in ("head", "tail", "rhead", "rtail"):
             return "rt::%s(%s)?" % (hn, a[0])
         if hn == "#":
-            return "rt::count((%s).len())?" % _borrowed(a[0])
+            return "rt::count((%s).len())?" % _borrowed(_place(a[0]))
         if hn == ".":
             return "rt::at(%s, %s)?" % (a[0], a[1])
         if hn == "in":
-            return "(%s).contains(&%s)" % (_borrowed(a[1]), a[0])
+            return "(%s).contains(&%s)" % (_borrowed(_place(a[1])), a[0])
         if hn in ("@fset_cons", "@fset_insert"):
             return "rt::insert(%s, %s)" % (a[1], a[0])
         raise g10("operator %s" % hn, "no Rust for it")
@@ -2106,7 +2110,13 @@ class Emitter:
             if isinstance(x, Var):
                 continue
             h = x.head.name if isinstance(x, App) and isinstance(x.head, Op) else None
-            if h == "@func_update":
+            g = _grown(x, next((n for n in self.hashes if target == "s.%s" % ident(n)), None))
+            if g is not None:
+                op, k, y = g
+                how = {"+": "t.extend(y)", "-": "for x in &y { t.remove(x); }", "<|": "t.push(y)"}[op]
+                stack.append(("line", "{ let k = %s; let y = %s; let t = %s.slot(k.clone()); %s; %s.tidy(&k); }"
+                              % (self.expr(k, scope), self.expr(y, scope), target, how, target), i))
+            elif h == "@func_update":
                 stack.append(("line", "%s.set(%s, %s);" % (target, self.expr(x.args[1], scope), self.expr(x.args[2], scope)), i))
                 stack.append(("fe", x.args[0], i))
             elif h == "if":
@@ -2941,6 +2951,43 @@ def _list_op(em, model, s, n, e, watched):
     return None
 
 
+def _grown(x, n: str | None):
+    """(operator, k, y) when x is n[k -> n(k) + y], n[k -> n(k) - y] or n[k -> n(k) <| y], y not reading n: the set or list
+    at k changed where it is, for a function found by hash (docs/spec.md §3.10.9); else None."""
+    if n is None or not (isinstance(x, App) and isinstance(x.head, Op) and x.head.name == "@func_update"
+                         and isinstance(x.args[0], Var) and x.args[0].name == n):
+        return None
+    k, v = x.args[1], x.args[2]
+    if not (isinstance(v, App) and isinstance(v.head, Op) and v.head.name in ("+", "-", "<|") and len(v.args) == 2):
+        return None
+    old, y = v.args
+    if not (isinstance(old, App) and isinstance(old.head, Var) and old.head.name == n and show(old.args[0]) == show(k)) \
+            or _occurs(y, n) or _occurs(k, n):
+        return None
+    return v.head.name, k, y
+
+
+def _reads_before_writes(em, n: str, fe) -> bool:
+    """Whether the statements of apply_fe, writing n in place, read n only before its first write: in the conditions, in the
+    key and value of an update of n itself, or as the set or list an update grows."""
+    stack = [fe]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, Var):
+            continue
+        h = x.head.name if isinstance(x, App) and isinstance(x.head, Op) else None
+        if h == "if":
+            stack += x.args[1:]
+            continue
+        k = 0 if h == "@func_update" else em.fun_maps[h][1] if h in em.fun_maps else None
+        if k is None:
+            return False
+        if not (h == "@func_update" and isinstance(x.args[0], Var)) and any(_occurs(a, n) for j, a in enumerate(x.args) if j != k):
+            return False
+        stack.append(x.args[k])
+    return True
+
+
 def _inplace(em, model, s, n, e, fps: set, watched) -> bool:
     """Whether the new value of the function parameter n is applied in place: n is a
     sorted column (docs/spec.md §3.10.6), no index reads it, and every other new value
@@ -2950,7 +2997,7 @@ def _inplace(em, model, s, n, e, fps: set, watched) -> bool:
     if watched and n in watched:
         return False
     if n in em.hashes:  # every update after the first reads the function only as the one it updates
-        if sum(isinstance(x, Var) and x.name == n for x in walk(e)) != 1:
+        if not _reads_before_writes(em, n, e):
             return False
     elif n not in srt.columns or not srt.preserves(e, n, srt.columns, srt.walks):
         return False

@@ -7,6 +7,11 @@
 An output declared `silent = true` (docs/spec.md §3.6.3) is a step of the machine's own: the Rust code takes it and does not
 give it back, so that a machine goes through a work list inside one answer.
 
+### Sets and lists grown where they are
+
+A function found by hash whose value at a key is a set or a list grown by its own value there is changed in place
+(docs/spec.md §3.10.9), an update may read the old value it replaces, and the key may be a record with a foreign field.
+
 ### A function written in place after what reads it
 
 Two functions found by hash, changed in one step, one reading the other's old value: the one read is now changed last.
