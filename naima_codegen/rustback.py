@@ -699,6 +699,9 @@ mod rt {
     pub fn nth<X: Clone>(l: &[X], i: usize) -> Result<X, StepError> {
         l.get(i).cloned().ok_or(StepError::Undefined("walk"))
     }
+    pub fn nth_ref<X>(l: &[X], i: usize) -> Result<&X, StepError> {
+        l.get(i).ok_or(StepError::Undefined("walk"))
+    }
     pub fn rest<X: Clone>(l: &[X], i: usize) -> Vec<X> {
         l.get(i.saturating_add(1)..).map(<[X]>::to_vec).unwrap_or_default()
     }
@@ -1310,6 +1313,8 @@ class Emitter:
                     raise g10("expression %s" % show(e)[:80], "function %s used as a value" % x.name)
                 if x.name in self.deques and code == "s.%s" % ident(x.name):
                     out.append("Vec::from(%s.clone())" % code)
+                elif kind == "litval":  # a fresh value each time it is written: nothing to copy
+                    out.append(code)
                 else:
                     out.append("%s.clone()" % code)
                 continue
@@ -2066,7 +2071,7 @@ class Emitter:
         lines.append("        if i == n {")
         lines += self._walk_exit(w, w.base, self._lit(base_scope), "            ", m)
         lines.append("        }")
-        lines.append("        let x = rt::nth(&v_l, i)?;")
+        lines.append("        let x = rt::nth_ref(&v_l, i)?;  // read in place, not copied")
         body_scope = dict(scope)
         body_scope[w.head] = ("x", "val")
         body_scope[w.tail] = ("rt::rest(&v_l, i)", "lit")

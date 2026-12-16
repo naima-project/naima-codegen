@@ -664,6 +664,9 @@ mod rt {
     pub fn nth<X: Clone>(l: &[X], i: usize) -> Result<X, StepError> {
         l.get(i).cloned().ok_or(StepError::Undefined("walk"))
     }
+    pub fn nth_ref<X>(l: &[X], i: usize) -> Result<&X, StepError> {
+        l.get(i).ok_or(StepError::Undefined("walk"))
+    }
     pub fn rest<X: Clone>(l: &[X], i: usize) -> Vec<X> {
         l.get(i.saturating_add(1)..).map(<[X]>::to_vec).unwrap_or_default()
     }

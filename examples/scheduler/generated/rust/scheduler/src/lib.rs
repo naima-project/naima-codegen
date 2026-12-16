@@ -664,6 +664,9 @@ mod rt {
     pub fn nth<X: Clone>(l: &[X], i: usize) -> Result<X, StepError> {
         l.get(i).cloned().ok_or(StepError::Undefined("walk"))
     }
+    pub fn nth_ref<X>(l: &[X], i: usize) -> Result<&X, StepError> {
+        l.get(i).ok_or(StepError::Undefined("walk"))
+    }
     pub fn rest<X: Clone>(l: &[X], i: usize) -> Vec<X> {
         l.get(i.saturating_add(1)..).map(<[X]>::to_vec).unwrap_or_default()
     }
@@ -937,7 +940,7 @@ pub fn m_adduser(a0: &Vec<Task>, a1: Task, a2: &mut dyn GetSet<Task, Vec<Task>>)
             }
             break ();
         }
-        let x = rt::nth(&v_l, i)?;
+        let x = rt::nth_ref(&v_l, i)?;  // read in place, not copied
         let mut wc1: Vec<_> = Vec::new();
         wc1.push((x.clone(), rt::snoc((v_u.as_get()).get(&x.clone()), v_t.clone())));
         for (k, v) in wc1 {
@@ -958,7 +961,7 @@ pub fn m_below(a0: &Vec<Task>, a1: i128) -> Result<bool, StepError> {
         if i == n {
             break true;
         }
-        let x = rt::nth(&v_l, i)?;
+        let x = rt::nth_ref(&v_l, i)?;  // read in place, not copied
         if !((i128::from((x.clone()).0) < v_n.clone())) {
             break false;
         }

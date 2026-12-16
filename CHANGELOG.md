@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Walks read their list in place
+
+A walk over a list reads each element where it is instead of copying it, and the rest of the list it returns is built once,
+not copied a second time. A machine holding a list of program values (a window's rows, say) no longer copies every row
+at each step it looks at them.
+
 ### Foreign sorts
 
 A sort the model only compares, stores and passes on can be written in Rust as a type of the program (`[foreign]` in
