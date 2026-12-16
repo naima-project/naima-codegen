@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""The generated Rust against the model itself: check_small.py <folder>... For every `open` line of <folder>/faces.txt
+(a process, and its first values), the machine is walked through every state of the world in world.mcrl2 with everything
+that can happen to it, and the two transition systems must be strongly bisimilar."""
+import sys, os, re, subprocess as S, tempfile, small
+def run(*c, **k):
+    p = S.run(c, capture_output=True, text=True, **k)
+    if p.returncode: raise SystemExit(f'{" ".join(c[:2])}: {(p.stderr + p.stdout)[:3500]}')
+    return p.stdout
+def canon(text):                                       # the elements of a set in one order
+    def one(l):
+        while True:
+            n = re.sub(r'\{([^{}]*)\}', lambda m: '<<' + ';'.join(sorted(x.strip() for x in m[1].split(','))) + '>>', l)
+            if n == l: return l
+            l = n
+    return '\n'.join(one(l) for l in text.split('\n'))
+bad = 0
+for d in sys.argv[1:]:
+    d = os.path.abspath(d); opens = re.findall(r'^open (\w+)\((.*)\)\s*$', open(d+'/faces.txt').read(), re.M); n = '_'.join(d.split('/')[-2:])
+    for proc, vals in opens:
+        t = tempfile.mkdtemp(); spec = open(d+'/spec.mcrl2').read(); sorts = re.split(r'\n(?=act |proc |init )', open(d+'/world.mcrl2').read())[0]
+        m, w = small.load(d); nat = re.findall(r'sum (\w+): Nat', spec)
+        open(t+'/m.mcrl2', 'w').write(sorts + '\n' + spec + f'\ninit {proc}({vals});\n'.replace('()', ''))
+        run('mcrl22lps', t+'/m.mcrl2', t+'/m.lps'); run('lps2lts', '-q', '--cached', t+'/m.lps', t+'/m.aut')
+        open(t+'/a.aut', 'w').write(canon(open(t+'/m.aut').read()))
+        ws, prog = small.walk(d, 'world.mcrl2', n, (proc, vals)); os.makedirs(t+'/world')
+        open(f'{t}/world/{n}.rs', 'w').write(ws); open(t+'/world/mod.rs', 'w').write(f'pub mod {n};'); open(t+'/fun.rs', 'w').write(small.FUN); open(t+'/walk.rs', 'w').write(prog)
+        small.main(d, f'{t}/{n}.rs'); open(t+'/main.rs', 'w').write(f'mod fun; mod world; mod {n}; mod walk; fn main() {{ walk::main() }}')
+        run('rustc', '--edition', '2021', '-O', '-A', 'warnings', '-o', t+'/walk', t+'/main.rs')
+        open(t+'/b.aut', 'w').write(canon(run(t+'/walk')))
+        p = S.run(['ltscompare', '-q', '--equivalence=bisim', t+'/a.aut', t+'/b.aut'], capture_output=True, text=True); ok = 'true' in p.stdout + p.stderr and 'not' not in p.stdout
+        a, b = open(t+'/a.aut').readline().strip(), open(t+'/b.aut').readline().strip(); bad += not ok
+        print('ok  ' if ok else 'BAD ', n, proc, 'model', a, 'code', b, '' if ok else t, flush=True)
+sys.exit(bool(bad))
