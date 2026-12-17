@@ -192,10 +192,10 @@ class Wire:
             return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
         if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
         if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
-        if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now? asked of a copy: nothing changes
+        if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now?
             _, n, ks, a, args = e; m = w.m[n]; act = w.act(e, env); W = w.W.replace('self.', '&self.') if w.W != 'w' else 'w'
-            if not m['keys']: return f'self.{n}.clone().step({W}, &{act})'
-            return f'self.{n}.get(&{w.key(ks, env)}).is_some_and(|m| m.clone().step({W}, &{act}))'
+            if not m['keys']: return f'self.{n}.can({W}, &{act})'
+            return f'self.{n}.get(&{w.key(ks, env)}).is_some_and(|m| m.can({W}, &{act}))'
         if k in ('tab', 'read'): return f'{w.ref(e, env)}.clone()' if k == 'tab' or not w.one(e) else f'{w.one(e)}.clone()'
         if k == 'un': return f'!({w.val(e[2], env)})' if e[1] == '!' else f'({w.ref(e[2], env)}.len() as u64)'
         _, o, a, b = e
@@ -246,6 +246,11 @@ class Wire:
         env = set(env); pre, post = '', ''
         for m in ms:
             if m[0] == 'when': pre += f'if {w.val(m[1], env)} {{ '; post += '} '; continue
+            if m[2][0] == 'list' and len(m[2][1]) == 1 and m[2][1][0][0] == 'id' and m[2][1][0][1] in env:      # one thing looked into: where it is
+                eq = []; r = w.ref(m[2][1][0], env); p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in [{r}] {{ if let {p} = it_ {{ '; post += '} } '
+                for x in eq: pass
+                if not eq: continue
+                raise SyntaxError('a pattern with a value in it, of one thing')
             s = f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()' if m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys') else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
             pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
         return env, pre, post
@@ -438,10 +443,10 @@ impl Joined {{
     # ---- the program around the machines: what they ask for is done by the host, one call each, and its answer told back
     KEYS = ('PublicKey', 'ContentHash', 'EventId')              # names the program has a type for: told by their bytes
     def glue(w):
-        name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)]; acts = {}
+        name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)] if ':' in st else ('', ''); acts = {}; G = f', {given}: {sty}' * bool(given); g1 = f'{given}, ' * bool(given)
         for n, (ps, a, how) in w.effects.items():
-            vs = [rn(p) for p, _ in ps]; free = 'now' in how or 'free' in how; o = f'Out::{rn(n)}' + (f'({", ".join(vs)})' if vs else '')
-            call = f'self.host.{rn(n)}({", ".join(([] if free else [given]) + ["&" + v for v in vs])})?'
+            vs = [rn(p) for p, _ in ps]; free = 'now' in how or 'free' in how or not given; o = f'Out::{rn(n)}' + (f'({", ".join(vs)})' if vs else '')
+            call = f'self.host.{rn(n)}({", ".join(([] if free or not given else [given]) + ["&" + v for v in vs])})?'
             told = f'for e in {call} {{ self.told(e, out); }}' if a == ('name', 'Told') or a == 'Told' else f'{{ let answer = {call}; self.told(Event::{rn(n+"_")}({", ".join(vs + ["answer"])}), out); }}' if a else f'{{ {call}; }}'
             if told.endswith('?;'): told = f'{{ {told} }}'
             acts[n] = o, told, free
@@ -471,7 +476,7 @@ impl {name} {{
         }}
         self.sort(back)
     }}
-    fn act(&mut self, {given}: {sty}, o: Out) -> Result<(), {err}> {{
+    fn act(&mut self{G}, o: Out) -> Result<(), {err}> {{
         let mut back = Vec::new(); let out = &mut back;
         match o {{
 {arms(False)}
@@ -480,10 +485,10 @@ impl {name} {{
         self.sort(back)
     }}
     /// Everything asked is done; then they hear that all rests, until nothing more is asked.
-    fn run(&mut self, {given}: {sty}) -> Result<(), {err}> {{
+    fn run(&mut self{G}) -> Result<(), {err}> {{
         loop {{
-            while let Some(o) = self.soon.pop_front().or_else(|| self.out.pop_front()) {{ self.act({given}, o)?; }}
-            self.tell(Event::rest)?;
+            while let Some(o) = self.soon.pop_front().or_else(|| self.out.pop_front()) {{ self.act({g1}o)?; }}
+            {'self.tell(Event::rest)?;' if 'rest' in w.events else ''}
             if self.soon.is_empty() && self.out.is_empty() {{ self.happened = false; return Ok(()); }}
         }}
     }}
@@ -497,7 +502,7 @@ impl {name} {{
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&')
             if plain: continue                                  # what is written out takes them as they come
             f = f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
-                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool') or re.match(r'\[u8; \d+\]$', t) else None
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>') or re.match(r'\[u8; \d+\]$', t) else None
             if f: pre.append(f'let {x} = &{f};'); lent.add(x)
         val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
         def call(c):
@@ -506,7 +511,7 @@ impl {name} {{
             return f'self.host.{m[1]}({", ".join(a)})'
         for c in [y for c in body for y in (['from earlier()', 'tell begin', 'run'] if c == 'turn' else [c])]:
             k, _, x = c.partition(' ')
-            if k in ('run', 'tell', 'from', 'act', 'stir', 'take', 'host') or x.startswith('host ') or k == 'call' and re.search(r'self\.(?!pending|host|j)\w+\(', x): mut = True
+            if k in ('run', 'tell', 'from', 'act', 'stir', 'take', 'host', 'mut') or x.startswith('host ') or k == 'call' and re.search(r'self\.(?!pending|host|j)\w+\(', x): mut = True
             if k == 'run': go.append(f'self.run({given})?;')
             elif k == 'tell':
                 t = Toks(x)

@@ -562,7 +562,7 @@ class Gen:
         ps = g.m.procs[me][0]; v = {}; g.qs = queues.of(g, me)
         for n, t in ps: v[n] = (g.res(t), f'self.{rn(n)}', f'&self.{rn(n)}' if not g.islist(g.res(t)) or n in g.qs else f'&self.{rn(n)}[..]', *([t] if isinstance(t, str) else []))
         f = ', '.join(f'pub {rn(n)}: {queues.ty(g, t) if n in g.qs else g.ty(t)}' for n, t in ps)
-        step, vis = {}, []
+        step, can, vis = {}, {}, []
         for vs, c, s in g.summands(me):
             n, a, rest = s[1], s[2], s[3]; ats = g.args(g.m.acts[n]); v2 = dict(v); pre, k, left = [], 0, dict(vs); eq = []
             for i, (x, t) in enumerate(zip(a, ats)):
@@ -576,11 +576,10 @@ class Gen:
                 else: z = f'b{i}'; v2 = g.bind(z, t, v2); pre.append(f'let {z} = a{i};'); eq.append(('op', '==', ('id', z), x))
             if left: raise TypeError(f'{me}: {n} does not say {list(left)}')
             cond = ' && '.join(g.yes(x, v2) for x in c + eq) or 'true'
+            can.setdefault(n, []).append(f'                {" ".join(pre)} if {cond} {{ return true; }} {"}" * k}')
             step.setdefault(n, []).append(f'                {" ".join(pre)} if {cond} {{ {g.after(rest, v2, ps, me)} return true; }} {"}" * k}')
             if n in out: vis.append(f'        if {g.search(vs, c, v, lambda v3, r: " && ".join([g.yes(x, v3) for x in r] + [f"f({g.mk(n, a, v3)})"]))} {{ return; }}')
-        arms = []
-        for n, b in step.items():
-            k = len(g.args(g.m.acts[n])); arms.append(f'            Act::{rn(n)}{"(" + ", ".join(f"a{i}" for i in range(k)) + ")" if k else ""} => {{\n' + '\n'.join(b) + '\n            }')
+        arm = lambda all_: '\n'.join(f'            Act::{rn(n)}{"(" + ", ".join(f"a{i}" for i in range(len(g.args(g.m.acts[n])))) + ")" if g.args(g.m.acts[n]) else ""} => {{\n' + '\n'.join(b) + '\n            }' for n, b in all_.items())
         new = ', '.join(f'{rn(n)}: {g.ty(t)}' for n, t in ps); R = f'''
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct {me} {{ {f}{", " if f else ""}_then: VecDeque<Act>, _over: bool }}
@@ -591,7 +590,18 @@ impl {me} {{
         if self._over {{ return false; }}
         if let Some(x) = self._then.front() {{ if x != a {{ return false; }} self._then.pop_front(); return true; }}
         match a {{
-{chr(10).join(arms)}
+{arm(step)}
+            #[allow(unreachable_patterns)]
+            _ => {{}}
+        }}
+        false
+    }}
+    /// Whether it can be now: nothing changes.
+    pub fn can(&self, w: &World, a: &Act) -> bool {{
+        if self._over {{ return false; }}
+        if let Some(x) = self._then.front() {{ return x == a; }}
+        match a {{
+{arm(can)}
             #[allow(unreachable_patterns)]
             _ => {{}}
         }}
