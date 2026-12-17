@@ -631,7 +631,7 @@ pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
-    m, w = load(d, world); g = Gen(m, w); none = Model(); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, none, True); fc = faces(d+'/faces.txt')
+    m, w = load(d, world); g = Gen(m, w); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
     ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', f'use super::super::{{fun::*, {name}::*}};',
         *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), '}'])
     done, out = set(), []
