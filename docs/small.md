@@ -65,3 +65,28 @@ it; all it says is then handed, in order, to the function given. Data: Bool, set
 - `event rest`: told whenever everything asked is done. `given time: Nat`: read from the host whenever something is told.
 - `include file`: a part of the wiring in a file of its own.
 
+What is held, and what is asked of it (an effect needs no host when it says what it does):
+
+- `hold name[k: K]: Type [= value | = given]`: a thing of another module, handed only to what uses it. `effect n(args): T by OP`: one call,
+  `path::f(args)` or `held.method(args)`; a failure ends the function, `OP!` cannot fail, `OP or none` answers a list, `OP but NotFound` too,
+  `caught h` keeps it. Arguments: a term (read), `own t` (given), `take h[k]`, `copy h`, `made OP`, `ask OP`, `telling w.wake when f`.
+  `into h[k]` holds what came (`once`: unless it is there; after `or none` it answers whether it came); `first x, rest`.
+- `effect n(args): T = term`: a term over what is held: `h[k]` gone through gives what is there, `(h)(args)` calls it.
+- `effect n(args) drops h[k]`; `fails ERROR`; `by nothing`; `background .. into h[k] waking w`: by a thread of its own, told as an event.
+- `time = term` or `time by OP!`: `given time` before each event. `waits g`: it is pending while g holds something.
+- In a term: `let x = e in e2`, `by x: term` and `by none: term` (functions), `inside f` (a pattern looked into), `found t[k]`, `x.f(args)!`,
+  `path::f(args)!`, `itself.f()!`, constants in capitals.
+
+Types of other modules: `foreign path::T = A(1) | B | C{x, y}` (`as N`: its constructors are `N_A`), `public Name(field: T, ..) [derives]`,
+`uses <folder> as <path>`, `import path`, `rust Name = type`, `trait Name | op(args) -> T [= default] | ..`,
+`object Name(field: T, ..) [derives]` with `of A, B as Trait` and a line `op(me, args) -> T = a ; b ; term` for each op, `default T = term`,
+`on Type f(me, args) -> T = term`, `on . f(..)`, `pure` (no machines at all), `under CFG: ..` (only in a build made so).
+
+More clauses of `pub`: `say EVENT`, `put h = x`, `keep h[k] = x [for p in xs]`, `do [for x in xs:] OP`, `by OP`, `held h[k]`, `lend h[k]`, `cast h[k]`,
+`each|all|any h.f(args)`, `raise h`, `taken h`, `drain h event`, `as other(args)`, `view Name`, `own`, `first x = v`. `macro name | clause | ..`
+names several. `impl Trait`, `impl view Name` .. `impl`: what follows is of that.
+
+## The crate
+
+`small/crate.py <wirings> <generated> <prefix>` writes the module of each wiring and the root of the crate from `crate.txt`: what it shows, its
+error, its tests. The clauses are at the top of `small/crate.py`.

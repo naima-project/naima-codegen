@@ -17,7 +17,7 @@ def commas(s):                                                  # what lies betw
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
         text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
         text = re.sub(r'%[^\n]*', '', text)
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
@@ -306,6 +306,7 @@ class Wire:
         return f'({w.val(a, env, at)} {o} {w.val(b, env, at)})'
     def arg(w, e, env): return w.val(e, env) if e[0] in ('own', 'move') else w.ref(e, env)
     def on_(w, e, env):                                         # what a method is asked of: where it is
+        if e == ('id', 'itself'): return 'self'                # the program
         if e[0] == 'id': return f'self.{e[1]}' if e[1] in w.fields or e[1] in w.holds and e[1] not in env else rn(e[1]) if e[1] in env else w.ref(e, env)
         if e[0] == 'dot' and not e[2].isdigit(): return f'{w.on_(e[1], env)}.{rn(e[2])}()'
         return w.val(e, env) if e[0] in ('call', 'path') else w.ref(e, env)
@@ -325,6 +326,7 @@ class Wire:
             if (o := w.one(e)): return f'(&{o})' if not e[4] else f'({o})'
             _, n, ks, a, args = e; m = w.m[n]; f = f'm.{rn(a)}' + (f'.at({w.ref(args[0], env)})' if args else '')
             return f'(self.{n}.get(&{w.key(ks, env)}).map(|m| {"" if args else "&"}{f}).unwrap_or(&Default::default()))'
+        if e[0] == 'app' and e[1] == 'nth' and len(e[2]) == 2 and w.term_ == 'op': return f'({w.ref(e[2][0], env)}.get(*{w.ref(e[2][1], env)} as usize).unwrap_or(&Default::default()))'      # one of a list, handed to a call: where it is
         if e[0] == 'dot' and e[2].isdigit(): return f'(&{w.ref(e[1], env)}.{e[2]})'
         if e[0] == 'dot': return f'({w.ref(e[1], env)}.{rn(e[2])}())'
         return f'(&{w.val(e, env)})'
@@ -364,6 +366,7 @@ class Wire:
                 if not eq: continue
                 raise SyntaxError('a pattern with a value in it, of one thing')
             if (quiet or m[2][0] == 'hold' or m[2][0] == 'id' and m[2][1] in w.holds) and (s := w.where(m[2], env)): eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in {s} {{ if let {p} = it_ {{ '; post += '} } '; continue
+            if m[2][0] == 'id' and m[2][1] in env: eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in {rn(m[2][1])}.iter() {{ if let {p} = it_ {{ ' + ''.join(f'if *{z} == {rn(x)} {{ ' for z, x in eq); post += '} } ' + '} ' * len(eq); continue      # what is named is read where it is
             s = f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()' if m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys') else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
             pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
         return env, pre, post
@@ -647,7 +650,7 @@ impl Joined {{
             elif x.startswith('copy '): a.append(f'self.{x[5:]}.clone()')
             elif x.startswith('own '): a.append(j(w.val(w.all(Toks(x[4:])), env)))      # given away
             elif x in w.handed: a.append(x)
-            else: a.append(j(w.ref(w.all(Toks(x)), env)))
+            else: w.term_ = 'op'; a.append(j(w.ref(w.all(Toks(x)), env))); w.term_ = ''
         body = get(call[5:], 'take') if call.startswith('take ') else f'{f}({", ".join(a)})'
         if call.startswith('own '): body = j(w.val(w.all(Toks(call[4:])), env))
         if call.startswith(('take ', 'own ')): sure = '!'
@@ -696,6 +699,9 @@ impl Joined {{
             if isinstance(a, tuple) and a[0] == 'List' and a[1] in w.shapes and not w.ops.get(n, '').startswith('term '): call = f'{call}.into_iter().filter_map(from_{a[1]}).collect::<Vec<_>>()'
             told = f'for e in {call} {{ self.told(e, out); }}' if a == ('name', 'Told') or a == 'Told' else f'{{ let answer = {call}; self.told(Event::{rn(n+"_")}({", ".join(vs + ["answer"])}), out); }}' if a else f'{{ {call}; }}'
             if told.endswith('?;'): told = f'{{ {told} }}'
+            if not a and 'for it_' not in told:                  # nobody is told of it after: what is handed over once is given, not copied
+                for v in vs:
+                    if told.count(f'{v}.clone()') == 1 and len(re.findall(rf'\b{v}\b', told)) == 3 and f'let {v} = &{v};' in told: told = told.replace(f'let {v} = &{v}; ', '').replace(f'{v}.clone()', v)
             acts[n] = o, told, free
         if l := [n for n in w.outs if n not in w.effects]: raise NameError(f'{l}: outputs nobody does')
         pat = lambda h: ' | '.join(acts[n][0].split('(')[0] + ('(..)' if w.effects[n][0] else '') for n, (_, _, how) in w.effects.items() if h in how) or '_ if false'
@@ -756,8 +762,8 @@ impl {name} {{
             o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x: x if v else x.replace('    pub fn', '    fn', 1))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']
         return '\n'.join(o) + '\n'
     def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
-        held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held})\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []
-        w.tenv = {}; res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = any(c.startswith('call ') for c in body)
+        held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held}|pending)\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []
+        w.tenv = {}; res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = any(c.startswith(('call ', 'as ')) for c in body); static_ = False
         for p in commas(ps):
             if p in w.handed: sig.append(f'{p}: {w.handed[p]}'); env.add(p); continue
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&'); w.tenv[x] = ('List', None) if t.startswith('Vec<') else None
@@ -810,6 +816,12 @@ impl {name} {{
             elif k == 'make': make = call(x).replace('self.host.', host + '::') + q
             elif k == 'take': go.append('let given_ = ' + w.out_to(inner, f'std::mem::take(&mut self.j.w.{x})' + '.into_iter().collect::<Vec<_>>()' * (x in w.tables)) + ';'); done = True
             elif k == 'give': done = True; go.append('let given_ = ' + (call(x[5:].rstrip('!')) + q * (x[-1] != '!') if x.startswith('host ') else w.out_to(inner, val(x))) + ';')
+            elif k == 'as':                                     # what another function of the program, or one of no one's, does with these
+                m = re.match(r'([\w:]+)\((.*)\)$', x); self_ = '' if '::' in m[1] else 'Self::' if any(c2 == 'make' for p_ in w.pubs if p_[0] == m[1] for c2 in p_[3]) else 'self.'
+                go.append(f'return {self_}{m[1]}({", ".join(rn(y) if y in env else j(w.val(w.all(Toks(y[4:])), env)) if y.startswith("own ") else j(w.ref(w.all(Toks(y)), env)) for y in commas(m[2]))});'); done = res = False; static_ = self_ != 'self.'
+            elif k == 'view': go.append(f'let given_ = {x} {{ j: &self.j }};'); done = True
+            elif k == 'cast':                                   # what is held there, as the type asked for, if it is of that type
+                n_, k_ = w.held(x, env); a, m = ('&mut', '_mut') if 'mut' in body else ('&', ''); go.append(f'let given_ = self.{n_}.get{m}(&{j(k_)}).and_then(|t| ({a} **t as {a} dyn std::any::Any).downcast{m or "_ref"}());'); done = True
             elif k == 'call': done = True; go.append(f'let given_ = {x};' if ret else f'{x};'); done = bool(ret); res = res and 'Self' not in ret and '::whole' not in x
             elif k == 'count': a, _, v = x.partition(' '); cnt.append(f'("{a}", ({val(v)}) as usize)')
             elif k == 'text':                                   # text "..." terms for ...
@@ -820,7 +832,7 @@ impl {name} {{
         if cnt: go.append(f'let given_ = vec![{", ".join(cnt)}];'); done = True
         if make: go = [f'let mut made = Self {{ j: Joined::new({world}), ' + (f'host: {make}, ' if host != 'none' else '') + ''.join(f'{n}: {"BTreeMap::new()" if ks else n if i == "given" else i or "None"}, ' for n, (ks, t, i) in w.holds.items()) + ('back: std::sync::mpsc::channel(), jobs: None, ' if w.back else '') + 'soon: VecDeque::new(), out: VecDeque::new(), happened: false };'] + [re.sub(r'\bself\b', 'made', x) for x in go] + ['let given_ = made;']; done = True
         if any(c == 'own' for c in body): return f'    pub fn {rn(n)}(mut self, {", ".join(sig)}) -> {ret} {{\n        ' + '\n        '.join(pre + go + ['self']) + '\n    }'
-        static = make or any(c.startswith('call') and 'self' not in c for c in body)
+        static = make or static_ or any(c.startswith('call') and 'self' not in c for c in body)
         end = 'Ok(given_)' if done and res else 'given_' if done else 'Ok(())' if res else ''
         return f'    pub fn {rn(n)}({", ".join(([] if static else ["&mut self" if mut else "&self"]) + sig)}){" -> " + ret if ret else ""} {{\n        ' + '\n        '.join(pre + go + ([end] if end else [])) + '\n    }'
     def out_to(w, t, v):                                        # a value of the machines, as the program has it

@@ -221,7 +221,7 @@ pub fn list_of<T: Clone>(x: &Option<T>) -> Vec<T> { x.iter().cloned().collect() 
 pub fn string(t: &str) -> String { t.to_owned() }
 pub fn count(n: &u64) -> usize { *n as usize }
 /// The i-th piece of n bytes.
-pub fn piece(b: &[u8], i: &u64, n: &u64) -> Vec<u8> { let at = (*i * *n) as usize; b[at.min(b.len())..(at + *n as usize).min(b.len())].to_vec() }
+pub fn piece<'a>(b: &'a [u8], i: &u64, n: &u64) -> &'a [u8] { let at = (*i * *n) as usize; &b[at.min(b.len())..(at + *n as usize).min(b.len())] }
 pub fn as_option<T: Clone>(l: &[T]) -> Option<T> { l.first().cloned() }
 /// A path as text.
 pub fn text_of(p: &std::path::Path) -> String { p.to_string_lossy().into_owned() }
@@ -240,3 +240,4 @@ pub fn drawn_out<T: IntoIterator>(l: Vec<T>) -> Vec<T::Item> { l.into_iter().fla
 pub fn number_of(t: &str) -> Vec<u64> { t.parse().into_iter().collect() }
 pub fn number32(k: &u64) -> Vec<u32> { u32::try_from(*k).into_iter().collect() }
 pub fn all_well<T, E>(l: impl IntoIterator<Item = Result<T, E>>) -> Result<Vec<T>, E> { l.into_iter().collect() }
+pub fn utf8(t: &str) -> Vec<u8> { t.as_bytes().to_vec() }
