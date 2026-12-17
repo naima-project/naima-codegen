@@ -24,6 +24,7 @@ class Wire:
             if not (l := l.strip()): continue
             k = l.split()[0]; op = None
             if k == 'effect' and ' by ' in l and re.search(r'::|\w\]?\.\w+\(|\)!|\bcaught\b|\binto\b', l.split(' by ', 1)[1]): l, op = l.split(' by ', 1)
+            if k == 'effect' and (m := re.search(r' (?=drops \w|fails )', l)): l, op = l[:m.start()], l[m.end():]       # ... drops h[k], i[k]: let go of; ... fails E: what was called ends with that
             if k == 'hold' and l.split()[1] != '->':                                     # hold name[k: K]: Type [= value]: what the program holds and only hands to what uses it
                 m = re.match(r'hold (\w+)(?:\[(.*?)\])?: (.*?)(?: = (.*))?$', l); w.holds[m[1]] = (binders(Toks(m[2] + ']')) if m[2] else [], m[3], m[4]); continue
             if k == 'public': w.public(l[7:]); continue
@@ -415,7 +416,7 @@ class Wire:
             fields = {f: t for c, fs, _ in cs for f, t in fs if not f.startswith('_') and all(f in [g for g, _ in fs2] for _, fs2, _ in cs)}
             o.append(f'impl {s} {{ ' + ' '.join(f'pub fn {rn(f)}(&self) -> &{w.ty(t)} {{ match self {{ ' + ' | '.join(f'{s}::{rn(c)}({", ".join("x" if g == f else "_" for g, _ in fs)})' for c, fs, _ in cs) + ' => x } }' for f, t in fields.items()) + ' }')
         kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'
-        o.append('#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub struct World {\n' + ''.join(f'    pub {n}: {w.ty(r)},\n' for n, (_, r) in w.given.items()) + ''.join(f'    pub {n}: BTreeMap<{kt(ps)}, {w.ty(r)}>,\n' for n, (ps, r) in w.tables.items()) + '}\nimpl World {')
+        o.append('#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct World {\n' + ''.join(f'    pub {n}: {w.ty(r)},\n' for n, (_, r) in w.given.items()) + ''.join(f'    pub {n}: BTreeMap<{kt(ps)}, {w.ty(r)}>,\n' for n, (ps, r) in w.tables.items()) + '}\nimpl World {')
         pt = lambda t: f'&[{w.ty(t[1])}]' if isinstance(t, tuple) and t[0] == 'List' else f'&{w.ty(t)}'
         for n, (_, r) in w.given.items(): o.append(f'    pub fn {n}(&self) -> {w.ty(r)} {{ self.{n}.clone() }}')
         for n, (ps, r) in w.prims.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ {w.paths.get(n, f"prim::{n}")}({", ".join(rn(p) for p, _ in ps)}) }}')
@@ -473,14 +474,14 @@ class Wire:
 use std::collections::{{BTreeMap, BTreeSet, VecDeque}};
 use super::fun::*; use super::world::*;
 /// What happens: to a machine, or coming in.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {{ {", ".join(ev)} }}
 /// What is for outside.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Out {{ {", ".join(ou)} }}
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {{ {", ".join(n + (f"({kt(m)})" if m["keys"] else "") for n, m in kept.items())} }}
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Joined {{ pub w: World, due: BTreeSet<Key>, {lat[0]}{fs} }}
 impl Joined {{
     pub fn new(w: World) -> Self {{ Joined {{ due: BTreeSet::new(), {lat[1]}{one}, w }} }}
@@ -533,9 +534,13 @@ impl Joined {{
         m = re.match(r'(\w+)(?:\[(.*)\])?$', x)
         if not m or m[1] not in w.holds: return None
         return m[1], w.key([w.all(Toks(y)) for y in commas(m[2])], env) if m[2] else None
-    def op(w, text, env, given, q='?'):                         # OP(args)[!] [caught f] [into h[k]]: one call; what it needs that is not held: it is not done, and answers nothing
-        m = re.match(r'(.*?\))(!?)(?: caught (\w+))?(?: into (\w+(?:\[.*\])?))?$', text); j = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x); pre = []; h = 0
-        call, sure, caught, into = m.groups(); i = call.index('('); d = 0
+    def op(w, text, env, given, q='?'):
+        j_ = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x)                         # OP(args)[!] [caught f] [into h[k]]: one call; what it needs that is not held: it is not done, and answers nothing
+        if text.startswith('fails '): return f'return Err({text[6:]})'
+        if text.startswith('drops '): return ' '.join(f'self.{n}' + (f'.remove(&{j_(k)});' if k else '.take();') for n, k in [w.held(x, env) for x in commas(text[6:])])
+        w.on = getattr(w, 'on', 0) + 1; L = f"'op{w.on}"
+        m = re.match(r'(.*?\)|take \w+(?:\[.*?\])?)(!?)( or none)?(?: caught (\w+))?(?: into (\w+(?:\[.*\])?)(, rest)?)?$', text); j = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x); pre = []; h = 0
+        call, sure, none, caught, into, rest_ = m.groups(); i = call.index('(') if '(' in call else 0; d = 0
         for i, c in enumerate(call):                             # the bracket the arguments begin with, after a key's
             d += (c == '[') - (c == ']')
             if c == '(' and d == 0: break
@@ -543,22 +548,25 @@ impl Joined {{
         def get(x, how):
             nonlocal h; n, k = w.held(x, env); ks, ty, init = w.holds[n]; h += 1; v = f'h_{h}'
             if not ks and init: pre.append(f'let {v} = ' + (f'std::mem::take(&mut self.{n});' if how == 'take' else f'&mut self.{n};')); return v
-            pre.append(f'let Some({v}) = self.{n}' + ((f'.remove(&{j(k)})' if how == 'take' else f'.get_mut(&{j(k)})') if ks else '.take()' if how == 'take' else '.as_mut()') + ' else { break \'op Default::default() };'); return v
+            pre.append(f'let Some({v}) = self.{n}' + ((f'.remove(&{j(k)})' if how == 'take' else f'.get_mut(&{j(k)})') if ks else '.take()' if how == 'take' else '.as_mut()') + ' else { break ' + L + ' Default::default() };'); return v
         if (n := re.match(r'(\w+(?:\[.*\])?)\.(\w+)$', f)) and w.held(n[1], env): f = f'{get(n[1], "")}.{rn(n[2])}'
-        for x in commas(call[i+1:-1]):
+        for x in commas(call[i+1:-1]) if not call.startswith('take ') else []:
+            if x.startswith('ask '): a.append('&' + w.op(x[4:] + ('' if x.endswith('!') else '!'), env, given, q)); continue      # one call inside the other
             if x.startswith('take ') and w.held(x[5:], env): a.append(get(x[5:], 'take'))
             elif w.held(x, env): a.append(get(x, ''))
             elif x.startswith('copy '): a.append(f'self.{x[5:]}.clone()')
             elif x.startswith('own '): a.append(j(w.val(w.all(Toks(x[4:])), env)))      # given away
             elif x == given: a.append(x)
             else: a.append(j(w.ref(w.all(Toks(x)), env)))
-        body = f'{f}({", ".join(a)})'
+        body = get(call[5:], 'take') if call.startswith('take ') else f'{f}({", ".join(a)})'
+        if call.startswith('take '): sure = '!'
+        if none: body += '.into_iter().collect::<Vec<_>>()'; sure = '!'
         if caught: body = f'match {body} {{ Ok(x) => x, Err(e) => {{ self.{caught}.get_or_insert(e); Default::default() }} }}'
         elif not sure: body += q
         if into:
             n, k = w.held(into.rstrip('?'), env); ks = w.holds[n][0]; put = f'self.{n}.insert({j(k)}, x);' if ks else f'self.{n} = {"x" if w.holds[n][2] else "Some(x)"};'
-            body = f'{{ let x = {body}; {put} }}'
-        return f"'op: {{ {' '.join(pre)} {body} }}" if pre else body
+            body = f'{{ let x = {body}; {put} }}' if not rest_ else f'{{ let mut came_ = {body}; match came_.pop() {{ Some((x, a, b)) => {{ {put} vec![(a, b)] }} None => vec![] }} }}'       # the first of what came is held, the rest told
+        return f"{L}: {{ {' '.join(pre)} {body} }}" if pre else body
     def faces(w):                                               # trait Name [shared] | [mut] op(args) [-> T] [= what it is by itself]: an interface, and a shared one seen through it
         o = []
         for n, (how, l) in w.traits.items():
@@ -657,7 +665,8 @@ impl {name} {{
                 m = re.match(r'(\w+)\.(.*)$', x)
                 if k == 'each': go.append(f'for h_ in self.{m[1]}.values_mut() {{ h_.{m[2]}; }}')
                 else: go.append(f'let given_ = self.{m[1]}.values().{k}(|h_| h_.{m[2]});'); done = True
-            elif k == 'keep': a, _, v = x.partition(' = '); n_, k_ = w.held(a, env); go.append(f'self.{n_}.insert({j(k_)}, {v});'); mut = True
+            elif k == 'put': a, _, v = x.partition(' = '); go.append(f'self.{a} = {v};'); mut = True        # a held thing, or none
+            elif k == 'keep': a, _, v = x.partition(' = '); n_, k_ = w.held(a, env); go.append(f'self.{n_}.insert({j(k_)}, {v});' if k_ else f'self.{n_} = Some({v});'); mut = True
             elif k == 'raise': go.append(f'if let Some(e) = self.{x}.take() {{ return Err(e); }}')
             elif k == 'do': mut = True; go.append(w.op(x, env, given, q) + ';')       # one call, of what is held
             elif k == 'tell':

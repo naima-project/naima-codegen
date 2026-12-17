@@ -220,3 +220,6 @@ pub fn only<T: Clone>(x: &T) -> Option<T> { Some(x.clone()) }
 pub fn list_of<T: Clone>(x: &Option<T>) -> Vec<T> { x.iter().cloned().collect() }
 pub fn string(t: &str) -> String { t.to_owned() }
 pub fn count(n: &u64) -> usize { *n as usize }
+/// The i-th piece of n bytes.
+pub fn piece(b: &[u8], i: &u64, n: &u64) -> Vec<u8> { let at = (*i * *n) as usize; b[at.min(b.len())..(at + *n as usize).min(b.len())].to_vec() }
+pub fn as_option<T: Clone>(l: &[T]) -> Option<T> { l.first().cloned() }
