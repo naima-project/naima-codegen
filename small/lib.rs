@@ -187,5 +187,6 @@ pub fn lowest<T: Clone + Ord>(s: &BTreeSet<T>) -> T { s.first().expect("one at l
 pub fn numbers(n: &u64) -> std::ops::Range<u64> { 0..*n }
 pub fn numbered<T: Clone>(l: &[T]) -> Vec<(u64, T)> { l.iter().cloned().enumerate().map(|(i, x)| (i as u64, x)).collect() }
 pub fn runs_of(l: &[(u64, u64)]) -> Runs { Runs::of(l.iter().copied()) }
+pub fn beyond(a: &Runs, b: &Runs) -> bool { !a.minus(b).is_empty() }
 pub fn firsts(s: &Runs, n: &u64) -> Runs { s.both(&Runs::of([(0, *n)])) }
 pub fn zero<T: Default>() -> T { T::default() }
