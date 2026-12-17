@@ -176,7 +176,8 @@ impl<K: Ord> Load<K> {
 pub trait Nth<T> { fn nth_(&self, i: u64) -> T; }
 impl<T: Clone> Nth<T> for Vec<T> { fn nth_(&self, i: u64) -> T { self[i as usize].clone() } }
 impl<K: Clone + Ord, S: Weigh<K>> Nth<K> for Tree<K, S> { fn nth_(&self, i: u64) -> K { self.nth(i) } }
-pub fn nth<T, L: Nth<T>>(l: &L, i: &u64) -> T { l.nth_(*i) }
+impl<T: Clone> Nth<T> for [T] { fn nth_(&self, i: u64) -> T { self[i as usize].clone() } }
+pub fn nth<T, L: Nth<T> + ?Sized>(l: &L, i: &u64) -> T { l.nth_(*i) }
 pub fn sum<K: Clone + Ord, S: Weigh<K>>(t: &Tree<K, S>, a: &u64, b: &u64) -> S { t.sum(*a, *b) }
 pub fn stretch<K: Clone + Ord, S: Weigh<K>>(t: &Tree<K, S>, a: &u64, b: &u64) -> BTreeSet<K> { t.from(*a, *b) }
 pub fn front<T: Clone>(l: &[T], n: &u64) -> Vec<T> { l[..l.len().min(*n as usize)].to_vec() }
@@ -205,3 +206,17 @@ pub fn flat<T: Clone>(l: &[Vec<T>]) -> Vec<T> { l.concat() }
 pub fn once<T: Clone + Ord>(l: &[T]) -> Vec<T> { let mut s = BTreeSet::new(); l.iter().filter(|x| s.insert(*x)).cloned().collect() }
 pub fn sum_of(l: &[u64]) -> u64 { l.iter().sum() }
 pub fn unit() {}
+/// Shares as parts of a million, and back; letters as bytes, bytes as letters; two digits of sixteen a byte.
+pub fn share(n: &u64) -> f64 { *n as f64 / 1e6 }
+pub fn ppm(x: &f64) -> u64 { (x.clamp(0.0, 1.0) * 1e6).round() as u64 }
+pub fn letters(t: &str) -> Vec<u8> { t.as_bytes().to_vec() }
+pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+pub fn unhex(t: &str) -> Vec<u8> { if t.len() % 2 != 0 || !t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) { return vec![]; } (0..t.len() / 2).map(|i| u8::from_str_radix(&t[2 * i..2 * i + 2], 16).unwrap_or(0)).collect() }
+/// Each more than the one before.
+pub fn rising<T: Ord>(l: &[T]) -> bool { l.is_sorted_by(|a, b| a < b) }
+pub fn all_of<T: Clone>(l: &[T]) -> Vec<T> { l.to_vec() }
+pub fn nothing<T>() -> Option<T> { None }
+pub fn only<T: Clone>(x: &T) -> Option<T> { Some(x.clone()) }
+pub fn list_of<T: Clone>(x: &Option<T>) -> Vec<T> { x.iter().cloned().collect() }
+pub fn string(t: &str) -> String { t.to_owned() }
+pub fn count(n: &u64) -> usize { *n as usize }

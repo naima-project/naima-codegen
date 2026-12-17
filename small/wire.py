@@ -17,7 +17,7 @@ def commas(s):                                                  # what lies betw
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pubcon = {}; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.lends = []; w.tenv = {}; w.pubcon = {}; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
         text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
         text = re.sub(r'%[^\n]*', '', text)
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
@@ -27,8 +27,21 @@ class Wire:
             if k == 'hold' and l.split()[1] != '->':                                     # hold name[k: K]: Type [= value]: what the program holds and only hands to what uses it
                 m = re.match(r'hold (\w+)(?:\[(.*?)\])?: (.*?)(?: = (.*))?$', l); w.holds[m[1]] = (binders(Toks(m[2] + ']')) if m[2] else [], m[3], m[4]); continue
             if k == 'public': w.public(l[7:]); continue
+            if k == 'uses':                                     # uses <folder> as <path>: the public types of another wiring, as its own
+                _, o, _, q = l.split(); n = len(w.publics); a = set(w.pubcon); ls = [x[7:] for x in re.sub(r'\n[ \t]+', ' ', re.sub(r'%[^\n]*', '', open(f'{d}/{o}/wiring.txt').read())).split('\n') if x.startswith('public ')]
+                for x in ls: w.public(x.strip())
+                del w.publics[n:]; names = [re.match(r'\w+', x)[0] for x in ls]; w.lends.append(f'{q}::{{{", ".join(names)}}}'); w.shown = [x for x in w.shown if x not in names]
+                for x in names: w.rust.setdefault(x, (x, ''))
+                continue
             if k == 'on':                                       # on Type name(me, args) -> T = term: what a type is asked; on . name(..): asked of nobody; on Type const X: T = value
-                m = re.match(r'on (\S+) (?:const (\w+): (\S+) = (.*)|(\w+)\((.*?)\) -> (.*?) = (.*))$', l); w.ons.append(m.groups()); continue
+                m = re.match(r'on (\S+) (?:const (\w+): (.*?) = (.*)|(\w+)\((.*?)\) -> (.*?) = (.*))$', l); w.ons.append(m.groups()); continue
+            if k == 'foreign':                                  # foreign path::Name = A(n) | B | C{x, y}: a type of another module, taken apart and made here
+                q, _, cs = l[8:].partition(' = '); n = q.split('::')[-1]; w.rust[n] = (q, '')
+                for c in cs.split(' | '):
+                    c, _, a = c.replace('{', '(').partition('('); v = [x.strip() for x in a[:-1].split(',') if x.strip()]; w.pubcon[c] = (q if c == n or '{' in l and ' | ' not in cs else f'{n}::{c}', v if '{' in l and v and not v[0].isdigit() else None, len(v))
+                continue
+            if k == 'default': n, _, v = l[8:].partition(' = '); w.ons.append(('default', None, None, None, n, '', '', v)); continue      # default Type = term
+            if l == 'pure': w.pure = True; continue                 # no machines: functions and types only
             if k == 'trait': n, *b = [x.strip() for x in l[6:].split(' | ')]; w.traits[n.split()[0]] = (n.split()[1:], b); continue
             if k == 'impl': w.into = l[4:].strip(); continue       # what follows is of that trait
             if k == 'time' and ' by ' in l: w.time = l.split(' by ', 1)[1]; continue
@@ -77,13 +90,14 @@ class Wire:
             try: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
             except Exception as e: raise SyntaxError(f'{e}\n  in: {l[:160]}') from None
     def public(w, l):                                           # public Name[(fields)] [[more it derives]] [= A | B(T)]: a type the application sees, its values written as any other's
-        m = re.match(r'(\w+)(?:\((.*?)\))?(?: \[(.*?)\])?(?: = (.*))?$', l); n, fs, ds, cs = m.groups(); ds = (ds or '').split(); w.shown += [n] * ('Display' in ds); ds = ' '.join(x for x in ds if x != 'Display'); d = f'#[derive({", ".join(["Debug", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"] + (ds or "").split())})]\n'; w.rust[n] = (n, '')
+        m = re.match(r'(\w+)(?:\((.*?)\))?(?: \[(.*?)\])?(?: = (.*))?$', l); n, fs, ds, cs = m.groups(); ds = (ds or '').split(); by = ds[ds.index('by') + 1] if 'by' in ds else None; ds = ['Clone'] + ds[ds.index('by') + 2:] if by else ds; w.shown += [n] * ('Display' in ds); ds = ' '.join(x for x in ds if x != 'Display'); d = f'#[derive({", ".join(([] if by or ds.startswith("only") else ["Debug", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"]) + ds.replace("only", "").split())})]\n'; w.rust[n] = (n, '')
         if cs:
             w.publics.append(f'{d}pub enum {n} {{ {", ".join(("#[default] " if "Default" in (ds or "") and i == 0 else "") + c for i, c in enumerate(cs.split(" | ")))} }}')
             for c in cs.split(' | '): c, _, a = c.partition('('); w.pubcon[c.strip()] = w.pubcon[f'{n}_{c.strip()}'] = (f'{n}::{c.strip()}', None, len(commas(a[:-1])))
         elif re.match(r'\w+: ', fs or ''):
             l = [[y.strip() for y in x.split(':', 1)] for x in commas(fs)]; w.pubcon[n] = (n, [f for f, _ in l], len(l))
             w.publics.append(f'{d}pub struct {n} {{ {", ".join(f"pub {f}: {t}" for f, t in l)} }}\nimpl {n} {{ {" ".join(f"pub(crate) fn {f}(&self) -> &{t} {{ &self.{f} }}" for f, t in l)} }}')
+            if by: w.publics.append(f'impl PartialEq for {n} {{ fn eq(&self, o: &Self) -> bool {{ self.{by} == o.{by} }} }}\nimpl Eq for {n} {{}}\nimpl PartialOrd for {n} {{ fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {{ Some(self.cmp(o)) }} }}\nimpl Ord for {n} {{ fn cmp(&self, o: &Self) -> std::cmp::Ordering {{ self.{by}.cmp(&o.{by}) }} }}\nimpl std::hash::Hash for {n} {{ fn hash<H: std::hash::Hasher>(&self, h: &mut H) {{ self.{by}.hash(h); }} }}\nimpl core::fmt::Debug for {n} {{ fn fmt(&self, f: &mut core::fmt::Formatter<\'_>) -> core::fmt::Result {{ write!(f, "{n}({{:02x?}})", self.{by}) }} }}')
         else: l = commas(fs or ''); w.pubcon[n] = (n, None, len(l)); w.publics.append(f'{d}pub struct {n}({", ".join("pub " + x for x in l)});\nimpl {n} {{ pub(crate) fn it(&self) -> &{l[0]} {{ &self.0 }} }}')
     def made(w, f, vs):                                         # one of those, with these in it; in a pattern too
         p, fs, n = w.pubcon[f]; return p + (f' {{ {", ".join(f"{a}: {v}" for a, v in zip(fs, vs))} }}' if fs else f'({", ".join(vs)})' if vs else '')
@@ -200,7 +214,7 @@ class Wire:
         if k == 'id':
             x = e[1]
             if x in ('true', 'false'): return x
-            if x in env: return f'{rn(x)}.clone()'
+            if x in env: return f'{rn(x)}.to_vec()' if isinstance(w.tenv.get(x), tuple) and w.tenv[x][0] == 'List' else f'{rn(x)}.clone()'
             if x in w.pubcon: return w.made(x, [])
             if x in w.tables: return f'{w.W}.{x}.clone()'          # a table, gone through: its keys with what each has
             if x in w.given or x in w.funs: return f'{w.W}.{rn(x)}()'
@@ -208,7 +222,7 @@ class Wire:
             if not c: raise NameError(x)
             return f'{w.path(c[0], c[1])}::{rn(x)}'
         if k == 'all':
-            env2, pre, post = w.loops(e[3], env); return f'{{ let mut got = {"BTreeSet" if e[1] == "set" else "Vec"}::new(); {pre} got.{"insert" if e[1] == "set" else "push"}({w.val(e[2], env2, at)}); {post} got }}'
+            env2, pre, post = w.loops(e[3], env, True); return f'{{ let mut got = {"BTreeSet" if e[1] == "set" else "Vec"}::new(); {pre} got.{"insert" if e[1] == "set" else "push"}({w.val(e[2], env2, at)}); {post} got }}'
         if k == 'app':
             f, a = e[1], e[2]
             if f in w.pubcon: return w.made(f, [w.val(y, env) for y in a])
@@ -223,6 +237,7 @@ class Wire:
             if c: return f'{w.path(c[0], c[1])}::{rn(f)}({", ".join(w.val(x, env, c[0]) for x in a)})'
             return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
         if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
+        if k == 'dot' and e[2].isdigit(): return f'{w.ref(e[1], env)}.{e[2]}.clone()'
         if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
         if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now?
             _, n, ks, a, args = e; m = w.m[n]; act = w.act(e, env); W = w.W.replace('self.', '&self.') if w.W != 'w' else 'w'
@@ -234,7 +249,7 @@ class Wire:
         if o in ('!=', '==') and ('num', '0') in (a, b):             # #[x for x in s when c] != 0: whether one is, stopping at the first
             l = a if b == ('num', '0') else b
             if l[0] == 'un' and l[1] == '#' and l[2][0] == 'all':
-                env2, pre, post = w.loops(l[2][3], env); w.qn = getattr(w, 'qn', 0) + 1; q = f"'q{w.qn}"
+                env2, pre, post = w.loops(l[2][3], env, True); w.qn = getattr(w, 'qn', 0) + 1; q = f"'q{w.qn}"
                 return f'{"!" if o == "==" else ""}({q}: {{ {pre} break {q} true; {post} false }})'
         if o == '==' and a[0] == 'read' and w.m[a[1]]['keys'] and not a[4] and w.m[a[1]]['pars'].get(a[3]) in w.m[a[1]]['gen'].m.sorts:
             return f'self.{a[1]}.get(&{w.key(a[2], env)}).is_some_and(|m| m.{rn(a[3])} == {w.val(b, env, w.m[a[1]]["mo"])})'    # a sort of the model's own has no first value: false of one not there
@@ -258,6 +273,7 @@ class Wire:
             if (o := w.one(e)): return f'(&{o})' if not e[4] else f'({o})'
             _, n, ks, a, args = e; m = w.m[n]; f = f'm.{rn(a)}' + (f'.at({w.ref(args[0], env)})' if args else '')
             return f'(self.{n}.get(&{w.key(ks, env)}).map(|m| {"" if args else "&"}{f}).unwrap_or(&Default::default()))'
+        if e[0] == 'dot' and e[2].isdigit(): return f'(&{w.ref(e[1], env)}.{e[2]})'
         if e[0] == 'dot': return f'({w.ref(e[1], env)}.{rn(e[2])}())'
         return f'(&{w.val(e, env)})'
     # ---- patterns: (the pattern in Rust, what it binds, conditions)
@@ -276,7 +292,14 @@ class Wire:
             if not c: raise NameError(p[1])
             return f'{w.path(c[0], c[1])}::{rn(p[1])}({", ".join(w.pat(x, c[0], env, eq) for x in p[2])})'
         raise SyntaxError(f'pattern {p}')
-    def loops(w, ms, env):
+    def where(w, e, env):                                       # a list, a set or a table gone through where it is, when only read
+        if e[0] == 'dot' and not e[2].isdigit(): return w.ref(e, env)+'.iter()'
+        if e[0] != 'id': return None
+        x = e[1]; t = w.tenv.get(x) if x in env else w.given[x][1] if x in w.given else None
+        if x in env or x in w.given: return (rn(x) if x in env else f'{w.W}.{x}') + '.iter()' if isinstance(t, tuple) and t[0] in ('List', 'FSet') else None
+        if x in w.tables: return f'{w.W}.{x}.iter()'
+        if w.m.get(x, {}).get('keys'): return f'self.{x}.keys()'
+    def loops(w, ms, env, quiet=False):
         env = set(env); pre, post = '', ''
         for m in ms:
             if m[0] == 'when': pre += f'if {w.val(m[1], env)} {{ '; post += '} '; continue
@@ -285,6 +308,7 @@ class Wire:
                 for x in eq: pass
                 if not eq: continue
                 raise SyntaxError('a pattern with a value in it, of one thing')
+            if quiet and (s := w.where(m[2], env)): eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in {s} {{ if let {p} = it_ {{ '; post += '} } '; continue
             s = f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()' if m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys') else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
             pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
         return env, pre, post
@@ -383,8 +407,8 @@ class Wire:
     def world(w):
         w.W = 'w'; w.mo = None
         o = ['// The world of the machines joined: written by wire.py from wiring.txt. Do not edit.', '#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]',
-             'use std::collections::{BTreeMap, BTreeSet};', 'use super::fun::*; use super::prim;', *(f'use {x};' for x in w.imports)]
-        o += [f'pub type {n} = {r};' for n, (r, _) in w.rust.items() if n != r] + w.publics + w.faces() + [f'impl core::fmt::Display for {n} {{ fn fmt(&self, f: &mut core::fmt::Formatter<\'_>) -> core::fmt::Result {{ write!(f, "{{self:?}}") }} }}' for n in w.shown] + w.asked()
+             'use std::collections::{BTreeMap, BTreeSet};', 'use super::fun::*; use super::prim;', *(f'use {x};' for x in w.imports), *(f'pub use {x};' for x in w.lends)]
+        o += [(f'pub use {r};' if r.endswith('::' + n) else f'pub type {n} = {r};') for n, (r, _) in w.rust.items() if n != r] + w.publics + w.faces() + [f'impl core::fmt::Display for {n} {{ fn fmt(&self, f: &mut core::fmt::Formatter<\'_>) -> core::fmt::Result {{ write!(f, "{{self:?}}") }} }}' for n in w.shown] + w.asked()
         for s, (_, cs) in w.sorts.sorts.items():
             o.append(f'#[derive(Clone, {"" if any(fs for _, fs, _ in cs) else "Copy, "}Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {", ".join(rn(c) + (f"({chr(44).join(w.ty(t) for _, t in fs)})" if fs else "") for c, fs, _ in cs)} }}')
             if any(r == s for _, r in w.tables.values()) or (s in w.alias.values() and not cs[0][1]): c, fs, _ = cs[0]; o.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(c)}' + (f'({", ".join("Default::default()" for _ in fs)})' if fs else '') + ' } }')
@@ -396,7 +420,7 @@ class Wire:
         for n, (_, r) in w.given.items(): o.append(f'    pub fn {n}(&self) -> {w.ty(r)} {{ self.{n}.clone() }}')
         for n, (ps, r) in w.prims.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ {w.paths.get(n, f"prim::{n}")}({", ".join(rn(p) for p, _ in ps)}) }}')
         for n, (ps, _) in w.changes.items(): o.append(f'    pub fn {n}_(&self, {rn(ps[0][0])}: &mut {w.ty(ps[0][1])}{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps[1:])}) {{ prim::{n}(self, {", ".join(rn(p) for p, _ in ps)}) }}')
-        for n, (ps, r, e) in w.funs.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ let w = self; {w.val(e, {p for p, _ in ps})} }}')
+        for n, (ps, r, e) in w.funs.items(): w.tenv = dict(ps); o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ let w = self; {w.val(e, {p for p, _ in ps})} }}')
         for s, (mo, p, fr, _) in w.shapes.items():
             if fr: o.append(f'    pub fn write(&self, m: &{w.path(mo, s)}) -> Vec<u8> {{ to_{s}(m).to_bytes() }}\n    pub fn read(&self, b: &[u8]) -> Vec<{w.path(mo, s)}> {{ {p}::from_bytes(b).ok().and_then(from_{s}).into_iter().collect() }}')
         o.append('}'); o += w.shapes_()
@@ -411,9 +435,10 @@ class Wire:
                     if len(at) != 1: raise NameError(f'{mo}: {s} is of {at or "nobody"}')
                     own.append(f'pub use super::super::{w.name}_{at[0]}::{a}{f" as {s}" if a != s else ""};')
             o.append(f'pub mod {w.name}_{mo} {{ pub use super::World; {" ".join(own)} }}')
+        if w.pure: o = [re.sub(r'^pub type', 'pub(crate) type', x).replace('pub struct World', 'pub(crate) struct World') for x in o]
         return '\n'.join(o) + '\n'
     def joined(w):
-        w.W = 'self.w'
+        w.W = 'self.w'; w.tenv = {}
         kt = lambda m: None if not m['keys'] else w.ty(m['keys'][0][1]) if len(m['keys']) == 1 else f'({", ".join(w.ty(t) for _, t in m["keys"])})'
         kept = {n: m for n, m in w.m.items() if m['fresh'] is None}
         ev = [f'{n}({kt(m) + ", " if m["keys"] else ""}super::{m["mod"]}::Act)' for n, m in w.m.items()] + [rn(n) + (f'({", ".join(w.ty(t) for _, t in ps)})' if ps else '') for n, (ps, _) in w.events.items()]
@@ -486,14 +511,22 @@ impl Joined {{
     def asked(w):                                               # the functions of `on`
         o = []
         for ty, c, ct, cv, n, ps, ret, body in w.ons:
+            if ty == 'default': o.append(f'impl Default for {n} {{ fn default() -> Self {{ let w = &World::default(); {w.val(w.all(Toks(body)), set())} }} }}'); continue
             if c: f = f'pub const {c}: {ct} = {cv};'
             else:
-                env, sig, pre = set(), [], []
+                env, sig, pre = set(), [], []; w.tenv = {}
                 for p in commas(ps):
-                    x, _, t = p.partition(': '); env.add(x)
+                    x, _, t = p.partition(': '); env.add(x); w.tenv[x] = ('List', None) if t.startswith('&[') and ';' not in t.rsplit(']', 1)[0].rsplit(']', 1)[-1] else None
                     if x == 'me': sig.append('&self'); pre.append('let me = self;')
+                    elif t.startswith('mut '): sig.append(f'{rn(x)}: {t[4:]}')
                     else: sig.append(f'{rn(x)}: {t}'); pre += [] if t.startswith('&') else [f'let {rn(x)} = &{rn(x)};']
+                body, *no = re.split(r' fails (?=[\w:]+\()', body); res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret
+                for x in no: er, c_ = x.split(' when ', 1); pre.append(f'if {w.val(w.all(Toks(c_)), env)} {{ return Err({er}); }}')
+                if res:
+                    o.append((lambda f: f if ty == '.' else f'impl {ty} {{ {f} }}')(f'pub fn {rn(n)}({", ".join(sig)}) -> {ret} {{ let w = &World::default(); {" ".join(pre)} Ok({w.out_to(inner, w.val(w.all(Toks(body)), env))}) }}')); continue
                 f = f'#[must_use] pub fn {rn(n)}({", ".join(sig)}) -> {ret} {{ let w = &World::default(); {" ".join(pre)} {w.out_to(ret, w.val(w.all(Toks(body)), env))} }}'
+                if ret[0] == '&' and 'static' not in ret or ret.startswith('Option<&'): f = f'#[must_use] pub fn {rn(n)}({", ".join(sig)}) -> {ret} {{ let me = self; {w.ref(w.all(Toks(body)), env)}{".as_ref()" * (ret[0] == "O")} }}'
+                if ret == "&'static str": f = f.replace('.to_string()', '')
             o.append(f if ty == '.' else f'impl {ty} {{ {f} }}')
         return o
     def held(w, x, env):                                        # a held thing, if x is one: its name and key
@@ -597,7 +630,8 @@ impl {name} {{
     fn pending(&self) -> bool {{ self.happened || !self.soon.is_empty() || !self.out.is_empty(){' || self.host.pending()' if host != 'none' else ''} }}"""]
         o += [w.pub(*p[:4], given, sty, host, acts) for p in w.pubs if not p[4]] + ['}']
         for t in dict.fromkeys(p[4] for p in w.pubs if p[4]):
-            o += [f'impl {t} for {name} {{'] + [w.pub(*p[:4], given, sty, host, acts).replace('    pub fn', '    fn', 1) for p in w.pubs if p[4] == t] + ['}']
+            v = t.split()[-1] if t.startswith('view ') else None         # impl view Name: what is asked of the machines as they are, lent
+            o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x: x if v else x.replace('    pub fn', '    fn', 1))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']
         return '\n'.join(o) + '\n'
     def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
         j = lambda x: re.sub(r'\bself\.', 'self.j.', x); env, pre, sig, go = set(), [], [], []
@@ -607,7 +641,7 @@ impl {name} {{
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&')
             if plain: continue                                  # what is written out takes them as they come
             f = f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
-                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName') or t in w.pubcon or re.match(r'\[u8; \d+\]$', t) else None
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName') or t in w.pubcon or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
             if f: pre.append(f'let {x} = &{f};'); lent.add(x)
         val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
         def call(c):
@@ -689,4 +723,4 @@ impl {name} {{
         return f'        if let {p} = &a {{ {pre}{f"if {c} {{" if c else ""}\n' + '\n'.join(go) + f'\n        }}{"}" if c else ""}'
 if __name__ == '__main__':
     w = Wire(sys.argv[1])
-    for n, t in [('world', w.world()), ('joined', w.joined())] + ([('shell', w.glue())] if w.shell else []): open(f'{sys.argv[2]}/{n}.rs', 'w').write(t)
+    for n, t in [('world', w.world())] + ([] if w.pure else [('joined', w.joined())]) + ([('shell', w.glue())] if w.shell else []): open(f'{sys.argv[2]}/{n}.rs', 'w').write(t)
