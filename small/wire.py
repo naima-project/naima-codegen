@@ -839,7 +839,7 @@ impl {name} {{
         f = w.conv(t); return v if f is None else f'({f}({v}))'
     def conv(w, t):
         t = t.strip(); t = w.rust[t][0] if w.rust.get(t, (' ',))[0][0] == '(' else t
-        if t in w.KEYS: return f'nearbytes_{"log" if t == "EventId" else "crypto"}::{t}'
+        if t in w.KEYS: return w.rust.get(t, (t,))[0]       # by the path the wiring gives it
         if t == 'Duration' or t.endswith('::Duration'): return 'std::time::Duration::from_micros'
         if t == 'usize': return '(|x: u64| x as usize)'
         if t in w.shapes: return f'(|x| to_{t}(&x))'
