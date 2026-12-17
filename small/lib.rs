@@ -55,6 +55,12 @@ impl Weigh<[u8; 32]> for Big {
     fn less(self, o: &Self) -> Self { let mut r = [0; 4]; let mut c = false; for i in (0..4).rev() { let (x, p) = self.0[i].overflowing_sub(o.0[i]); let (x, q) = x.overflowing_sub(c.into()); r[i] = x; c = p || q; } Big(r) }
 }
 const WIDE: usize = 32;
+/// The work of the trees on this thread, counted in tests only: the parts looked at, summed or moved.
+#[cfg(test)]
+pub mod work { std::thread_local!(static N: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }); pub fn add(n: usize) { N.with(|c| c.set(c.get() + n as u64)); } pub fn take() -> u64 { N.with(|c| c.replace(0)) } }
+#[cfg(not(test))]
+mod work { #[inline(always)] pub fn add(_: usize) {} }
+fn looked(n: usize) -> usize { n.ilog2() as usize + 1 }
 /// An ordered set, copied in one step, that knows how many lie below a place and what any stretch of it adds up to.
 #[derive(Clone, Debug)]
 pub struct Tree<K, S>(Option<Part<K, S>>);
@@ -64,6 +70,7 @@ struct Part<K, S> { node: Arc<Node<K, S>>, count: usize, sum: S, last: K }
 enum Node<K, S> { Leaf(Vec<K>), Inner(Vec<Part<K, S>>) }
 impl<K: Clone + Ord, S: Weigh<K>> Part<K, S> {
     fn of(node: Node<K, S>) -> Self {
+        work::add(match &node { Node::Leaf(l) => l.len(), Node::Inner(l) => l.len() });
         let (count, sum, last) = match &node {
             Node::Leaf(l) => (l.len(), l.iter().fold(S::default(), |s, k| s.plus(&S::of(k))), l[l.len() - 1].clone()),
             Node::Inner(l) => (l.iter().map(|p| p.count).sum(), l.iter().fold(S::default(), |s, p| s.plus(&p.sum)), l[l.len() - 1].last.clone()),
@@ -73,9 +80,9 @@ impl<K: Clone + Ord, S: Weigh<K>> Part<K, S> {
     /// `k`, which is not there, added; the upper half when this one has grown too wide.
     fn add(&mut self, k: K) -> Option<Self> {
         let half = match Arc::make_mut(&mut self.node) {
-            Node::Leaf(l) => { let i = l.partition_point(|x| *x < k); l.insert(i, k.clone()); (l.len() > 2 * WIDE).then(|| Node::Leaf(l.split_off(WIDE))) }
+            Node::Leaf(l) => { let i = l.partition_point(|x| *x < k); work::add(looked(l.len()) + l.len() - i); l.insert(i, k.clone()); (l.len() > 2 * WIDE).then(|| Node::Leaf(l.split_off(WIDE))) }
             Node::Inner(l) => {
-                let i = l.partition_point(|p| p.last < k).min(l.len() - 1);
+                let i = l.partition_point(|p| p.last < k).min(l.len() - 1); work::add(looked(l.len()));
                 if let Some(p) = l[i].add(k.clone()) { l.insert(i + 1, p); }
                 (l.len() > 2 * WIDE).then(|| Node::Inner(l.split_off(WIDE)))
             }
@@ -86,8 +93,8 @@ impl<K: Clone + Ord, S: Weigh<K>> Part<K, S> {
     fn until(&self, n: usize) -> S {                                  // what the first n add up to
         if n == 0 { return S::default(); } if n >= self.count { return self.sum.clone(); }
         match &*self.node {
-            Node::Leaf(l) => l[..n].iter().fold(S::default(), |s, k| s.plus(&S::of(k))),
-            Node::Inner(l) => { let (mut s, mut n) = (S::default(), n); for p in l { if n >= p.count { s = s.plus(&p.sum); n -= p.count; } else { s = s.plus(&p.until(n)); break; } } s }
+            Node::Leaf(l) => { work::add(n); l[..n].iter().fold(S::default(), |s, k| s.plus(&S::of(k))) }
+            Node::Inner(l) => { let (mut s, mut n) = (S::default(), n); for p in l { work::add(1); if n >= p.count { s = s.plus(&p.sum); n -= p.count; } else { s = s.plus(&p.until(n)); break; } } s }
         }
     }
 }
@@ -111,13 +118,13 @@ impl<K: Clone + Ord, S: Weigh<K>> Tree<K, S> {
     /// How many come before the first for which `below` is false.
     pub fn rank(&self, below: impl Fn(&K) -> bool) -> u64 {
         let Some(p) = &self.0 else { return 0 }; let (mut n, mut r) = (&*p.node, 0);
-        loop { match n { Node::Leaf(l) => return (r + l.partition_point(&below)) as u64, Node::Inner(l) => { let i = l.partition_point(|p| below(&p.last)); r += l[..i].iter().map(|p| p.count).sum::<usize>(); match l.get(i) { Some(p) => n = &*p.node, None => return r as u64 } } } }
+        loop { match n { Node::Leaf(l) => { work::add(looked(l.len())); return (r + l.partition_point(&below)) as u64 } Node::Inner(l) => { let i = l.partition_point(|p| below(&p.last)); work::add(looked(l.len()) + i); r += l[..i].iter().map(|p| p.count).sum::<usize>(); match l.get(i) { Some(p) => n = &*p.node, None => return r as u64 } } } }
     }
     /// What those from place a to place b add up to.
     pub fn sum(&self, a: u64, b: u64) -> S { self.0.as_ref().map_or_else(S::default, |p| p.until(b as usize).less(&p.until(a as usize))) }
     pub fn nth(&self, i: u64) -> K {
         let (mut n, mut i) = (&*self.0.as_ref().expect("a place within").node, i as usize);
-        loop { match n { Node::Leaf(l) => return l[i].clone(), Node::Inner(l) => for p in l { if i < p.count { n = &*p.node; break; } i -= p.count; } } }
+        loop { match n { Node::Leaf(l) => return l[i].clone(), Node::Inner(l) => for p in l { work::add(1); if i < p.count { n = &*p.node; break; } i -= p.count; } } }
     }
     pub fn from(&self, a: u64, b: u64) -> BTreeSet<K> { (a..b).map(|i| self.nth(i)).collect() }
     pub fn iter(&self) -> impl Iterator<Item = &K> {
