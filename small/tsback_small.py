@@ -277,6 +277,21 @@ class TS:
                 code = g.match(b, [f'a{i}' for i in range(len(args))], state, lambda env, b=b: g.cont(b[3], env, P, ps) + ['this.#settle();', 'return true;'])
                 L += ['    ' + x for x in code]
             L.append('    return false;\n  }')
+        # what it may say at any time and comes back unchanged (a summand that says and returns to the same state): the
+        # program's to call when it has something to say, never said by itself, so that settling ends
+        def still(b):
+            if b[2] is None or b[1]: return False
+            try: code = g.cont(b[3], dict(state), P, ps)
+            except NameError: return False
+            return not any('this.#s =' in x or 'this.#o.' in x for x in code)
+        idle = [b for b in outs if still(b)]; outs = [b for b in outs if not still(b)]
+        for a in dict.fromkeys(b[2][1] for b in idle):
+            L.append(f'  /** Says {a} now, where the model lets it be said at any time. */\n  {a}Now(): boolean {{')
+            L.append('    const w = this.#w; void w;')
+            for b in idle:
+                if b[2][1] != a: continue
+                L += ['    ' + x for x in g.match(b, None, state, lambda env, b=b: g.say(b[2], env) + ['return true;'])]
+            L.append('    return false;\n  }')
         # what it says unasked
         L.append('  #settle(): void {')
         L.append('    const w = this.#w; void w;')
