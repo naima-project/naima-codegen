@@ -225,3 +225,11 @@ pub fn piece(b: &[u8], i: &u64, n: &u64) -> Vec<u8> { let at = (*i * *n) as usiz
 pub fn as_option<T: Clone>(l: &[T]) -> Option<T> { l.first().cloned() }
 /// A path as text.
 pub fn text_of(p: &std::path::Path) -> String { p.to_string_lossy().into_owned() }
+pub fn one<T>(x: T) -> Vec<T> { vec![x] }
+pub fn last_of<T: Clone>(l: &[T]) -> Vec<T> { l.last().cloned().into_iter().collect() }
+pub fn most_of(l: &[u64]) -> u64 { l.iter().copied().max().unwrap_or(0) }
+pub fn tree_of<K: Clone + Ord, S: Weigh<K>>(l: &[K]) -> Tree<K, S> { Tree::of(l.iter().cloned()) }
+pub fn narrow(n: &u128) -> u64 { u64::try_from(*n).unwrap_or(u64::MAX) }
+pub fn wide(n: &usize) -> u64 { *n as u64 }
+pub fn bytes_of(b: &[u8]) -> Vec<u8> { b.to_vec() }
+pub fn read_well<T, E>(r: Result<T, E>) -> Vec<Arc<T>> { r.into_iter().map(Arc::new).collect() }
