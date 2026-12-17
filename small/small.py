@@ -9,7 +9,7 @@ the program's: a trait. --walk also writes a program that walks every state of t
 and prints it as a transition system, to be compared with the model's own."""
 import re, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import queues, counts
+import queues, counts, inplace
 
 TOK = re.compile(r"\s*(?:%[^\n]*\n)?\s*((?:[A-Za-z_][A-Za-z_0-9']*)|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S)")
 class Toks:
@@ -190,7 +190,8 @@ def neg(e):
 def rcv(r): return r[1:] if r.startswith('&') else r
 class Gen:
     """One module: the sorts, maps and processes of m; what only w declares is the program's, or the walk's when own."""
-    begin = {}
+    begin, changes = {}, set()
+    def free(g, x, e): return x in free(e)
     def __init__(g, m, w, own=False):
         g.m, g.w, g.own = m, w, own; g.con, g.proj, g.rec = {}, {}, {}
         for mod in (w, m):
@@ -432,6 +433,7 @@ class Gen:
             if d[0] != 'struct': out.append(f'pub type {s} = {g.ty(d)};'); continue
             cs = ', '.join(rn(c) + (f'({", ".join(g.ty(t) for _, t in fs)})' if fs else '') for c, fs, _ in d[1])
             out.append(f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {cs} }}')
+            if g.own and not d[1][0][1]: out.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(d[1][0][0])} }} }}')   # the walk: the first is the one of nothing
         return out
     def fns(g, mod, method):
         out = []
@@ -441,7 +443,7 @@ class Gen:
             if not method and len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and f not in free(q[0][2]): continue
             pt = lambda a: f'&[{g.ty(g.res(a)[1])}]' if g.islist(g.res(a)) else f'&{g.ty(a)}'
             if not method and g.fold(f): continue
-            if (l := g.gather(f, ats, rt, pt)): out.append(l); continue
+            if not method and (l := g.gather(f, ats, rt, pt) or inplace.scan(g, f, ats, rt, pt)): out.append(l); continue
             b = []
             for ps, c, r, vt in q:
                 v, pre, n = {}, [], 0
@@ -501,6 +503,7 @@ class Gen:
         if k in getattr(g, 'qs', ()): return queues.change(g, k, e, v, guard, now, late)
         tk = v[k][0]; p = f'self.{rn(k)}'; me = ('id', k)
         if e == me: return True
+        if (c := inplace.change(g, k, e, v, guard, now, late)) is not None: return c
         def let(x): now.append(f'let n{len(now)} = {x};'); return f'n{len(now)-1}'
         when = lambda x, none: f'if {guard} {{ {x} }} else {{ {none} }}' if guard else x
         if e[0] == 'app' and e[1] == 'if' and len(e[2]) == 3:
@@ -656,14 +659,14 @@ pub fn from_<'a, T: Ord>(s: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a 
 pub fn from_meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; from_(a, x).filter(move |y| b.contains(*y)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
-''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'queue.rs')).read()
+''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'queue.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'peaks.rs')).read()
 
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
-    m, w = load(d, world); g = Gen(m, w); g.begin = begins(d+'/faces.txt'); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
+    m, w = load(d, world); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
     ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', f'use super::super::{{fun::*, {name}::*}};',
-        *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), '}'])
+        *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), *inplace.own(g, w), '}'])
     done, out = set(), []
     def show(t):
         t = g.res(t); n = re.sub(r'\W+', '_', g.ty(t))
@@ -723,5 +726,5 @@ def faces(path):
 def load(d, world='world.mcrl2'):
     m = Model().read(open(d+'/spec.mcrl2').read()); w = Model().read(re.split(r'\n(?=act |proc |init )', open(d+'/'+world).read())[0]); return m, w
 def main(d, out):
-    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin = begins(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
+    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
 if __name__ == '__main__': main(*sys.argv[1:3])

@@ -378,7 +378,7 @@ enum Key {{ {", ".join(n + (f"({kt(m)})" if m["keys"] else "") for n, m in kept.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Joined {{ pub w: World, due: BTreeSet<Key>, {fs} }}
 impl Joined {{
-    pub fn new(w: World) -> Self {{ Joined {{ w, due: BTreeSet::new(), {one} }} }}
+    pub fn new(w: World) -> Self {{ Joined {{ due: BTreeSet::new(), {one}, w }} }}
     /// Something comes in: every machine it concerns hears it; then they speak, one after the other, until all rest.
     pub fn tell(&mut self, e: Event, out: &mut Vec<Out>) {{
         let mut todo = VecDeque::from([e]); let mut next = vec![];
