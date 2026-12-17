@@ -33,6 +33,7 @@ class Wire:
                 if t.got('('): ps = [] if t.peek() == ')' else binders(t); t.next()
                 a = typ(t) if t.got(':') else None
                 w.effects[n] = (ps, a, how); w.outs[n] = (ps, None)
+                if t.got('by'): o = t.next(); later.append(('by', n, o, t))       # ... by op(args): what the host is asked, when it is not that name with all of them
                 if a and a != ('name', 'Told') and a != 'Told': w.events[n+'_'] = (ps + [('answer', a)], None)
             elif k == 'models': w.md = os.path.normpath(f'{d}/{l.split()[1]}'); w.name = os.path.basename(os.path.abspath(w.md))     # where the machines' folders are, when not here
             elif k == 'import': w.imports.append(l[7:].strip())
@@ -59,6 +60,7 @@ class Wire:
                 if dd[0] == 'struct':
                     for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((mo, s, fs))
         for n, (ps, r, t) in w.funs.items(): w.funs[n] = (ps, r, w.all(t))
+        w.by = {l[1]: (l[2], w.args(l[3]) if l[3].got('(') else []) for l in later if l[0] == 'by'}; later = [l for l in later if l[0] != 'by']
         for l in later:
             try: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
             except Exception as e: raise SyntaxError(f'{e}\n  in: {l[:160]}') from None
@@ -447,6 +449,9 @@ impl Joined {{
         for n, (ps, a, how) in w.effects.items():
             vs = [rn(p) for p, _ in ps]; free = 'now' in how or 'free' in how or not given; o = f'Out::{rn(n)}' + (f'({", ".join(vs)})' if vs else '')
             call = f'self.host.{rn(n)}({", ".join(([] if free or not given else [given]) + ["&" + v for v in vs])})?'
+            if n in w.by:
+                op, bs = w.by[n]; env = {p for p, _ in ps}
+                call = '()' if op == 'nothing' else f'self.host.{rn(op)}({", ".join(([] if free or not given else [given]) + [re.sub(chr(92) + "bself" + chr(92) + ".", "self.j.", w.ref(b, env)) if b[0] == "id" and b[1] not in env else ("&" if b[0] == "id" else "") + re.sub(chr(92) + "bself" + chr(92) + ".", "self.j.", w.ref(b, env)) for b in bs])})?'
             told = f'for e in {call} {{ self.told(e, out); }}' if a == ('name', 'Told') or a == 'Told' else f'{{ let answer = {call}; self.told(Event::{rn(n+"_")}({", ".join(vs + ["answer"])}), out); }}' if a else f'{{ {call}; }}'
             if told.endswith('?;'): told = f'{{ {told} }}'
             acts[n] = o, told, free
