@@ -9,7 +9,7 @@ the program's: a trait. --walk also writes a program that walks every state of t
 and prints it as a transition system, to be compared with the model's own."""
 import re, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import queues
+import queues, counts
 
 TOK = re.compile(r"\s*(?:%[^\n]*\n)?\s*((?:[A-Za-z_][A-Za-z_0-9']*)|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S)")
 class Toks:
@@ -399,6 +399,7 @@ class Gen:
         for n, t in vs:
             for c in cs:
                 c = g.inline(c); f = None
+                if (it := counts.where(c, n, v)): return n, t, it, None
                 if c[0] == 'op' and c[1] == 'in': f = c[3]
                 if c[0] == 'op' and c[1] == '!=' and c[3] == ('set', []): f = c[2]
                 while f and f[0] == 'op' and f[1] in '*-': f = f[2]
@@ -513,7 +514,7 @@ class Gen:
         if e[0] == 'upd':
             if not g.change(k, e[1], v, guard, now, late): return False
             s = e[3]; at = g.own_(e[2], v, tk[1][0])
-            if s[0] == 'op' and s[1] in '+-' and s[2] == ('app', k, [e[2]]):
+            if s[0] == 'op' and s[1] in '+-' and s[2] == ('app', k, [e[2]]) and g.isset(g.res(tk[2])):
                 n = let(when(f'({at}, {g.iter(s[3], v, g.res(tk[2]))}.cloned().collect::<Vec<_>>())', f'({at}, vec![])'))
                 late.append(f'for y in {n}.1 {{ {p}.{"add" if s[1] == "+" else "cut"}({n}.0.clone(), y); }}' if s[1] == '+' else f'for y in {n}.1 {{ {p}.cut(&{n}.0, &y); }}'); return True
             if e[1] != me and k in free(s): return False
@@ -602,6 +603,11 @@ impl {me} {{
         let mut x = None; self.may(w, &mut |a| {{ x = Some(a); true }});
         if let Some(a) = &x {{ self.step(w, a); }}
         x
+    }}
+    /// What happened, and all it then says, in order: for a machine the program steps itself.
+    pub fn hear(&mut self, w: &World, a: Act) -> Vec<Act> {{
+        let taken = self.step(w, &a); debug_assert!(taken, "refused {{a:?}}");
+        std::iter::from_fn(|| self.say(w)).collect()
     }}
 }}'''
         return R

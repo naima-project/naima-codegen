@@ -114,7 +114,7 @@ class Wire:
         while t.peek():                                         # nothing after the arrow: nobody hears it
             x = t.peek()
             if x == 'out': t.next(); n = t.next(); w.outs[n]; e = ('out', n, w.args(t) if t.got('(') else [])
-            elif x == 'wake': t.next(); e = ('wake', t.next())
+            elif x == 'wake': t.next(); n = t.next(); e = ('wake', n, w.args(t, ']') if t.got('[') else [])
             elif x in w.given: t.next(); t.want('='); e = ('give', x, w.term(t))
             elif x in w.events: t.next(); e = ('in', x, w.args(t) if t.got('(') else [])
             elif x in w.tables or x in w.m:
@@ -221,7 +221,7 @@ class Wire:
         env, pre, post = w.loops(ms, env); k = e[0]
         if k == 'out': s = f'out.push(Out::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'in': s = f'next.push(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
-        elif k == 'wake': s = f'self.due.insert(Key::{e[1]});'
+        elif k == 'wake': s = f'self.due.insert(Key::{e[1]}{"(" + w.key(e[2], env) + ")" if e[2] else ""});'
         elif k == 'give': s = f'self.w.{e[1]} = {w.val(e[2], env)};'
         elif k == 'kill' and e[2][-1] == ('id', '_'): s = f'let k0 = {w.val(e[2][0], env)}; while let Some(key_) = self.{e[1]}.range((k0.clone(), Default::default())..).map(|(k, _)| k).next().filter(|k| k.0 == k0).cloned() {{ self.{e[1]}.remove(&key_); }}'
         elif k == 'kill': s = f'self.{e[1]}.remove(&{w.key(e[2], env)});'
