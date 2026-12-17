@@ -241,3 +241,4 @@ pub fn number_of(t: &str) -> Vec<u64> { t.parse().into_iter().collect() }
 pub fn number32(k: &u64) -> Vec<u32> { u32::try_from(*k).into_iter().collect() }
 pub fn all_well<T, E>(l: impl IntoIterator<Item = Result<T, E>>) -> Result<Vec<T>, E> { l.into_iter().collect() }
 pub fn utf8(t: &str) -> Vec<u8> { t.as_bytes().to_vec() }
+pub fn queued<T: Ord + Clone>(q: &Queue<T>) -> Vec<T> { q.iter().cloned().collect() }
