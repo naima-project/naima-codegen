@@ -75,8 +75,10 @@ impl<T: Ord + Clone> Recent<T> {
     /// The least recently used; `None` when it holds nothing.
     pub fn oldest(&self) -> Option<T> { self.by.values().next().cloned() }
     /// `x` used now, keeping its size; nothing when it is not held.
-    pub fn touch(&mut self, x: &T) { if let Some(n) = self.at.get(x).map(|(_, n)| *n) { self.add(x.clone(), n); } }
+    /// The least recently used: stops the program when it holds nothing, as the head of an empty list does.
+    pub fn least(&self) -> T { self.by.values().next().cloned().expect("the least recently used of nothing") }
+    pub fn touch(&mut self, x: &T) { if let Some(n) = self.at.get(x).map(|(_, n)| *n) { self.add(x, &n); } }
     pub fn forget(&mut self, x: &T) { if let Some((t, _)) = self.at.remove(x) { self.by.remove(&t); } }
     /// `x` held, of size `n`, used now.
-    pub fn add(&mut self, x: T, n: u64) { self.forget(&x); self.tick += 1; self.by.insert(self.tick, x.clone()); self.at.insert(x, (self.tick, n)); }
+    pub fn add(&mut self, x: &T, n: &u64) { self.forget(x); self.tick += 1; self.by.insert(self.tick, x.clone()); self.at.insert(x.clone(), (self.tick, *n)); }
 }

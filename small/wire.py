@@ -77,7 +77,7 @@ class Wire:
                 t = Toks(l); t.next(); n = t.next(); ps = []
                 if t.got('[') or t.got('('): ps = [] if t.peek() in (')', ']') else binders(t); t.next()
                 r = typ(t) if t.got(':') else None
-                if k == 'prim' and ' = ' in l: w.paths[n] = l.split(' = ', 1)[1]       # prim name(args): T = path: a function of another module
+                if k in ('prim', 'change') and ' = ' in l: w.paths[n] = l.split(' = ', 1)[1]       # prim name(args): T = path: a function of another module
                 dict(table=w.tables, given=w.given, prim=w.prims, change=w.changes, event=w.events, output=w.outs)[k][n] = (ps, r)
             elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
             elif l == 'prompt': w.prompt = True                        # a machine says what it has to say before it hears more
@@ -480,7 +480,7 @@ class Wire:
         pt = lambda t: f'&[{w.ty(t[1])}]' if isinstance(t, tuple) and t[0] == 'List' else f'&{w.ty(t)}'
         for n, (_, r) in w.given.items(): o.append(f'    pub fn {n}(&self) -> {w.ty(r)} {{ self.{n}.clone() }}')
         for n, (ps, r) in w.prims.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ {w.paths.get(n, f"prim::{n}")}({", ".join(rn(p) for p, _ in ps)}) }}')
-        for n, (ps, _) in w.changes.items(): o.append(f'    pub fn {n}_(&self, {rn(ps[0][0])}: &mut {w.ty(ps[0][1])}{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps[1:])}) {{ prim::{n}(self, {", ".join(rn(p) for p, _ in ps)}) }}')
+        for n, (ps, _) in w.changes.items(): o.append(f'    pub fn {n}_(&self, {rn(ps[0][0])}: &mut {w.ty(ps[0][1])}{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps[1:])}) {{ {f"{w.paths[n]}({', '.join(rn(p) for p, _ in ps)})" if n in w.paths else f"prim::{n}(self, {', '.join(rn(p) for p, _ in ps)})"} }}')
         for n, (ps, r, e) in w.funs.items(): w.tenv = dict(ps); o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ let w = self; {w.val(e, {p for p, _ in ps})} }}')
         for s, (mo, p, fr, _) in w.shapes.items():
             if fr: o.append(f'    pub fn write(&self, m: &{w.path(mo, s)}) -> Vec<u8> {{ to_{s}(m).to_bytes() }}\n    pub fn read(&self, b: &[u8]) -> Vec<{w.path(mo, s)}> {{ {p}::from_bytes(b).ok().and_then(from_{s}).into_iter().collect() }}')
