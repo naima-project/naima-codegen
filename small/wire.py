@@ -1,144 +1,392 @@
 #!/usr/bin/env python3
-"""The machines joined: wire.py <folder> <out.rs>. <folder>/wiring.txt names the machines, one for each value of their
-keys, and says what is heard where when one of them says something, or when something comes in (docs/small.md)."""
+"""The machines joined: wire.py <folder> <out folder>. <folder>/wiring.txt names the machines, one for each value of their
+keys, and says what is heard where when one of them says something, or when something comes in. Writes world.rs (the
+types, and what the models leave to the program) and joined.rs (docs/small.md)."""
 import sys, os, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import small
-from small import Toks, rn, seqto
+from small import Toks, rn, seqto, typ, binders, Model
+LEV = [['||'], ['&&'], ['==', '!=', '<', '<=', '>', '>=', 'in'], ['+', '++', '-'], ['*', '/']]
 class Wire:
     def __init__(w, d):
-        w.d = d; w.m, w.ins, w.rules = {}, {}, []
-        for l in re.sub(r'\n[ \t]+', ' ', re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read())).split('\n'):
-            if not l.strip(): continue
-            t = Toks(l)
-            if '->' not in l:                                  # a machine
-                n = t.next(); ks = []
-                if t.got('['): ks = small.binders(t); t.want(']')
-                t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.terms(t) if gv and t.got('(') else None
-                m, wd = small.load(f'{d}/{mo}'); g = small.Gen(m, wd); fc = open(f'{d}/{mo}/faces.txt').read()
-                vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-                new = ', '.join('Default::default()' if e == ('set', []) else 'Fun::new()' if e[0] == 'lam' else g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0])) if not gv else None
-                w.m[n] = dict(keys=ks, mod=os.path.basename(os.path.abspath(d)) + '_' + mo, proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{d}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
-            else:
-                if t.got('in'): n = t.next(); t.want('('); ps = [] if t.got(')') else small.binders(t); ps and t.want(')'); w.ins[n] = ps; left = ('in', n, [('id', p) for p, _ in ps])
-                else: left = w.event(t)
-                t.want('->'); ts = []
-                while True:
-                    if t.got('out'): ts.append(('out',))
-                    else:
-                        e = w.event(t); lo = None
-                        if t.got('for'): x = t.next(); t.want('in'); lo = (x, w.term(t))
-                        ts.append(('to', e, lo))
-                    if not t.got(';'): break
-                if t.peek(): raise SyntaxError(f'after {" ".join(t.t[:t.i])}: {t.peek()}')
-                w.rules.append((left, ts))
-    def event(w, t):                                           # machine[keys].action(args)
-        n = t.next(); ks = []
-        if n not in w.m: raise NameError(n)
-        if t.got('['):
-            while True:
-                ks.append(w.term(t))
-                if t.got(']'): break
-                t.want(',')
-        t.want('.'); a = t.next(); return ('ev', n, ks, a, w.terms(t) if t.got('(') else [])
-    def terms(w, t):
+        w.d = d; w.imports = []; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, []
+        text = re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read()); later = []
+        for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
+            if not (l := l.strip()): continue
+            k = l.split()[0]
+            if k == 'rust':
+                n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
+            elif k == 'import': w.imports.append(l[7:].strip())
+            elif k == 'sort': w.sorts.read(l + ';')
+            elif k in ('table', 'given', 'prim', 'event', 'output'):
+                t = Toks(l); t.next(); n = t.next(); ps = []
+                if t.got('[') or t.got('('): ps = [] if t.peek() in (')', ']') else binders(t); t.next()
+                r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, event=w.events, output=w.outs)[k][n] = (ps, r)
+            elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
+            elif k == 'shape': later.append(l)
+            elif k == 'fun': t = Toks(l); t.next(); n = t.next(); ps = []; t.got('(') and (ps := binders(t), t.want(')')); t.want(':'); r = typ(t); t.want('='); w.funs[n] = (ps, r, t)
+            elif '->' not in l: w.machine(Toks(l))
+            else: later.append(l)
+        for s, dd in w.sorts.sorts.items(): assert dd[0] == 'struct', s
+        w.con = {}
+        for s, dd in w.sorts.sorts.items():
+            for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((None, s, fs))
+        for mo, (m, _) in w.mods.items():
+            for s, dd in m.sorts.items():
+                if dd[0] == 'struct':
+                    for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((mo, s, fs))
+        for n, (ps, r, t) in w.funs.items(): w.funs[n] = (ps, r, w.all(t))
+        for l in later: (w.shape if l.startswith('shape') else w.rule)(l)
+    def all(w, t):
+        e = w.term(t)
+        if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
+        return e
+    def load(w, mo):
+        if mo not in w.mods: w.mods[mo] = small.load(f'{w.d}/{mo}')
+        return w.mods[mo]
+    def machine(w, t):
+        n = t.next()
+        if n == 'use': w.load(t.next()); return
+        ks = []
+        if t.got('['): ks = binders(t); t.want(']')
+        t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
+        m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.d}/{mo}/faces.txt').read()
+        vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
+        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and e[1] in w.funs else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.d}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
+    # ---- terms
+    def args(w, t, end=')'):
         r = []
-        if t.got(')'): return r
+        if t.got(end): return r
         while True:
             r.append(w.term(t))
-            if t.got(')'): return r
+            if t.got(end): return r
             t.want(',')
-    def term(w, t):
+    def term(w, t, l=0):
+        if l == len(LEV): return w.un(t)
+        a = w.term(t, l+1)
+        while t.peek() in LEV[l]: o = t.next(); a = ('op', o, a, w.term(t, l+1))
+        return a
+    def un(w, t):
+        if t.peek() in ('!', '#'): return ('un', t.next(), w.un(t))
         x = t.next()
-        if x == '{':
-            r = []
-            while not t.got('}'): r.append(w.term(t)); t.got(',')
-            return ('set', r)
-        if x.isdigit(): return ('num', x)
-        if x in w.m and t.peek() in ('[', '.'): t.i -= 1; _, n, ks, a, args = w.event(t); return ('read', n, ks, a, args)
-        if t.got('('): return ('app', x, w.terms(t))
-        return ('id', x)
-    def val(w, e, env, g=None):
-        k = e[0]
-        if k == 'num': return e[1]
-        if k == 'set': return f'BTreeSet::from([{", ".join(w.val(x, env, g) for x in e[1])}])'
-        if k == 'id':
-            if e[1] in ('true', 'false'): return e[1]
-            if e[1] in env: return f'{rn(e[1])}.clone()'
-            if g and e[1] in g[1].con and e[1] in [c for s in g[1].m.sorts.values() if s[0] == 'struct' for c, _, _ in s[1]]: return f'{g[0]}::{g[1].con[e[1]][0]}::{rn(e[1])}'
-            return f'w.{rn(e[1])}()'
-        if k == 'app':
-            if g and e[1] in g[1].con: return f'{g[0]}::{g[1].con[e[1]][0]}::{rn(e[1])}({", ".join(w.val(x, env, g) for x in e[2])})'
-            return f'w.{rn(e[1])}({", ".join("&" + w.val(x, env, g) for x in e[2])})'
-        _, n, ks, a, args = e; m = w.m[n]; f = m['gen'].isfun(m['gen'].res(m['pars'][a])); p = f'm.{rn(a)}' + (f'.at(&{w.val(args[0], env, g)})' if f else '') + '.clone()'
-        return f'self.{n}.get(&{w.key(ks, env)}).map(|m| {p}).unwrap_or_default()' if m['keys'] else f'{{ let m = &self.{n}; {p} }}'
+        if x == '(':
+            a = w.term(t)
+            if t.got(','): a = ('pair', [a] + w.args(t))
+            else: t.want(')')
+        elif x in '{[':
+            end = dict(zip('{[', '}]'))[x]; k = 'set' if x == '{' else 'list'
+            if t.got(end): return (k, [])
+            e = w.term(t)
+            if t.peek() == 'for': ms = w.mods_(t); t.want(end); return ('all', k, e, ms)
+            return (k, [e] + (w.args(t, end) if t.got(',') else (t.want(end), [])[1]))
+        elif x.isdigit(): a = ('num', x)
+        elif x in w.m and t.peek() in ('[', '.'): t.i -= 1; a = ('read',) + w.ev(t)[1:]
+        elif x in w.mods and t.peek() == '.': t.next(); f = t.next(); t.want('('); a = ('mod', x, f, w.args(t))
+        elif x in w.tables and t.peek() == '[': t.next(); a = ('tab', x, w.args(t, ']'))
+        elif t.got('('): a = ('app', x, w.args(t))
+        else: a = ('id', x)
+        while t.got('.'): a = ('dot', a, t.next())
+        return a
+    def mods_(w, t):                                            # for p in s ... when c
+        ms = []
+        while t.peek() in ('for', 'when', 'if'):
+            if t.next() == 'for': p = w.un(t); t.want('in'); ms.append(('for', p, w.term(t)))
+            else: ms.append(('when', w.term(t)))
+        return ms
+    def ev(w, t):                                               # machine[keys].action(args)
+        n = t.next(); ks = []
+        if t.got('['): ks = w.args(t, ']')
+        t.want('.'); a = t.next(); return ('ev', n, ks, a, w.args(t) if t.got('(') else [])
+    def rule(w, l):
+        t = Toks(l)
+        if t.peek() in w.events: n = t.next(); left = ('in', n, w.args(t) if t.got('(') else [])
+        elif t.peek() in w.m: left = w.ev(t)
+        else: raise NameError(f'{t.peek()}: neither a machine nor something that comes in')
+        t.want('->'); ts = []
+        while True:
+            x = t.peek()
+            if x == 'out': t.next(); n = t.next(); w.outs[n]; e = ('out', n, w.args(t) if t.got('(') else [])
+            elif x == 'wake': t.next(); e = ('wake', t.next())
+            elif x in w.given: t.next(); t.want('='); e = ('give', x, w.term(t))
+            elif x in w.events: t.next(); e = ('in', x, w.args(t) if t.got('(') else [])
+            elif x in w.tables or x in w.m:
+                t.next(); ks = w.args(t, ']') if t.got('[') else []
+                if t.got('.'): a = t.next(); e = ('ev', x, ks, a, w.args(t) if t.got('(') else [])
+                else:
+                    o = t.next(); o += t.next() if o in '+-' else ''
+                    e = (('kill', x, ks) if t.got('none') else ('new', x, ks, (t.want('new'), t.want('('), w.args(t))[2])) if x in w.m else ('put', x, ks, o, w.term(t))
+            else: raise NameError(f'{x}: nothing that hears, in: {l[:80]}')
+            ts.append((e, w.mods_(t)))
+            if not t.got(';'): break
+        if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
+        w.rules.append((left, ts))
+    def path(w, mo, s): return f'super::{w.name}_{mo}::{s}' if mo else s
+    def cons(w, c, at):                                         # whose constructor: of the module spoken to, of the wiring, or of the one that has it
+        l = w.con.get(c, []); l = [x for x in l if x[0] == at] or [x for x in l if x[0] is None] or l
+        if not l: return None
+        if len(l) > 1: raise NameError(f'{c}: of {[x[:2] for x in l]}')
+        return l[0]
     def key(w, ks, env): k = [w.val(x, env) for x in ks]; return k[0] if len(k) == 1 else f'({", ".join(k)})'
-    def make(w, e, env):
-        _, n, ks, a, args = e; m = w.m[n]; g = (m['mod'], m['gen'])
-        if a not in m['gen'].m.acts: raise NameError(f'{n}.{a}')
-        act = f'{m["mod"]}::Act::{rn(a)}' + (f'({", ".join(w.val(x, env, g) for x in args)})' if args else '')
-        return f'Event::{n}({w.key(ks, env) + ", " if ks else ""}{act})'
-    def targets(w, ts, env, whole):
+    def val(w, e, env, at=None):
+        k = e[0]; w.env = env
+        if k == 'num': return e[1]
+        if k in ('set', 'list'): return 'Default::default()' if not e[1] else f'{"BTreeSet::from" if k == "set" else "vec!"}{"(" if k == "set" else ""}[{", ".join(w.val(x, env, at) for x in e[1])}]{")" if k == "set" else ""}'
+        if k == 'pair': return f'({", ".join(w.val(x, env, at) for x in e[1])})'
+        if k == 'id':
+            x = e[1]
+            if x in ('true', 'false'): return x
+            if x in env: return f'{rn(x)}.clone()'
+            if x in w.given or x in w.funs: return f'{w.W}.{rn(x)}()'
+            c = w.cons(x, at)
+            if not c: raise NameError(x)
+            return f'{w.path(c[0], c[1])}::{rn(x)}'
+        if k == 'all':
+            env2, pre, post = w.loops(e[3], env); return f'{{ let mut got = {"BTreeSet" if e[1] == "set" else "Vec"}::new(); {pre} got.{"insert" if e[1] == "set" else "push"}({w.val(e[2], env2, at)}); {post} got }}'
+        if k == 'app':
+            f, a = e[1], e[2]
+            if f == 'if': return f'if {w.val(a[0], env)} {{ {w.val(a[1], env, at)} }} else {{ {w.val(a[2], env, at)} }}'
+            if f in ('min', 'max'): return f'std::cmp::{f}({w.val(a[0], env)}, {w.val(a[1], env)})'
+            if f == 'cut': return f'cut(&{w.ref(a[0], env)}, {w.val(a[1], env)}, |x| {w.W}.{rn(a[2][1])}(x))'
+            if f in w.prims or f in w.funs or f in w.given or f == 'read': return f'{w.W}.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'
+            c = w.cons(f, at)
+            if c: return f'{w.path(c[0], c[1])}::{rn(f)}({", ".join(w.val(x, env, c[0]) for x in a)})'
+            return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
+        if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
+        if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
+        if k in ('tab', 'read'): return f'{w.ref(e, env)}.clone()' if k == 'tab' or not w.one(e) else f'{w.one(e)}.clone()'
+        if k == 'un': return f'!({w.val(e[2], env)})' if e[1] == '!' else f'({w.ref(e[2], env)}.len() as u64)'
+        _, o, a, b = e
+        if o == 'in':
+            if b[0] == 'id' and b[1] in w.tables: return f'{w.W}.{b[1]}.contains_key({w.ref(a, env)})'
+            return f'{w.ref(b, env)}.contains({w.ref(a, env)})'
+        if o == '++': return f'[{w.val(a, env, at)}, {w.val(b, env, at)}].concat()'
+        return f'({w.val(a, env, at)} {o} {w.val(b, env, at)})'
+    def one(w, e):
+        _, n, ks, a, args = e; m = w.m[n]
+        return None if m['keys'] else f'self.{n}.{rn(a)}' + (f'.at({w.ref(args[0], e and w.env)})' if args else '')
+    def ref(w, e, env):                                         # read where it is
+        w.env = env
+        if e[0] == 'id' and e[1] in env: return rn(e[1])
+        if e == ('list', []): return '(&[])'
+        if e[0] == 'id' and e[1] in w.tables: return f'(&{w.W}.{e[1]})'
+        if e[0] == 'tab': return f'({w.W}.{e[1]}.get(&{w.key(e[2], env)}).unwrap_or(&Default::default()))'
+        if e[0] == 'read':
+            if (o := w.one(e)): return f'(&{o})' if not e[4] else f'({o})'
+            _, n, ks, a, args = e; m = w.m[n]; f = f'm.{rn(a)}' + (f'.at({w.ref(args[0], env)})' if args else '')
+            return f'(self.{n}.get(&{w.key(ks, env)}).map(|m| {"" if args else "&"}{f}).unwrap_or(&Default::default()))'
+        if e[0] == 'dot': return f'({w.ref(e[1], env)}.{rn(e[2])}())'
+        return f'(&{w.val(e, env)})'
+    # ---- patterns: (the pattern in Rust, what it binds, conditions)
+    def pat(w, p, at, env, eq):
+        if p[0] == 'id':
+            if p[1] == '_': return '_'
+            c = None if p[1] in env else w.cons(p[1], at)
+            if c and not c[2]: return f'{w.path(c[0], c[1])}::{rn(p[1])}'
+            if p[1] in env: z = f'x_{len(eq)}'; eq.append((z, p[1])); return z
+            env.add(p[1]); return rn(p[1])
+        if p[0] == 'pair': return f'({", ".join(w.pat(x, at, env, eq) for x in p[1])})'
+        if p[0] == 'app':
+            c = w.cons(p[1], at)
+            if not c: raise NameError(p[1])
+            return f'{w.path(c[0], c[1])}::{rn(p[1])}({", ".join(w.pat(x, c[0], env, eq) for x in p[2])})'
+        raise SyntaxError(f'pattern {p}')
+    def loops(w, ms, env):
+        env = set(env); pre, post = '', ''
+        for m in ms:
+            if m[0] == 'when': pre += f'if {w.val(m[1], env)} {{ '; post += '} '; continue
+            s = w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)
+            pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
+        return env, pre, post
+    def args_(w, vs, env, at): return f'({", ".join(w.val(x, env, at) for x in vs)})' if vs else ''
+    def act(w, e, env): m = w.m[e[1]]; assert e[3] in m['gen'].m.acts, e[3]; return f'super::{m["mod"]}::Act::{rn(e[3])}' + w.args_(e[4], env, m['mo'])
+    def target(w, e, ms, env):
+        env, pre, post = w.loops(ms, env); k = e[0]
+        if k == 'out': s = f'out.push(Out::{rn(e[1])}{w.args_(e[2], env, None)});'
+        elif k == 'in': s = f'next.push(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
+        elif k == 'wake': s = f'self.due.insert(Key::{e[1]});'
+        elif k == 'give': s = f'self.w.{e[1]} = {w.val(e[2], env)};'
+        elif k == 'kill': s = f'self.{e[1]}.remove(&{w.key(e[2], env)});'
+        elif k == 'new':
+            m = w.m[e[1]]; a = [w.val(x, env) for x in e[3]]; a += ['Default::default()'] * (len(m['pars']) - len(a))
+            s = f'let m = super::{m["mod"]}::{m["proc"]}::new({", ".join(a)}); self.{e[1]}.insert({w.key(e[2], env)}, m);'
+        elif k == 'put':
+            _, n, ks, o, v = e; s = '' if ks[-1] == ('id', '_') else f'let key_ = {w.key(ks, env)}; '
+            if o == '=' and ks[-1] == ('id', '_'): return f'{pre}let k0 = {w.val(ks[0], env)}; while let Some(key_) = self.w.{n}.range((k0.clone(), Default::default())..).map(|(k, _)| k).next().filter(|k| k.0 == k0).cloned() {{ self.w.{n}.remove(&key_); }} {post}'
+            if o == '=': s += f'self.w.{n}.remove(&key_);' if v == ('id', 'none') else f'let val_ = {w.val(v, env)}; self.w.{n}.insert(key_, val_);'
+            else: s += f'let val_ = {w.val(v, env)}; ' + (f'self.w.{n}.entry(key_).or_default().insert(val_);' if o == '+=' else f'if let Some(s) = self.w.{n}.get_mut(&key_) {{ s.remove(&val_); if *s == Default::default() {{ self.w.{n}.remove(&key_); }} }}')
+        else:
+            _, n, ks, a, vs = e; m = w.m[n]; act = w.act(e, env)
+            if ks and ks[-1] == ('id', '_'):                   # every one whose first key is this
+                s = f'let k0 = {w.val(ks[0], env)}; for k in self.{n}.range((k0.clone(), Default::default())..).map(|(k, _)| k).take_while(|k| k.0 == k0) {{ next.push(Event::{n}(k.clone(), {act})); }}'
+            else: s = f'next.push(Event::{n}({w.key(ks, env) + ", " if ks else ""}{act}));'
+        return f'{pre}{s} {post}'
+    # ---- shapes: a sort as a type of the messages, both ways
+    def shape(w, l):
+        t = Toks(l); t.next(); s = t.next(); mo = None
+        if t.got('.'): mo, s = s, t.next()
+        t.want('='); p = t.next()
+        while t.peek() == ':' and t.peek(1) == ':': t.i += 2; p += '::' + t.next()
+        fr = t.got('framed'); t.want(':'); cs = []; known = {c: fs for c, fs, _ in (w.mods[mo][0] if mo else w.sorts).sorts[s][1]}
+        while True:
+            c = t.next(); vs = []
+            if t.got('('):
+                while True:
+                    vs.append(t.next())
+                    if t.got(')'): break
+                    t.want(',')
+            t.want('='); r = t.next(); fs = []; named = t.peek() == '{'
+            if t.got('{') or t.got('('):
+                while True:
+                    f = None
+                    if named: f = t.next(); t.want(':')
+                    x = t.next(); nt = None
+                    if t.peek() in ('(', '*'): nt = (x, t.got('*')); t.want('('); x = t.next(); t.want(')')
+                    fs.append((f, x, nt))
+                    if t.next() in '})': break
+            cs.append((c, vs, r, fs, named, dict(zip(vs, [ty for _, ty in known[c]]))))
+            if not t.got('|'): break
+        if t.peek(): raise SyntaxError(f'shape {s}: {t.peek()}')
+        w.shapes[s] = (mo, p, fr, cs)
+    def out_(w, x, ty, nt):                                     # from &x
+        if nt and nt[1]: return f'{x}.iter().map(|y| {nt[0]}(y.clone())).collect()'
+        if nt: return f'{nt[0]}({x}.clone())'
+        if isinstance(ty, tuple): return f'{x}.iter().map(|y| {w.out_("y", ty[1], None)}).collect()'
+        return f'to_{ty}({x})' if ty in w.shapes else f'(**{x}).clone()' if w.rust.get(ty, ('', ''))[1] else f'{x}.clone()'
+    def in_(w, x, ty, nt):                                      # from x, taken
+        if nt and nt[1]: return f'{x}.into_iter().map(|y| y.0).collect()'
+        if nt: return f'{x}.0'
+        if isinstance(ty, tuple): return f'{x}.into_iter().map(|y| {w.in_("y", ty[1], None)}).collect()' if ty[1] not in w.shapes else f'{x}.into_iter().filter_map(from_{ty[1]}).collect()'
+        return f'from_{ty}({x})?' if ty in w.shapes else f'{x}.into()' if w.rust.get(ty, ('', ''))[1] else x
+    def shapes_(w):
         r = []
-        for x in ts:
-            if x[0] == 'out': r.append(f'out.push({whole});'); continue
-            _, e, lo = x
-            if lo: r.append(f'for {rn(lo[0])} in {w.val(lo[1], env)} {{ next.push({w.make(e, env | {lo[0]})}); }}')
-            else: r.append(f'next.push({w.make(e, env)});')
-        return ' '.join(r)
-    def ty(w, t): return {'Bool': 'bool', 'Nat': 'u64'}.get(t, t) if isinstance(t, str) else {'FSet': 'BTreeSet', 'List': 'Vec'}[t[0]] + f'<{w.ty(t[1])}>'
-    def rust(w):
-        kt = lambda m: None if not m['keys'] else m['keys'][0][1] if len(m['keys']) == 1 else f'({", ".join(w.ty(t) for _, t in m["keys"])})'
-        ev = [f'{n}({kt(m) + ", " if m["keys"] else ""}{m["mod"]}::Act)' for n, m in w.m.items()] + [rn(n) + (f'({", ".join(w.ty(t) for _, t in ps)})' if ps else '') for n, ps in w.ins.items()]
-        fs = ', '.join(f'pub {n}: ' + (f'BTreeMap<{kt(m)}, {m["mod"]}::{m["proc"]}>' if m['keys'] else f'{m["mod"]}::{m["proc"]}') for n, m in w.m.items() if m['fresh'] is None)
-        arms = []
+        for s, (mo, p, fr, cs) in w.shapes.items():
+            S = w.path(mo, s); to, fro = [], []
+            for c, vs, rc, fs, named, ty in cs:
+                lp = f'{S}::{rn(c)}' + (f'({", ".join(rn(v) for v in vs)})' if vs else '')
+                a = [(f'{f}: ' if f else '') + (w.out_(rn(x), ty[x], nt) if x in ty else x) for f, x, nt in fs]
+                b = [(f'{f}: ' if f else '') + (rn(x) if x in ty else '_') for f, x, nt in fs]
+                wrap = lambda l: f'({", ".join(l)})' if rc == 'Pair' else p + ('' if rc == 'Is' else f'::{rc}') + ((' { ' + ', '.join(l) + ' }' if named else f'({", ".join(l)})') if fs else '')
+                to.append(f'{lp} => {wrap(a)}'); nts = {x: nt for _, x, nt in fs}
+                fro.append(f'{wrap(b)} => {S}::{rn(c)}' + (f'({", ".join(w.in_(rn(v), ty[v], nts[v]) for v in vs)})' if vs else ''))
+            r.append(f'pub fn to_{s}(x: &{S}) -> {p} {{ match x {{ {", ".join(to)} }} }}\npub fn from_{s}(x: {p}) -> Option<{S}> {{ Some(match x {{ {", ".join(fro)}, _ => return None }}) }}')
+        return r
+    # ---- the files
+    def ty(w, t):
+        if isinstance(t, tuple): return {'FSet': 'BTreeSet', 'List': 'Vec'}[t[0]] + f'<{w.ty(t[1])}>'
+        if t in ('Bool', 'Nat'): return {'Bool': 'bool', 'Nat': 'u64'}[t]
+        if t in w.rust or t in w.sorts.sorts: return t
+        for mo, (m, _) in w.mods.items():
+            if t in m.sorts: return w.path(mo, t)
+        raise NameError(t)
+    def world(w):
+        w.W = 'w'; w.mo = None
+        o = ['// The world of the machines joined: written by wire.py from wiring.txt. Do not edit.', '#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]',
+             'use std::collections::{BTreeMap, BTreeSet};', 'use super::fun::*; use super::prim;', *(f'use {x};' for x in w.imports)]
+        o += [f'pub type {n} = {r};' for n, (r, _) in w.rust.items()]
+        for s, (_, cs) in w.sorts.sorts.items():
+            o.append(f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {", ".join(rn(c) + (f"({chr(44).join(w.ty(t) for _, t in fs)})" if fs else "") for c, fs, _ in cs)} }}')
+            if any(r == s for _, r in w.tables.values()): c, fs, _ = cs[0]; o.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(c)}' + (f'({", ".join("Default::default()" for _ in fs)})' if fs else '') + ' } }')
+            fields = {f: t for c, fs, _ in cs for f, t in fs if not f.startswith('_') and all(f in [g for g, _ in fs2] for _, fs2, _ in cs)}
+            o.append(f'impl {s} {{ ' + ' '.join(f'pub fn {rn(f)}(&self) -> &{w.ty(t)} {{ match self {{ ' + ' | '.join(f'{s}::{rn(c)}({", ".join("x" if g == f else "_" for g, _ in fs)})' for c, fs, _ in cs) + ' => x } }' for f, t in fields.items()) + ' }')
+        kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'
+        o.append('#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub struct World {\n' + ''.join(f'    pub {n}: {w.ty(r)},\n' for n, (_, r) in w.given.items()) + ''.join(f'    pub {n}: BTreeMap<{kt(ps)}, {w.ty(r)}>,\n' for n, (ps, r) in w.tables.items()) + '}\nimpl World {')
+        pt = lambda t: f'&[{w.ty(t[1])}]' if isinstance(t, tuple) and t[0] == 'List' else f'&{w.ty(t)}'
+        for n, (_, r) in w.given.items(): o.append(f'    pub fn {n}(&self) -> {w.ty(r)} {{ self.{n}.clone() }}')
+        for n, (ps, r) in w.prims.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ prim::{n}({", ".join(rn(p) for p, _ in ps)}) }}')
+        for n, (ps, r, e) in w.funs.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ let w = self; {w.val(e, {p for p, _ in ps})} }}')
+        for s, (mo, p, fr, _) in w.shapes.items():
+            if fr: o.append(f'    pub fn write(&self, m: &{w.path(mo, s)}) -> Vec<u8> {{ to_{s}(m).to_bytes() }}\n    pub fn read(&self, b: &[u8]) -> Vec<{w.path(mo, s)}> {{ {p}::from_bytes(b).ok().and_then(from_{s}).into_iter().collect() }}')
+        o.append('}'); o += w.shapes_()
+        for mo, (m, wd) in w.mods.items():
+            own = []
+            for s in wd.sorts:
+                if s in m.sorts: continue
+                a = w.alias.get((mo, s), s)
+                if a in w.rust or a in w.sorts.sorts: own.append(f'pub use super::{a}{f" as {s}" if a != s else ""};')
+                else:
+                    at = [x for x, (y, _) in w.mods.items() if a in y.sorts]
+                    if len(at) != 1: raise NameError(f'{mo}: {s} is of {at or "nobody"}')
+                    own.append(f'pub use super::super::{w.name}_{at[0]}::{a}{f" as {s}" if a != s else ""};')
+            o.append(f'pub mod {w.name}_{mo} {{ pub use super::World; {" ".join(own)} }}')
+        return '\n'.join(o) + '\n'
+    def joined(w):
+        w.W = 'self.w'
+        kt = lambda m: None if not m['keys'] else w.ty(m['keys'][0][1]) if len(m['keys']) == 1 else f'({", ".join(w.ty(t) for _, t in m["keys"])})'
+        kept = {n: m for n, m in w.m.items() if m['fresh'] is None}
+        ev = [f'{n}({kt(m) + ", " if m["keys"] else ""}super::{m["mod"]}::Act)' for n, m in w.m.items()] + [rn(n) + (f'({", ".join(w.ty(t) for _, t in ps)})' if ps else '') for n, (ps, _) in w.events.items()]
+        ou = [rn(n) + (f'({", ".join(w.ty(t) for _, t in ps)})' if ps else '') for n, (ps, _) in w.outs.items()]
+        fs = ', '.join(f'pub {n}: ' + (f'BTreeMap<{kt(m)}, super::{m["mod"]}::{m["proc"]}>' if m['keys'] else f'super::{m["mod"]}::{m["proc"]}') for n, m in kept.items())
+        one = ', '.join(f'{n}: ' + ('BTreeMap::new()' if m['keys'] else f'super::{m["mod"]}::{m["proc"]}::new({m["new"]})') for n, m in kept.items())
+        arms, says, talk = [], [], []
         for n, m in w.m.items():
-            mod, P = m['mod'], m['proc']; ks = [k for k, _ in m['keys']]; kp = 'k, ' if ks else ''; says = []
+            P = f'super::{m["mod"]}::{m["proc"]}'; ks = [k for k, _ in m['keys']]; kp = 'k, ' if ks else ''; b = []
             for a in m['says']:
                 rs = [r for r in w.rules if r[0][0] == 'ev' and r[0][1] == n and r[0][3] == a]
                 if not rs: raise SyntaxError(f'nothing says where {n}.{a} goes')
-                for (_, _, lk, _, ps), ts in rs:
-                    env, pre, q = set(), [], 0
-                    for i, kx in enumerate(lk):
-                        if kx[1] != '_': env.add(kx[1]); pre.append(f'let {rn(kx[1])} = k{"" if len(lk) == 1 else "." + str(i)}.clone();')
-                    pat = []
-                    for i, p in enumerate(ps):
-                        if p[0] == 'id': pat.append(rn(p[1])); p[1] != '_' and env.add(p[1])
-                        else: s = m['gen'].con[p[1]][0]; pat.append(f'{mod}::{s}::{rn(p[1])}({", ".join(rn(y[1]) for y in p[2])})'); env |= {y[1] for y in p[2] if y[1] != '_'}
-                    says.append(f'if let {mod}::Act::{rn(a)}{"(" + ", ".join(pat) + ")" if pat else ""} = &a {{ {" ".join(pre)} {w.targets(ts, env, f"Event::{n}({kp.replace(chr(107), chr(107) + chr(46) + "clone()") if ks else ""}a.clone())")} }}')
-            body = 'let mut said = vec![]; while let Some(a) = m.say(w) { said.push(a); }'; after = f'for a in said {{ {" ".join(says)} }}'
-            if not ks: arms.append(f'            Event::{n}(a) => {{ let m = &mut self.{n}; if !m.step(w, &a) {{ return; }} {body} {after} }}')
-            elif m['fresh'] is not None:
-                pre = ' '.join(f'let {rn(k)} = k{"" if len(ks) == 1 else "." + str(i)}.clone();' for i, k in enumerate(ks))
-                arms.append(f'            Event::{n}(k, a) => {{ let mut m = {{ {pre} {mod}::{P}::new({", ".join(w.val(x, set(ks), (mod, m["gen"])) for x in m["fresh"])}) }}; m.step(w, &a); {body} {after} }}')
-            elif m['new'] is None: arms.append(f'            Event::{n}(k, a) => {{ let Some(m) = self.{n}.get_mut(&k) else {{ return; }}; if !m.step(w, &a) {{ return; }} {body} {after} }}')
-            else: arms.append(f'            Event::{n}(k, a) => {{ let m = self.{n}.entry(k.clone()).or_insert_with(|| {mod}::{P}::new({m["new"]})); m.step(w, &a); {body} if *m == {mod}::{P}::new({m["new"]}) {{ self.{n}.remove(&k); }} {after} }}')
-        for n, ps in w.ins.items():
-            r = [ts for l, ts in w.rules if l[0] == 'in' and l[1] == n][0]; a = '(' + ', '.join(rn(p) for p, _ in ps) + ')' if ps else ''
-            arms.append(f'            Event::{rn(n)}{a} => {{ {w.targets(r, {p for p, _ in ps}, f"Event::{rn(n)}" + a.replace(",", ".clone(),").replace(")", ".clone())") if a else f"Event::{rn(n)}")} }}')
-        ts = sorted({t for m in w.m.values() for _, t in m['keys']} | {x for ps in w.ins.values() for _, t in ps for x in re.findall(r"\w+", str(t)) if x not in ('FSet', 'Bool', 'Nat', 'List')})
-        mods = ', '.join(sorted({m['mod'] for m in w.m.values()})); one = ', '.join(f'{n}: ' + ('BTreeMap::new()' if m['keys'] else f'{m["mod"]}::{m["proc"]}::new({m["new"]})') for n, m in w.m.items() if m['fresh'] is None)
+                for (_, _, lk, _, ps), ts in rs: b.append(w.arm(lk, f'super::{m["mod"]}::Act::{rn(a)}', ps, ts, m['mo']))
+            says.append(f'    fn said_{n}(&mut self, {f"k: {kt(m)}, " if ks else ""}a: super::{m["mod"]}::Act, next: &mut Vec<Event>, out: &mut Vec<Out>) {{\n' + '\n'.join(b) + '\n    }')
+            go = f'for a in said {{ self.said_{n}({"k.clone(), " if ks else ""}a, next, out); }}'; d = f'let mut said = vec![]; while let Some(a) = m.say(w) {{ said.push(a); }}'
+            if m['fresh'] is not None:
+                env = set(ks); pre = ' '.join(f'let {rn(k)} = &k{"" if len(ks) == 1 else "." + str(i)};' for i, k in enumerate(ks))
+                arms.append(f'            Event::{n}(k, a) => {{ let w = &self.w; let mut m = {{ {pre} {P}::new({", ".join(w.val(x, env) for x in m["fresh"])}) }}; m.step(w, &a); {d} {go} }}'); continue
+            K = f'Key::{n}{"(k)" if ks else ""}'; Kc = f'Key::{n}{"(k.clone())" if ks else ""}'
+            get = f'let Some(m) = self.{n}.get_mut(&k) else {{ return }};' if ks and m['new'] is None else f'let m = self.{n}.entry(k.clone()).or_insert_with(|| {P}::new({m["new"]}));' if ks else f'let m = &mut self.{n};'
+            arms.append(f'            Event::{n}({kp}a) => {{ let w = &self.w; {get} m.step(w, &a); if m.owes() {{ self.talk({Kc}, next, out); }} else {{ self.due.insert({K}); }} }}')
+            end = f'if *m == {P}::new({m["new"]}) {{ self.{n}.remove(&k); }}' if ks and m['new'] is not None else ''
+            talk.append(f'            {K} => {{ let w = &self.w; {f"let Some(m) = self.{n}.get_mut(&k) else {{ return }};" if ks else f"let m = &mut self.{n};"} {d} {end} {go} }}')
+        for n, (ps, _) in w.events.items():
+            rs = [r for r in w.rules if r[0][0] == 'in' and r[0][1] == n]
+            if not rs: raise SyntaxError(f'nothing hears {n}')
+            says.append(f'    fn on_{n}(&mut self, a: Event, next: &mut Vec<Event>, out: &mut Vec<Out>) {{\n' + '\n'.join(w.arm([], f'Event::{rn(n)}', l[2], ts, None) for l, ts in rs) + '\n    }')
+            arms.append(f'            Event::{rn(n)}{"(..)" if ps else ""} => self.on_{n}(e, next, out),')
         return f'''// The machines joined: written by wire.py from wiring.txt. Do not edit.
 #![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]
 use std::collections::{{BTreeMap, BTreeSet, VecDeque}};
-use super::fun::*; use super::world::{{World, {", ".join(ts)}}}; use super::{{{mods}}};
-/// What happens to a machine, or is said by one; and what comes in.
-#[derive(Clone, Debug, PartialEq)]
+use super::fun::*; use super::world::*;
+/// What happens: to a machine, or coming in.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Event {{ {", ".join(ev)} }}
-#[derive(Clone, Debug)]
-pub struct Joined {{ {fs} }}
+/// What is for outside.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Out {{ {", ".join(ou)} }}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Key {{ {", ".join(n + (f"({kt(m)})" if m["keys"] else "") for n, m in kept.items())} }}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Joined {{ pub w: World, due: BTreeSet<Key>, {fs} }}
 impl Joined {{
-    pub fn new() -> Self {{ Joined {{ {one} }} }}
-    /// Something comes in: every machine it concerns hears it, and what they say, until all rest. What is for outside is left in `out`.
-    pub fn tell(&mut self, w: &World, e: Event, out: &mut Vec<Event>) {{
+    pub fn new(w: World) -> Self {{ Joined {{ w, due: BTreeSet::new(), {one} }} }}
+    /// Something comes in: every machine it concerns hears it; then they speak, one after the other, until all rest.
+    pub fn tell(&mut self, e: Event, out: &mut Vec<Out>) {{
         let mut todo = VecDeque::from([e]); let mut next = vec![];
-        while let Some(e) = todo.pop_front() {{ self.one(w, e, &mut next, out); todo.extend(next.drain(..)); }}
+        loop {{
+            if let Some(e) = todo.pop_front() {{ self.one(e, &mut next, out); }} else if let Some(k) = self.due.pop_first() {{ self.talk(k, &mut next, out); }} else {{ return; }}
+            todo.extend(next.drain(..));
+        }}
     }}
-    fn one(&mut self, w: &World, e: Event, next: &mut Vec<Event>, out: &mut Vec<Event>) {{
+    fn one(&mut self, e: Event, next: &mut Vec<Event>, out: &mut Vec<Out>) {{
         match e {{
 {chr(10).join(arms)}
         }}
     }}
+    fn talk(&mut self, k: Key, next: &mut Vec<Event>, out: &mut Vec<Out>) {{
+        match k {{
+{chr(10).join(talk)}
+        }}
+    }}
+{chr(10).join(says)}
 }}
 '''
-if __name__ == '__main__': open(sys.argv[2], 'w').write(Wire(sys.argv[1]).rust())
+    def arm(w, lk, con, ps, ts, mo):
+        env, eq, pre = set(), [], ''; w.mo = mo
+        for i, kx in enumerate(lk):
+            if kx[1] != '_': env.add(kx[1]); pre += f'let {rn(kx[1])} = &k{"" if len(lk) == 1 else "." + str(i)}; '
+        p = con + (f'({", ".join(w.pat(x, mo, env, eq) for x in ps)})' if ps else '')
+        c = ' && '.join(f'*{z} == {rn(x)}' for z, x in eq); go = []
+        for e, ms in ts:
+            try: go.append(f'            {{ {w.target(e, ms, env)} }}')
+            except NameError as x: raise NameError(f'{x} in {con}: {e}')
+        return f'        if let {p} = &a {{ {pre}{f"if {c} {{" if c else ""}\n' + '\n'.join(go) + f'\n        }}{"}" if c else ""}'
+if __name__ == '__main__':
+    w = Wire(sys.argv[1])
+    for n, t in (('world', w.world()), ('joined', w.joined())): open(f'{sys.argv[2]}/{n}.rs', 'w').write(t)

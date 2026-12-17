@@ -96,7 +96,7 @@ class Model:
                         c = t.next(); fs = []
                         if t.got('('):
                             while True:
-                                f = t.next(); t.want(':'); fs.append((f, typ(t)))
+                                f = t.next() if t.peek(1) == ':' else None; f and t.want(':'); fs.append((f or f'_{len(fs)}', typ(t)))
                                 if t.got(')'): break
                                 t.want(',')
                         r = t.next() if t.got('?') else None; cs.append((c, fs, r))
@@ -261,7 +261,9 @@ class Gen:
         return e
     # an owned value of type t
     def own_(g, e, v, t=None):
-        e = g.inline(e); t = g.res(t) if t else g.of(e, v); k = e[0]
+        e = g.inline(e); k = e[0]
+        if isinstance(t, str) and t in g.w.sorts and not g.own and k == 'op' and e[1] in '+-*' and g.isset(g.res(t)): return f'{rcv(g.whole(e[2], v, t))}.{dict(zip("+-*", ("plus", "minus", "both")))[e[1]]}({g.whole(e[3], v, t)})'
+        t = g.res(t) if t else g.of(e, v)
         if t == BOOL: return g.yes(e, v)
         if k == 'num': return str(e[1])
         if k == 'id':
@@ -304,6 +306,7 @@ class Gen:
                 if o == '<|': return f'snoc({g.ref(a, v, t)}, {g.own_(b, v, t[1])})'
                 if o == '++': return f'[{g.ref(a, v, t)}, {g.ref(b, v, t)}].concat()'
         raise TypeError(f'value {e}')
+    def whole(g, e, v, t): return f'&{g.own_(e, v, t)}' if g.inline(e)[0] == 'op' else g.ref(e, v)
     # a reference to a value of type t
     def ref(g, e, v, t=None):
         e = g.inline(e); t = g.res(t) if t else g.of(e, v)
@@ -455,17 +458,23 @@ class Gen:
         i = [k for k, p in enumerate(q[1][0]) if p[0] == 'op' and p[1] == '|>']; R = q[1][2]
         if len(i) != 1 or q[0][0][i[0]] != ('list', []) or q[0][2] not in (('list', []), ('set', [])) or R[0] != 'op' or R[1] not in ('++', '+'): return None
         i = i[0]; ps = q[1][0]; x, l = ps[i][2][1], ps[i][3][1]
-        if R[3] != ('app', f, ps[:i] + [('id', l)] + ps[i+1:]) or any(p[0] != 'id' for k, p in enumerate(ps) if k != i): return None
+        if R[3][:2] != ('app', f) or R[3][2][i] != ('id', l) or any(p[0] != 'id' for k, p in enumerate(ps) if k != i): return None
+        mv = [k for k in range(len(ps)) if k != i and R[3][2][k] != ps[k]]
+        if len(mv) > 1: return None
         v = {}
         for k, (p, a) in enumerate(zip(ps, ats)): v = g.bind(x, g.res(a)[1], v) if k == i else g.bind(p[1], a, v)
         def put(e):
             e = g.inline(e)
             if e in (('list', []), ('set', [])): return ''
+            if e[0] == 'op' and e[1] in ('++', '+'): return put(e[2]) + ' ' + put(e[3])
             if e[0] == 'app' and e[1] == 'if': return f'if {g.yes(e[2][0], v)} {{ {put(e[2][1])} }} else {{ {put(e[2][2])} }}'
             if e[0] == 'list': return ' '.join(f'got.push({g.own_(y, v, g.res(rt)[1])});' for y in e[1])
             return f'got.extend({g.iter(e, v, g.res(rt))}.cloned());' if g.isset(g.res(rt)) else f'got.extend({g.own_(e, v, rt)});'
         sg = ', '.join(f'{rn(p[1]) if k != i else "l"}: {pt(a)}' for k, (p, a) in enumerate(zip(ps, ats)))
-        return f'    pub fn {rn(f)}(w: &World, {sg}) -> {g.ty(rt)} {{\n        let mut got = {"BTreeSet" if g.isset(g.res(rt)) else "Vec"}::new(); for {rn(x)} in l {{ {put(R[2])} }} got\n    }}'
+        own, go = '', ''
+        if mv: z = rn(ps[mv[0]][1]); own = f'let mut at = {z}.clone(); '; go = f' let next = {g.own_(R[3][2][mv[0]], v, ats[mv[0]])}; at = next;'
+        into = f'let {rn(ps[mv[0]][1])} = &at; ' if mv else ''
+        return f'    pub fn {rn(f)}(w: &World, {sg}) -> {g.ty(rt)} {{\n        {own}let mut got = {"BTreeSet" if g.isset(g.res(rt)) else "Vec"}::new(); for {rn(x)} in l {{ {into}{put(R[2])}{go} }} got\n    }}'
     # a map that goes through a list changing a function at some elements: f(h, .., []) = h, f(h, .., x |> l) = f(if(C, h[x -> E], h), .., l).
     # Over a list of everything it is done in place, at the elements C names: its variables, C and E
     def fold(g, f):
@@ -576,6 +585,8 @@ impl {me} {{
         if self._over {{ return; }}
 {chr(10).join(vis)}
     }}
+    /// Whether it must speak before it hears anything else.
+    pub fn owes(&self) -> bool {{ !self._then.is_empty() }}
     /// The next thing it says, done.
     pub fn say(&mut self, w: &World) -> Option<Act> {{
         let mut x = None; self.may(w, &mut |a| {{ x = Some(a); true }});
@@ -596,8 +607,9 @@ impl {me} {{
 FUN = '''// The few pieces every module uses: written by small.py. Do not edit.
 #![allow(unused)]
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 /// A function that gives a set, empty but where something was put.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Fun<K: Ord, V: Ord> { m: BTreeMap<K, BTreeSet<V>>, none: BTreeSet<V> }
 impl<K: Ord + Clone, V: Ord + Clone> Fun<K, V> {
     pub fn new() -> Self { Fun { m: BTreeMap::new(), none: BTreeSet::new() } }
@@ -608,18 +620,19 @@ impl<K: Ord + Clone, V: Ord + Clone> Fun<K, V> {
     pub fn cut(&mut self, k: &K, x: &V) { if let Some(s) = self.m.get_mut(k) { s.remove(x); if s.is_empty() { self.m.remove(k); } } }
     pub fn set(mut self, k: K, s: BTreeSet<V>) -> Self { self.put(k, s); self }
 }
+impl<K: Ord + Clone, V: Ord + Clone> Default for Fun<K, V> { fn default() -> Self { Self::new() } }
 /// Nothing in both; what is in both, looking from the smaller.
 pub fn apart<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; !a.iter().any(|x| b.contains(x)) }
 pub fn meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; a.iter().filter(move |x| b.contains(*x)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
-'''
+''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read()
 
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
     m, w = load(d, world); g = Gen(m, w); none = Model(); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, none, True); fc = faces(d+'/faces.txt')
-    ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', 'use super::super::fun::*;',
+    ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', f'use super::super::{{fun::*, {name}::*}};',
         *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), '}'])
     done, out = set(), []
     def show(t):
@@ -651,7 +664,7 @@ def walk(d, world, name, start):
         else: go.append(''.join(f'for {x} in all_{k}() {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}' + (f'({", ".join(x + ".clone()" for x in xs)})' if xs else '') + f', {str(a in fc[proc]).lower()});' + ' }' * len(xs))
         sa.append(f'Act::{rn(a)}' + (f'({", ".join(xs)}) => format!("{a}({", ".join(["{}"] * len(xs))})", {", ".join(f"show_{k}({x})" for x, k in zip(xs, ks))})' if xs else f' => "{a}".to_string()'))
     return ws, f"""#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]
-use std::collections::*; use super::{{fun::*, {name}::*, world::{name}::*}};
+use std::collections::{{BTreeMap, BTreeSet, VecDeque, HashMap, HashSet}}; use super::{{fun::*, {name}::*, world::{name}::*}};
 {chr(10).join(out)}
 fn show(a: &Act) -> String {{ match a {{ {", ".join(sa)}, _ => unreachable!() }} }}
 pub fn main() {{
