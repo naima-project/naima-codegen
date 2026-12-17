@@ -9,13 +9,14 @@ from small import Toks, rn, seqto, typ, binders, Model
 LEV = [['||'], ['&&'], ['==', '!=', '<', '<=', '>', '>=', 'in'], ['+', '++', '-'], ['*', '/']]
 class Wire:
     def __init__(w, d):
-        w.d = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
+        w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
         text = re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read()); later = []
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
             k = l.split()[0]
             if k == 'rust':
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
+            elif k == 'models': w.md = os.path.normpath(f'{d}/{l.split()[1]}'); w.name = os.path.basename(os.path.abspath(w.md))     # where the machines' folders are, when not here
             elif k == 'import': w.imports.append(l[7:].strip())
             elif k == 'sort': w.sorts.read(l + ';')
             elif k in ('table', 'given', 'prim', 'change', 'event', 'output'):
@@ -50,7 +51,7 @@ class Wire:
         if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
         return e
     def load(w, mo):
-        if mo not in w.mods: w.mods[mo] = small.load(f'{w.d}/{mo}')
+        if mo not in w.mods: w.mods[mo] = small.load(f'{w.md}/{mo}')
         return w.mods[mo]
     def machine(w, t):
         n = t.next()
@@ -58,10 +59,10 @@ class Wire:
         ks = []
         if t.got('['): ks = binders(t); t.want(']')
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
-        m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.d}/{mo}/faces.txt').read()
+        m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
         new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and e[1] in w.funs else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
-        w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.d}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
+        w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
         r = []
@@ -145,6 +146,7 @@ class Wire:
             x = e[1]
             if x in ('true', 'false'): return x
             if x in env: return f'{rn(x)}.clone()'
+            if x in w.tables: return f'{w.W}.{x}.clone()'          # a table, gone through: its keys with what each has
             if x in w.given or x in w.funs: return f'{w.W}.{rn(x)}()'
             c = w.cons(x, at)
             if not c: raise NameError(x)
