@@ -17,7 +17,7 @@ def commas(s):                                                  # what lies betw
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
         text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
         text = re.sub(r'%[^\n]*', '', text)
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
@@ -59,6 +59,9 @@ class Wire:
             if k == 'time' and ' by ' in l: w.time = l.split(' by ', 1)[1]; continue
             if k == 'rust':
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
+            elif k == 'wait': m = re.match(r'wait (\w+)\((.*?)\)((?: (?:each|last) \w+)*)$', l); w.awaits.append((m[1], m[2], dict(re.findall(r'(each|last) (\w+)', m[3])), []))      # wait name(what it waits on) [each pub] [last pub]: the program's one loop, an async fn that owns it
+            elif k == 'arrives': b, _, r = l[8:].partition(' = '); fut, _, g = r.partition(' if '); w.awaits[-1][3].append((b.strip(), fut.strip(), g.strip(), []))      # arrives x = <future> [if <guard>]: one thing it waits on, raw Rust over self and its arguments
+            elif k == 'case': p_, _, act = l[5:].partition(' => '); w.awaits[-1][3][-1][3].append((p_.strip(), act.strip()))      # case <pattern> => <Rust>: what is done with what arrived, a function of the program as a rule; skip: not `each`; stop: the loop ends
             elif k == 'shell': _, n, host, err, st = l.split(None, 4); w.shell = (n, host, err, st)          # shell <name> <what does the effects> <error> <what each call is given>
             elif k == 'pub':
                 m = re.match(r'pub (\w+(?:<.*?>(?=\())?)\((.*?)\)(?=\s*(?:->|\||$))\s*(?:->\s*(.*?))?\s*(?:\|\s|$)(.*)', l); w.pubs.append((m[1], m[2], (m[3] or '').strip(), [c.strip() for c in re.split(r'\s\|\s', m[4]) if c.strip()], w.into))
@@ -629,6 +632,8 @@ impl Joined {{
         if text.startswith('term '): return j_(w.val(w.all(Toks(text[5:])), env | set(w.handed)))
         if text.startswith('fails '): return f'return Err({text[6:]})'
         if text.startswith('drops '): return ' '.join(f'self.{n}' + (f'.remove(&{j_(k)});' if k else '.take();') for n, k in [w.held(x, env) for x in commas(text[6:])])
+        task_ = text.startswith('task ')                       # task f(args): started on the runtime, f's future owning its arguments; what it finds comes back as the program's events
+        if task_: text = text[5:].rstrip('!') + '!'
         w.on = getattr(w, 'on', 0) + 1; L = f"'op{w.on}"
         m = re.match(r'(.*?\)|take \w+(?:\[.*?\])?|own .*?)(\??)(!?)( or none)?( but \w+)?(?: caught (\w+))?(?: into (\w+(?:\[.*\])?)(, rest)?)?( once)?$', text); j = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x); pre = []; h = 0
         call, ask, sure, none, but, caught, into, rest_, once = m.groups(); i = call.index('(') if '(' in call else 0; d = 0
@@ -656,6 +661,7 @@ impl Joined {{
             else: w.term_ = 'op'; a.append(j(w.ref(w.all(Toks(x)), env))); w.term_ = ''
         body = get(call[5:], 'take') if call.startswith('take ') else f'{f}({", ".join(a)})'
         if call.startswith('own '): body = j(w.val(w.all(Toks(call[4:])), env))
+        if task_: body = f'tokio::spawn({body})' if into else f'{{ tokio::spawn({body}); }}'      # held, or let run to its end
         if call.startswith(('take ', 'own ')): sure = '!'
         if none: body += ask + '.into_iter()' + ('.collect::<Vec<_>>()' if not into or rest_ else '.next()'); sure = '!'
         if but: body = f'match {body} {{ Err(e) if e.kind() == std::io::ErrorKind::{but[5:]} => Default::default(), x => x? }}'; sure = '!'
@@ -763,6 +769,11 @@ impl {name} {{
         for t in dict.fromkeys(p[4] for p in w.pubs if p[4]):
             v = t.split()[-1] if t.startswith('view ') else None         # impl view Name: what is asked of the machines as they are, lent
             o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x: x if v else x.replace('    pub fn', '    fn', 1))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']
+        for n, ps, ends, arms in w.awaits:                       # the loop: whatever arrives first is handed to the program, then `each`; none can come any more: `last`
+            act = lambda x: re.sub(r'\bskip\b', 'continue', re.sub(r'\bstop\b', 'break', x))
+            o += [f'impl {name} {{', f'    /// Waits on all of these at once, for ever: each arrival is handed to the program as it comes; no clock.', f'    pub async fn {n}(mut self{", " + ps if ps else ""}) {{', '        loop {', '            tokio::select! {']
+            o += [f'                {b} = {fut}{", if " + g if g else ""} => match {b} {{ ' + ' '.join(f'{p_} => {{ {act(x)} }}' for p_, x in cs) + ' },' for b, fut, g, cs in arms]
+            o += ['                else => break,', '            }'] + ([f'            self.{ends["each"]}();'] if 'each' in ends else []) + ['        }'] + ([f'        self.{ends["last"]}();'] if 'last' in ends else []) + ['    }', '}']
         return '\n'.join(o) + '\n'
     def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
         held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held}|pending)\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []
@@ -772,7 +783,7 @@ impl {name} {{
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&'); w.tenv[x] = ('List', None) if t.startswith('Vec<') else None
             if plain: continue                                  # what is written out takes them as they come
             f = f'({x} as u64)' if t == 'usize' and any(c.startswith(('give', 'tell')) for c in body) else f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
-                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName') or t in w.pubcon or w.rust.get(t, (' ',))[0][0] == '(' or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName', 'std::net::SocketAddr', 'SocketAddr') or t in w.pubcon or w.rust.get(t, (' ',))[0][0] == '(' or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
             if f: pre.append(f'let {x} = &{f};'); lent.add(x)
         val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
         def call(c):

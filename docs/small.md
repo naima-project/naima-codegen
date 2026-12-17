@@ -86,6 +86,20 @@ More clauses of `pub`: `say EVENT`, `put h = x`, `keep h[k] = x [for p in xs]`, 
 `each|all|any h.f(args)`, `raise h`, `taken h`, `drain h event`, `as other(args)`, `view Name`, `own`, `first x = v`. `macro name | clause | ..`
 names several. `impl Trait`, `impl view Name` .. `impl`: what follows is of that.
 
+### The program's loop, and its tasks
+
+A program whose inputs are sockets, channels or the system's reports, each arriving on its own, gets its one loop from
+the wiring: `wait name(args) [each pub] [last pub]`, then for each thing it waits on `arrives x = <future> [if <guard>]`
+and the `case <pattern> => <Rust>` lines that say what is done with what arrived (calls of the program's `pub`s;
+`skip`: not `each` this time; `stop`: the loop ends). The generator writes `pub async fn name(mut self, args)`: one
+`tokio::select!` over all of them, for ever, `each` after every arrival that was not skipped, `last` once nothing can
+arrive any more. No clock and no polling: only what arrives wakes it. `<future>` and `<guard>` are Rust over `self` and
+the arguments, such as `self.listener.as_ref()`.
+
+An effect `by task f(args)` starts `f(args)` on the runtime: its future owns its arguments (`own x`, `copied h`), and
+what it finds comes back to the loop as one of the things it waits on (a channel it was handed), so as events of the
+machines. With `into h[k]` its handle is held; otherwise it runs to its end.
+
 ## The crate
 
 `small/crate.py <wirings> <generated> <prefix>` writes the module of each wiring and the root of the crate from `crate.txt`: what it shows, its
