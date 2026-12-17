@@ -166,6 +166,11 @@ class Wire:
         if k in ('tab', 'read'): return f'{w.ref(e, env)}.clone()' if k == 'tab' or not w.one(e) else f'{w.one(e)}.clone()'
         if k == 'un': return f'!({w.val(e[2], env)})' if e[1] == '!' else f'({w.ref(e[2], env)}.len() as u64)'
         _, o, a, b = e
+        if o in ('!=', '==') and ('num', '0') in (a, b):             # #[x for x in s when c] != 0: whether one is, stopping at the first
+            l = a if b == ('num', '0') else b
+            if l[0] == 'un' and l[1] == '#' and l[2][0] == 'all':
+                env2, pre, post = w.loops(l[2][3], env); w.qn = getattr(w, 'qn', 0) + 1; q = f"'q{w.qn}"
+                return f'{"!" if o == "==" else ""}({q}: {{ {pre} break {q} true; {post} false }})'
         if o == 'in':
             if b[0] == 'id' and b[1] in w.tables: return f'{w.W}.{b[1]}.contains_key({w.ref(a, env)})'
             if b[0] == 'id' and b[1] in w.m and w.m[b[1]]['keys']: return f'self.{b[1]}.contains_key({w.ref(a, env)})'
