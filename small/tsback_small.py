@@ -80,7 +80,10 @@ def expand(n, guards, sums, cont):
     raise SyntaxError(str(n))
 
 class TS:
-    def __init__(g, folder):
+    def __init__(g, folder, store=False):
+        g.store = None
+        if store and os.path.exists(folder + '/store.txt'):
+            import tsstore_small; g.store = tsstore_small.Store(folder + '/store.txt')
         g.folder = folder; g.name = os.path.basename(os.path.abspath(folder))
         g.w = read(folder + '/world.mcrl2'); g.m = read(folder + '/spec.mcrl2')
         g.gen = small.Gen(g.m, g.w)
@@ -89,11 +92,20 @@ class TS:
         for mod in (g.w, g.m):
             for s, d in mod.sorts.items():
                 if d[0] == 'struct': g.structs[s] = d[1]
+        # a struct the store writes as `value | null`: its first constructor, without fields, is null; the one with a
+        # field is its value, or the others, without fields, are words; and a struct of one constructor without its tag
+        g.nil, g.val, g.rec = set(), set(), set()
+        for s in (g.store.options if g.store else []):
+            cs = g.structs[s]; b = [c for c, fs, _ in cs[1:] if len(fs) == 1]
+            if cs[0][1] or (b and len(cs) != 2) or any(len(fs) > 1 for _, fs, _ in cs): raise TypeError(f'{g.name}: {s} is not an option')
+            g.nil.add(cs[0][0]); g.val |= set(b)
+        for s in (g.store.records if g.store else []): g.rec.add(g.structs[s][0][0])
     # types
     def ty(g, t):
         if isinstance(t, str):
             if t in ('Bool',): return 'boolean'
             if t in ('Nat', 'Pos', 'Int'): return 'number'
+            if g.store and t in g.store.types: return g.store.types[t]
             if t in g.w.sorts and t not in g.m.sorts: return 'string'
             d = g.m.sorts.get(t)
             if d is not None and d[0] != 'struct': return g.ty(d)
@@ -104,6 +116,8 @@ class TS:
         raise TypeError(str(t))
     wrap = staticmethod(lambda s: f'({s})' if ' ' in s and not s.startswith('readonly') else s if not s.startswith('readonly') else f'({s})')
     def sortdecl(g, s, cs):
+        if g.store and s in g.store.options: return f'export type {s} = ' + ' | '.join(g.ty(fs[0][1]) if fs else f'"{c}"' for c, fs, _ in cs[1:]) + ' | null;'
+        if g.store and s in g.store.records: return f'export interface {s} {{ ' + ' '.join(f'readonly {f}: {g.ty(t)};' for f, t in cs[0][1]) + ' }'
         alts = []
         for c, fs, _ in cs:
             if not fs: alts.append(f'"{c}"')
@@ -123,6 +137,8 @@ class TS:
             x = e[1]
             if x in env: return env[x][1]
             if x in ('true', 'false'): return x
+            if x in g.nil: return 'null'
+            if g.store and x in g.store.maps and x not in g.w.maps: return g.store.maps[x]
             if x in g.gen.con: return f'"{x}"'
             if x in g.m.maps: return f'{x}(w)'
             if x in g.w.maps: return f'w.{x}'
@@ -147,9 +163,12 @@ class TS:
             if f == 'rhead': return f'{g.ex(a[0], env)}.at(-1)!'
             if f == 'tail': return f'{g.ex(a[0], env)}.slice(1)'
             if f == 'rtail': return f'{g.ex(a[0], env)}.slice(0, -1)'
+            if f in g.val: return g.ex(a[0], env)
             if f in g.gen.con:
                 s, fs = g.gen.con[f]
-                return '{ tag: "' + f + '" as const, ' + ', '.join(f'{fn}: {g.ex(x, env)}' for (fn, _), x in zip(fs, a)) + ' }'
+                return '{ ' + ('' if f in g.rec else f'tag: "{f}" as const, ') + ', '.join(f'{fn}: {g.ex(x, env)}' for (fn, _), x in zip(fs, a)) + ' }'
+            if f in g.gen.rec and g.gen.rec[f][1] in g.nil | g.val: return f'({g.ex(a[0], env)} {"===" if g.gen.rec[f][1] in g.nil else "!=="} null)'
+            if f in g.gen.proj and any(f == fn for c in g.val for fn, _ in g.gen.con[c][1]): return f'{g.ex(a[0], env)}!'
             if f in g.gen.rec: s, c, n = g.gen.rec[f]; return f'tagOf({g.ex(a[0], env)}) === "{c}"'
             if f in g.gen.proj: return f'({g.ex(a[0], env)} as any).{f}'
             if f in env: return f'{env[f][1]}({", ".join(g.ex(x, env) for x in a)})'
@@ -178,6 +197,14 @@ class TS:
     def domain(g, n, t, conds, env):
         for c in conds:
             if c[0] == 'op' and c[1] == 'in' and c[2] == ('id', n): return g.ex(c[3], env)
+        for c in conds:                                                     # x == con(.., n, ..): n is that field of x
+            if c[0] == 'op' and c[1] == '==':
+                for x, y in ((c[2], c[3]), (c[3], c[2])):
+                    if y[0] == 'app' and y[1] in g.gen.con and ('id', n) in y[2] and not mentions(x, n):
+                        f = g.gen.con[y[1]][1][y[2].index(('id', n))][0]; v = g.ex(x, env)
+                        if y[1] in g.val: return f'[{v}].filter((x) => x !== null)'
+                        if y[1] in g.rec: return f'[{v}.{f}]'
+                        return f'[{v} as any].filter((x) => tagOf(x) === "{y[1]}").map((x) => x.{f} as {g.ty(t)})'
         r = g.gen.res(t)
         if isinstance(r, str) and r in g.structs and all(not fs for _, fs, _ in g.structs[r]) and r in g.m.sorts:
             return '([' + ', '.join(f'"{c}"' for c, _, _ in g.structs[r]) + '] as const)'
@@ -195,10 +222,8 @@ class TS:
             ps = [f'a{i}: {g.ty(x)}' for i, x in enumerate(ins)]
             body = []
             for lhs, cond, rhs, vs in q:
-                env = {}; tests = []
-                for i, (p, at) in enumerate(zip(lhs, ins)):
-                    if p[0] == 'id' and p[1] in vs: env[p[1]] = (vs[p[1]], f'a{i}')
-                    else: tests.append(f'eq(a{i}, {g.ex(p, {})})')
+                env = {}; tests = []; bound = set()
+                for i, p in enumerate(lhs): g.pat(p, f'a{i}', vs, env, bound, tests)
                 if cond is not None: tests.append(g.ex(cond, env))
                 r = f'return {g.ex(rhs, env)};'
                 body.append(f'  if ({" && ".join(tests)}) {r}' if tests else f'  {r}')
@@ -333,8 +358,10 @@ class TS:
         return ['{'] + ['  ' + x for x in lines] + ['}']
     def pat(g, p, v, sv, env, bound, tests):
         if p[0] == 'id' and p[1] in sv and p[1] not in bound: env[p[1]] = (sv[p[1]], v); bound.add(p[1]); return
+        if p[0] == 'app' and p[1] in g.val:
+            tests.append(f'{v} !== null'); g.pat(p[2][0], v + '!', sv, env, bound, tests); return
         if p[0] == 'app' and p[1] in g.gen.con and g.gen.con[p[1]][1]:
-            tests.append(f'tagOf({v}) === "{p[1]}"')
+            if p[1] not in g.rec: tests.append(f'tagOf({v}) === "{p[1]}"')
             for (fn, _), q in zip(g.gen.con[p[1]][1], p[2]): g.pat(q, f'({v} as any).{fn}', sv, env, bound, tests)
             return
         tests.append(f'eq({v}, {g.ex(p, env)})')
@@ -362,11 +389,13 @@ class TS:
              '/* eslint-disable */', 'import { untrack } from "svelte";', 'import { eq, has, set, union, minus, meet, tagOf } from "./small-runtime.ts";', 'void untrack; void eq; void has; void set; void union; void minus; void meet; void tagOf;', '']
         for s, cs in g.structs.items():
             if s in g.m.sorts: L.append(g.sortdecl(s, cs))
-        L.append(g.world())
+        L.append(g.store.world(g) if g.store else g.world())
         L += g.maps()
         for P in g.says: L += [''] + g.proc(P)
+        if g.store: L[5:5] = ['import { Runs } from "./small-runtime.ts";'] + g.store.imports(); L += g.store.emit(g)
         return '\n'.join(L) + '\n'
 
+def mentions(e, n): return e == ('id', n) or isinstance(e, (tuple, list)) and any(mentions(x, n) for x in e)
 def flat(e): return flat(e[2]) + flat(e[3]) if e[0] == 'op' and e[1] == '&&' else [e]
 
 RUNTIME = '''// GENERATED by naima-codegen's small TypeScript back end: the data of the models. Do not edit.
@@ -388,11 +417,12 @@ export const tagOf = (x: unknown): string => (typeof x === "string" ? x : (x as 
 '''
 
 if __name__ == '__main__':
+    from tsstore_small import RUNS
     what, src, out = sys.argv[1:4]
     os.makedirs(out, exist_ok=True)
-    open(os.path.join(out, 'small-runtime.ts'), 'w').write(RUNTIME)
+    open(os.path.join(out, 'small-runtime.ts'), 'w').write(RUNTIME + RUNS)
     if what == 'machine':
-        g = TS(src); open(os.path.join(out, g.name + '.svelte.ts'), 'w').write(g.module())
+        g = TS(src, True); open(os.path.join(out, g.name + '.svelte.ts'), 'w').write(g.module())
     elif what == 'wire':
         import tswire_small; tswire_small.main(src, out)
     else: raise SystemExit(__doc__)
