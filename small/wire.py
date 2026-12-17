@@ -9,7 +9,7 @@ from small import Toks, rn, seqto, typ, binders, Model
 LEV = [['||'], ['&&'], ['==', '!=', '<', '<=', '>', '>=', 'in'], ['+', '++', '-'], ['*', '/']]
 class Wire:
     def __init__(w, d):
-        w.d = d; w.imports = []; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
+        w.d = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
         text = re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read()); later = []
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
@@ -18,10 +18,10 @@ class Wire:
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
             elif k == 'import': w.imports.append(l[7:].strip())
             elif k == 'sort': w.sorts.read(l + ';')
-            elif k in ('table', 'given', 'prim', 'event', 'output'):
+            elif k in ('table', 'given', 'prim', 'change', 'event', 'output'):
                 t = Toks(l); t.next(); n = t.next(); ps = []
                 if t.got('[') or t.got('('): ps = [] if t.peek() in (')', ']') else binders(t); t.next()
-                r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, event=w.events, output=w.outs)[k][n] = (ps, r)
+                r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, change=w.changes, event=w.events, output=w.outs)[k][n] = (ps, r)
             elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
             elif k == 'driven': w.driven = l.split()[1:]; [w.load(mo) for mo in w.driven]   # driven m...: machines the program steps itself; their world only
             elif k == 'shape': later.append(l)
@@ -59,7 +59,7 @@ class Wire:
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
         m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.d}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and e[1] in w.funs else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and e[1] in w.funs else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
         w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.d}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
@@ -315,6 +315,7 @@ class Wire:
         pt = lambda t: f'&[{w.ty(t[1])}]' if isinstance(t, tuple) and t[0] == 'List' else f'&{w.ty(t)}'
         for n, (_, r) in w.given.items(): o.append(f'    pub fn {n}(&self) -> {w.ty(r)} {{ self.{n}.clone() }}')
         for n, (ps, r) in w.prims.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ prim::{n}({", ".join(rn(p) for p, _ in ps)}) }}')
+        for n, (ps, _) in w.changes.items(): o.append(f'    pub fn {n}_(&self, {rn(ps[0][0])}: &mut {w.ty(ps[0][1])}{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps[1:])}) {{ prim::{n}(self, {", ".join(rn(p) for p, _ in ps)}) }}')
         for n, (ps, r, e) in w.funs.items(): o.append(f'    pub fn {n}(&self{"".join(f", {rn(p)}: {pt(t)}" for p, t in ps)}) -> {w.ty(r)} {{ let w = self; {w.val(e, {p for p, _ in ps})} }}')
         for s, (mo, p, fr, _) in w.shapes.items():
             if fr: o.append(f'    pub fn write(&self, m: &{w.path(mo, s)}) -> Vec<u8> {{ to_{s}(m).to_bytes() }}\n    pub fn read(&self, b: &[u8]) -> Vec<{w.path(mo, s)}> {{ {p}::from_bytes(b).ok().and_then(from_{s}).into_iter().collect() }}')

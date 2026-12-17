@@ -10,10 +10,12 @@ def _ok(e, k):                                   # k read only as a queue is rea
     if e[0] == 'op' and e[1] in ('==', '!=') and me in (e[2], e[3]) and ('list', []) in (e[2], e[3]): return True
     if e[0] == 'un' and e[1] == '#' and e[2] == me: return True
     return all(_ok(x, k) if isinstance(x, tuple) else all(_ok(y, k) for y in x) if isinstance(x, list) else True for x in e[1:])
+def _says(e, k): return e == ('id', k) or isinstance(e, (tuple, list)) and any(_says(x, k) for x in e) or e == k
 def _new(e, k):                                  # k's next value: itself, its tail, itself with one more at the back
     me = ('id', k)
     if e == me or e == ('app', 'tail', [me]): return True
     if e[0] == 'op' and e[1] == '<|' and e[2] == me: return _ok(e[3], k)
+    if not _says(e, k): return True              # another list, made anew
     if e[0] == 'app' and e[1] == 'if' and len(e[2]) == 3: return _ok(e[2][0], k) and _new(e[2][1], k) and _new(e[2][2], k)
     return False
 def _rest(g, b, k, me, ps):
@@ -37,6 +39,11 @@ def change(g, k, e, v, guard, now, late):
     p = f'self.{rn(k)}'; me = ('id', k)
     if e == me: return True
     def let(x): now.append(f'let n{len(now)} = {x};'); return f'n{len(now)-1}'
+    if not _says(e, k):
+        x = g.own_(e, v, g.res(v[k][0]))
+        if guard: n = let(f'if {guard} {{ Some({x}) }} else {{ None }}'); late.append(f'if let Some(y) = {n} {{ {p} = y.into(); }}')
+        else: n = let(x); late.append(f'{p} = {n}.into();')
+        return True
     if e == ('app', 'tail', [me]):
         if guard: n = let(guard); late.append(f'if {n} {{ {p}.pop_front(); }}')
         else: late.append(f'{p}.pop_front();')
