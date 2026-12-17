@@ -6,7 +6,8 @@
 
 Each process named in <folder>/faces.txt becomes a class of the shape the "ui" stance's store expects: a read-only `view`
 of its state ($state), `allowed(event)`, and one method per input (an action the process does not say). What it says
-goes to the outputs passed to it; what follows an input happens in the same call, and what the machine says unasked
+goes to the outputs passed to it; what follows an input happens in the same call (the state first, then what
+was said, in its order, so that an output may call the machine again), and what the machine says unasked
 (a summand that begins with something it says) is said before the call returns, until nothing more is to be said.
 Maps of spec.mcrl2 become functions; maps and sorts only world.mcrl2 declares are the program's: a sort is a string, a
 map a member of the `world` object passed in. Data: Bool boolean, Nat number, FSet and List readonly arrays (a set kept
@@ -246,6 +247,7 @@ class TS:
         L.append(f'  #s = $state<{S}>(undefined as unknown as {S});')
         L.append(f'  readonly #o: {O};')
         L.append(f'  readonly #w: World;')
+        L.append(f'  readonly #q: [keyof {O}, unknown[]][] = []; #saying = false;')
         if init:
             t = Toks(init); n = t.next()
             vals = small.seqto(t, ')') if t.got('(') else []
@@ -254,7 +256,7 @@ class TS:
         L.append(f'  constructor(outputs: {O}, start?: Partial<{S}>, world?: World) {{')
         L.append(f'    const w = (world ?? {{}}) as World; this.#w = w; this.#o = outputs;')
         L.append(f'    this.#s = {{ ...{iv or "{}"}, ...start }} as {S};')
-        L.append('    this.#settle();\n  }')
+        L.append('    this.#settle(); this.#flush();\n  }')
         L.append(f'  /** The state, read only. */\n  get view(): Readonly<{S}> {{ return this.#s; }}')
         # allowed
         L.append(f'  /** Whether the event may happen now. */\n  allowed(e: {I}): boolean {{')
@@ -274,7 +276,7 @@ class TS:
             L.append(f'  {a}({", ".join(args)}): boolean {{')
             L.append('    const w = this.#w; void w;')
             for b in bs:
-                code = g.match(b, [f'a{i}' for i in range(len(args))], state, lambda env, b=b: g.cont(b[3], env, P, ps) + ['this.#settle();', 'return true;'])
+                code = g.match(b, [f'a{i}' for i in range(len(args))], state, lambda env, b=b: g.cont(b[3], env, P, ps) + ['this.#settle();', 'this.#flush();', 'return true;'])
                 L += ['    ' + x for x in code]
             L.append('    return false;\n  }')
         # what it may say at any time and comes back unchanged (a summand that says and returns to the same state): the
@@ -283,15 +285,18 @@ class TS:
             if b[2] is None or b[1]: return False
             try: code = g.cont(b[3], dict(state), P, ps)
             except NameError: return False
-            return not any('this.#s =' in x or 'this.#o.' in x for x in code)
+            return not any('this.#s =' in x or 'this.#q.' in x for x in code)
         idle = [b for b in outs if still(b)]; outs = [b for b in outs if not still(b)]
         for a in dict.fromkeys(b[2][1] for b in idle):
             L.append(f'  /** Says {a} now, where the model lets it be said at any time. */\n  {a}Now(): boolean {{')
             L.append('    const w = this.#w; void w;')
             for b in idle:
                 if b[2][1] != a: continue
-                L += ['    ' + x for x in g.match(b, None, state, lambda env, b=b: g.say(b[2], env) + ['return true;'])]
+                L += ['    ' + x for x in g.match(b, None, state, lambda env, b=b: g.say(b[2], env) + ['this.#flush();', 'return true;'])]
             L.append('    return false;\n  }')
+        # what was said is told once the state is the one after it, in order: an output may call the machine again
+        if said: L.append('  #flush(): void {\n    if (this.#saying) return;\n    this.#saying = true;\n    try { while (this.#q.length > 0) { const [n, a] = this.#q.shift()!; (this.#o[n] as (...a: unknown[]) => void)(...a); } } finally { this.#saying = false; }\n  }')
+        else: L.append('  #flush(): void {}')
         # what it says unasked
         L.append('  #settle(): void {')
         L.append('    const w = this.#w; void w;')
@@ -304,7 +309,7 @@ class TS:
         L.append('  }')
         L.append('}')
         return L
-    def say(g, a, env): return [f'this.#o.{a[1]}({", ".join(g.ex(x, env) for x in a[2])});']
+    def say(g, a, env): return [f'this.#q.push(["{a[1]}", [{", ".join(g.ex(x, env) for x in a[2])}]]);']
     # a branch: its values bound and its conditions checked, then `then(env)`
     def match(g, b, vals, env, then):
         guards, sums, a, cont = b
