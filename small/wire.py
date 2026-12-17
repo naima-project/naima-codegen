@@ -173,6 +173,8 @@ class Wire:
             if l[0] == 'un' and l[1] == '#' and l[2][0] == 'all':
                 env2, pre, post = w.loops(l[2][3], env); w.qn = getattr(w, 'qn', 0) + 1; q = f"'q{w.qn}"
                 return f'{"!" if o == "==" else ""}({q}: {{ {pre} break {q} true; {post} false }})'
+        if o == '==' and a[0] == 'read' and w.m[a[1]]['keys'] and not a[4] and w.m[a[1]]['pars'].get(a[3]) in w.m[a[1]]['gen'].m.sorts:
+            return f'self.{a[1]}.get(&{w.key(a[2], env)}).is_some_and(|m| m.{rn(a[3])} == {w.val(b, env, w.m[a[1]]["mo"])})'    # a sort of the model's own has no first value: false of one not there
         if o == 'in':
             if b[0] == 'id' and b[1] in w.tables: return f'{w.W}.{b[1]}.contains_key({w.ref(a, env)})'
             if b[0] == 'id' and b[1] in w.m and w.m[b[1]]['keys']: return f'self.{b[1]}.contains_key({w.ref(a, env)})'
