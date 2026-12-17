@@ -40,7 +40,9 @@ def judge(l):
     if k == 'macro': return 'clauses named in the wiring'
     if k in ('object', 'of'): return 'a type with behaviour of its own' if k == 'object' else None
     if k == 'default': return 'a value worked out in the wiring'
-    if k == 'on': return 'a function with a body'
+    if k == 'on':                                                # one call of another module, its arguments as they come, binds; anything more is a rule
+        body = l.split(' = ', 1)[1] if ' = ' in l else ''
+        return 'a function with a body' if computes(body) or ';' in body else None
     if k == 'fun':
         body = l.split('=', 1)[1].strip() if '=' in l else ''
         return None if re.fullmatch(r'-?\d+|true|false|"[^"]*"|[A-Z_][A-Z0-9_:]*', body) else 'a function with a body'
@@ -63,7 +65,8 @@ def judge(l):
             if ck in ('let', 'unless', 'count', 'text', 'gate', 'first', 'call', 'host', 'keep', 'put', 'do', 'each', 'all', 'any', 'stir', 'as'): bad.append(f'`{ck}`')
             elif computes(c) or ASSIGN.search(c): bad.append(f'`{ck}` works out ({", ".join(computes(c)) or "an assignment"})')
         return 'a function that ' + '; '.join(bad) if bad else None
-    if k == 'shape': return 'a shape worked out in the wiring'
+    if re.match(r'\w+(\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): return None      # a machine
+    if k in ('shape', 'use'): return None if k == 'use' or not computes(l.split(':', 1)[1]) else 'a shape worked out in the wiring'
     if '->' in l or re.match(r'\w+(\(.*?\))? = \w+ ->', l):
         rhs = l.split('->', 1)[1]
         why = computes(l.replace('->', ' '))
@@ -71,7 +74,7 @@ def judge(l):
         if re.search(r'\bfor \w+(?:, \w+)* in [^;]*\bfor\b', rhs) or re.search(r'\bfor \(', rhs): why.append('a loop over what was worked out')
         if re.search(r'\bthen\b', rhs) and re.search(r'\bthen \w+\([^)]*[\[#]', rhs): why.append('a later event worked out')
         return 'a route that decides or computes: ' + ', '.join(dict.fromkeys(why)) if why else None
-    if re.match(r'\w+(\[.*?\])? = [\w.]+$', l): return None      # a machine
+    if m := re.match(r'\w+\(.*?\)(?: -> .*?)? = (.*)$', l): return 'a method that works something out' if computes(m[1]) or ';' in m[1] else None      # of a type: one call binds
     return 'not a line a strict wiring has'
 
 def files(roots):
