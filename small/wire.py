@@ -160,6 +160,7 @@ class Wire:
             if f == 'cut': return f'cut(&{w.ref(a[0], env)}, {w.val(a[1], env)}, |x| {w.W}.{rn(a[2][1])}(x))'
             if f in w.prims or f in w.funs or f in w.given or f == 'read': return f'{w.W}.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'
             if f in w.questions and w.W != 'w': return f'self.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'      # another question
+            if f in w.questions and w.W != 'w': return f'self.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'      # another question
             c = w.cons(f, at)
             if c: return f'{w.path(c[0], c[1])}::{rn(f)}({", ".join(w.val(x, env, c[0]) for x in a)})'
             return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
