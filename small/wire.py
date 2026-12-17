@@ -23,7 +23,7 @@ class Wire:
                 if t.got('[') or t.got('('): ps = [] if t.peek() in (')', ']') else binders(t); t.next()
                 r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, event=w.events, output=w.outs)[k][n] = (ps, r)
             elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
-            elif k == 'driven': [w.load(mo) for mo in l.split()[1:]]   # driven m...: machines the program steps itself; their world only
+            elif k == 'driven': w.driven = l.split()[1:]; [w.load(mo) for mo in w.driven]   # driven m...: machines the program steps itself; their world only
             elif k == 'shape': later.append(l)
             elif k == 'question': later.append(l)
             elif k == 'fun': t = Toks(l); t.next(); n = t.next(); ps = []; t.got('(') and (ps := binders(t), t.want(')')); t.want(':'); r = typ(t); t.want('='); w.funs[n] = (ps, r, t)
@@ -34,6 +34,7 @@ class Wire:
         for s, dd in w.sorts.sorts.items():
             for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((None, s, fs))
         for mo, (m, _) in w.mods.items():
+            if mo in getattr(w, 'driven', ()): continue          # its constructors are no names of the wiring
             for s, dd in m.sorts.items():
                 if dd[0] == 'struct':
                     for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((mo, s, fs))
