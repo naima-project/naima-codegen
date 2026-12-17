@@ -18,7 +18,7 @@ bad = 0
 for d in sys.argv[1:]:
     d = os.path.abspath(d); opens = re.findall(r'^open (\w+)\((.*)\)\s*$', open(d+'/faces.txt').read(), re.M); n = '_'.join(d.split('/')[-2:])
     for proc, vals in opens:
-        t = tempfile.mkdtemp(); spec = open(d+'/spec.mcrl2').read(); sorts = re.split(r'\n(?=act |proc |init )', open(d+'/world.mcrl2').read())[0]
+        t = tempfile.mkdtemp(); spec = open(d+'/spec.mcrl2').read(); sorts = re.split(r'(?:^|\n)(?=act |proc |init )', open(d+'/world.mcrl2').read())[0]
         for a in re.findall(r'\bsome_(\w+)(?=[,:])', sorts): spec = re.sub(r'(sum (\w+): List\(\w+\) \. )(?=(?:\w+ -> )?' + a + r'\()', lambda x: f'{x[1]}({x[2]} in some_{a}) -> ', spec)
         m, w = small.load(d); nat = re.findall(r'sum (\w+): Nat', spec)
         open(t+'/m.mcrl2', 'w').write(sorts + '\n' + spec + f'\ninit {proc}({vals});\n'.replace('()', ''))
