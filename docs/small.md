@@ -28,3 +28,10 @@ thing said: `machine[keys].action(args) -> what hears it; ...`, `out` for what l
 
 Not done: `say` finds what may be said and `step` checks it again; the joined machines are not model-checked; a projection of the wrong
 constructor and the head of an empty list stop the program, as they have no value in the model.
+
+## Lists kept as queues
+
+A list parameter that a process only takes the front of (`head`, `tail`), adds to at the back (`l <| x`) and asks of
+(`x in l`, `l == []`, `#l`) is written as `Queue` (`small/queue.rs`): a step changes it in place and a membership is
+looked up, so neither grows with the list. `small/queues.py` decides it. Any other use keeps the list a `Vec`, made
+anew. `new` takes a `Vec` in both cases.

@@ -8,6 +8,8 @@ out of each process. What spec.mcrl2 uses and does not declare (sorts, maps) is 
 the program's: a trait. --walk also writes a program that walks every state of the generated machine in a finite world
 and prints it as a transition system, to be compared with the model's own."""
 import re, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import queues
 
 TOK = re.compile(r"\s*(?:%[^\n]*\n)?\s*((?:[A-Za-z_][A-Za-z_0-9']*)|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S)")
 class Toks:
@@ -495,6 +497,7 @@ class Gen:
         return [p[1] for p in ps[:-1]], x, c, e[3][1], e[3][3]
     # how a value of the process changes, as steps done in place: (worked out before, done after); None when it is made anew
     def change(g, k, e, v, guard, now, late):
+        if k in getattr(g, 'qs', ()): return queues.change(g, k, e, v, guard, now, late)
         tk = v[k][0]; p = f'self.{rn(k)}'; me = ('id', k)
         if e == me: return True
         def let(x): now.append(f'let n{len(now)} = {x};'); return f'n{len(now)-1}'
@@ -548,9 +551,9 @@ class Gen:
                 else: c += flat(s[1]); s = s[2]
             yield vs, c, s
     def proc(g, me, out):
-        ps = g.m.procs[me][0]; v = {}
-        for n, t in ps: v[n] = (g.res(t), f'self.{rn(n)}', f'&self.{rn(n)}' if not g.islist(g.res(t)) else f'&self.{rn(n)}[..]', *([t] if isinstance(t, str) else []))
-        f = ', '.join(f'pub {rn(n)}: {g.ty(t)}' for n, t in ps)
+        ps = g.m.procs[me][0]; v = {}; g.qs = queues.of(g, me)
+        for n, t in ps: v[n] = (g.res(t), f'self.{rn(n)}', f'&self.{rn(n)}' if not g.islist(g.res(t)) or n in g.qs else f'&self.{rn(n)}[..]', *([t] if isinstance(t, str) else []))
+        f = ', '.join(f'pub {rn(n)}: {queues.ty(g, t) if n in g.qs else g.ty(t)}' for n, t in ps)
         step, vis = {}, []
         for vs, c, s in g.summands(me):
             n, a, rest = s[1], s[2], s[3]; ats = g.args(g.m.acts[n]); v2 = dict(v); pre, k, left = [], 0, dict(vs); eq = []
@@ -574,7 +577,7 @@ class Gen:
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct {me} {{ {f}{", " if f else ""}_then: VecDeque<Act>, _over: bool }}
 impl {me} {{
-    pub fn new({new}) -> Self {{ {me} {{ {", ".join(rn(n) for n, _ in ps)}{", " if ps else ""}_then: VecDeque::new(), _over: false }} }}
+    pub fn new({new}) -> Self {{ {me} {{ {", ".join(rn(n) + (f': {rn(n)}.into()' if n in g.qs else '') for n, _ in ps)}{", " if ps else ""}_then: VecDeque::new(), _over: false }} }}
     /// What happened, or what was said: false when it cannot be now.
     pub fn step(&mut self, w: &World, a: &Act) -> bool {{
         if self._over {{ return false; }}
@@ -647,7 +650,7 @@ pub fn from_<'a, T: Ord>(s: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a 
 pub fn from_meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; from_(a, x).filter(move |y| b.contains(*y)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
-''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read()
+''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'queue.rs')).read()
 
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
