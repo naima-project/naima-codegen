@@ -40,3 +40,9 @@ anew. `new` takes a `Vec` in both cases.
 input before the call returns, so the comparison is run to completion: in every state where the class rests it takes an
 input exactly when the model does, what it says is a path of the model, and where it rests the model has nothing left to
 say. `MAX=n`: the first n states of a model without end.
+
+## Swift and Kotlin
+
+`small/mobile_small.py swift|kotlin <folder> <out file> [package=<p>] [<Sort>=<type>]...` writes a class for each process of
+`faces.txt`, for the code a phone's system calls in its own language. A method for each input answers whether the machine took
+it; all it says is then handed, in order, to the function given. Data: Bool, sets, and sorts named on the command line.
