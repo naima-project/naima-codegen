@@ -35,3 +35,8 @@ A list parameter that a process only takes the front of (`head`, `tail`), adds t
 (`x in l`, `l == []`, `#l`) is written as `Queue` (`small/queue.rs`): a step changes it in place and a membership is
 looked up, so neither grows with the list. `small/queues.py` decides it. Any other use keeps the list a `Vec`, made
 anew. `new` takes a `Vec` in both cases.
+
+`small/check_ts.py <folder>...` does the same for the TypeScript back end. A generated class says everything that follows an
+input before the call returns, so the comparison is run to completion: in every state where the class rests it takes an
+input exactly when the model does, what it says is a path of the model, and where it rests the model has nothing left to
+say. `MAX=n`: the first n states of a model without end.
