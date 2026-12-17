@@ -391,6 +391,9 @@ class Gen:
             for c in cs:
                 c = g.inline(c)
                 if c[0] == 'op' and c[1] == 'in' and c[2] == ('id', n) and not (free(c[3]) & left): return n, t, g.iter(c[3], v), c
+                if c[0] == 'op' and c[1] == '==' and ('id', n) in (c[2], c[3]):
+                    e = c[3] if c[2] == ('id', n) else c[2]
+                    if not (free(e) & left): return n, t, f'[{g.own_(e, v, t)}].iter()', c
         for n, t in vs:
             for c in cs:
                 c = g.inline(c); f = None

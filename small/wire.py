@@ -9,7 +9,7 @@ from small import Toks, rn, seqto, typ, binders, Model
 LEV = [['||'], ['&&'], ['==', '!=', '<', '<=', '>', '>=', 'in'], ['+', '++', '-'], ['*', '/']]
 class Wire:
     def __init__(w, d):
-        w.d = d; w.imports = []; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, []
+        w.d = d; w.imports = []; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
         text = re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read()); later = []
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
@@ -24,6 +24,7 @@ class Wire:
                 r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, event=w.events, output=w.outs)[k][n] = (ps, r)
             elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
             elif k == 'shape': later.append(l)
+            elif k == 'question': later.append(l)
             elif k == 'fun': t = Toks(l); t.next(); n = t.next(); ps = []; t.got('(') and (ps := binders(t), t.want(')')); t.want(':'); r = typ(t); t.want('='); w.funs[n] = (ps, r, t)
             elif '->' not in l: w.machine(Toks(l))
             else: later.append(l)
@@ -36,7 +37,11 @@ class Wire:
                 if dd[0] == 'struct':
                     for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((mo, s, fs))
         for n, (ps, r, t) in w.funs.items(): w.funs[n] = (ps, r, w.all(t))
-        for l in later: (w.shape if l.startswith('shape') else w.rule)(l)
+        for l in later: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
+    def question(w, l):                                         # question name(params): type = term; a machine's action asks whether it may happen now
+        t = Toks(l); t.next(); n = t.next(); ps = []
+        if t.got('('): ps = binders(t); t.want(')')
+        t.want(':'); r = typ(t); t.want('='); w.questions[n] = (ps, r, w.all(t))
     def all(w, t):
         e = w.term(t)
         if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
@@ -154,11 +159,16 @@ class Wire:
             return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
         if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
         if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
+        if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now? asked of a copy: nothing changes
+            _, n, ks, a, args = e; m = w.m[n]; act = w.act(e, env); W = w.W.replace('self.', '&self.') if w.W != 'w' else 'w'
+            if not m['keys']: return f'self.{n}.clone().step({W}, &{act})'
+            return f'self.{n}.get(&{w.key(ks, env)}).is_some_and(|m| m.clone().step({W}, &{act}))'
         if k in ('tab', 'read'): return f'{w.ref(e, env)}.clone()' if k == 'tab' or not w.one(e) else f'{w.one(e)}.clone()'
         if k == 'un': return f'!({w.val(e[2], env)})' if e[1] == '!' else f'({w.ref(e[2], env)}.len() as u64)'
         _, o, a, b = e
         if o == 'in':
             if b[0] == 'id' and b[1] in w.tables: return f'{w.W}.{b[1]}.contains_key({w.ref(a, env)})'
+            if b[0] == 'id' and b[1] in w.m and w.m[b[1]]['keys']: return f'self.{b[1]}.contains_key({w.ref(a, env)})'
             return f'{w.ref(b, env)}.contains({w.ref(a, env)})'
         if o == '++': return f'[{w.val(a, env, at)}, {w.val(b, env, at)}].concat()'
         return f'({w.val(a, env, at)} {o} {w.val(b, env, at)})'
@@ -376,8 +386,15 @@ impl Joined {{
         }}
     }}
 {chr(10).join(says)}
+{chr(10).join(w.asks())}
 }}
 '''
+    def asks(w):
+        out = []
+        for n, (ps, r, e) in w.questions.items():
+            env = {x for x, _ in ps}
+            out.append(f'    pub fn {rn(n)}(&self, {", ".join(f"{rn(x)}: &{w.ty(ty)}" for x, ty in ps)}) -> {w.ty(r)} {{ {w.val(e, env)} }}')
+        return out
     def arm(w, lk, con, ps, ts, mo):
         env, eq, pre = set(), [], ''; w.mo = mo
         for i, kx in enumerate(lk):
