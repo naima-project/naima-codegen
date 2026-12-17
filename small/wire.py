@@ -304,7 +304,7 @@ class Wire:
              'use std::collections::{BTreeMap, BTreeSet};', 'use super::fun::*; use super::prim;', *(f'use {x};' for x in w.imports)]
         o += [f'pub type {n} = {r};' for n, (r, _) in w.rust.items()]
         for s, (_, cs) in w.sorts.sorts.items():
-            o.append(f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {", ".join(rn(c) + (f"({chr(44).join(w.ty(t) for _, t in fs)})" if fs else "") for c, fs, _ in cs)} }}')
+            o.append(f'#[derive(Clone, {"" if any(fs for _, fs, _ in cs) else "Copy, "}Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {", ".join(rn(c) + (f"({chr(44).join(w.ty(t) for _, t in fs)})" if fs else "") for c, fs, _ in cs)} }}')
             if any(r == s for _, r in w.tables.values()): c, fs, _ = cs[0]; o.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(c)}' + (f'({", ".join("Default::default()" for _ in fs)})' if fs else '') + ' } }')
             fields = {f: t for c, fs, _ in cs for f, t in fs if not f.startswith('_') and all(f in [g for g, _ in fs2] for _, fs2, _ in cs)}
             o.append(f'impl {s} {{ ' + ' '.join(f'pub fn {rn(f)}(&self) -> &{w.ty(t)} {{ match self {{ ' + ' | '.join(f'{s}::{rn(c)}({", ".join("x" if g == f else "_" for g, _ in fs)})' for c, fs, _ in cs) + ' => x } }' for f, t in fields.items()) + ' }')
