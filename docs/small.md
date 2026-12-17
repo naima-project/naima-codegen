@@ -111,3 +111,7 @@ error, its tests. The clauses are at the top of `small/crate.py`.
 wiring, a condition, a list made from another, a sum, a comparison, a function with a body, an effect or a `pub` that
 works something out. A strict wiring only names machines, binds each effect to one call of another module, routes what a
 machine says to what another hears, and shows functions that tell an event and give what a machine answers; its count is 0.
+
+`answer m.a(x, y) [= term]` in a `pub`: what the function gives is what machine `m` says as `a` while it is called (the
+first; `answers`: all, in order), made into the function's type by the term (constructors and conversions only). No
+variable of the wiring holds it: the generator writes the one it needs.

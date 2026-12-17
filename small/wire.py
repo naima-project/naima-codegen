@@ -14,13 +14,29 @@ def commas(s):                                                  # what lies betw
         if c == ',' and n == 0: l.append(x.strip()); x = ''
         else: x += c
     return [y.replace('\0', '->') for y in l + [x.strip()] if y]
+def answered(ls):                                               # a function's answer is what a machine says while it is called (docs/small.md):
+    out, more, i = [], [], 0                                    # answer m.a(x, y) [= term]: the one said; answers ..: all of them, in order
+    for l in ls:
+        if not l.strip().startswith('pub ') or not re.search(r'\s\|\s+answers? ', l): out.append(l); continue
+        m = re.match(r'(\s*pub \w+(?:<.*?>(?=\())?\(.*?\)(?=\s*(?:->|\||$)))\s*(?:->\s*(.*?))?\s*(\|\s.*)$', l); head, ret, cs = m[1], (m[2] or '').strip(), [c.strip() for c in re.split(r'\s\|\s', ' ' + m[3]) if c.strip()]
+        inner = ret[7:-1].rsplit(',', 1)[0].strip() if ret.startswith('Result<') else ret
+        keep, resets, ends = [], [], []
+        for c in cs:
+            a = re.match(r'(answers?) (\w+(?:\[.*?\])?)\.(\w+)(?:\((.*?)\))?(?: = (.*))?$', c)
+            if not a: keep.append(c); continue
+            i += 1; n = f'answer_{i}'; many = a[1] == 'answers'; ps = [x.strip() for x in (a[4] or 'x').split(',')]
+            t = inner[4:-1] if many and inner.startswith('Vec<') else inner[7:-1] if inner.startswith('Option<') else inner
+            more += [f'rust Answer{i} = {t}', f'given {n}: List(Answer{i})', f'{a[2]}.{a[3]}({", ".join(ps)}) -> {n} = {n} ++ [{a[5] or (ps[0] if len(ps) == 1 else "(" + ", ".join(ps) + ")")}]']
+            resets.append(f'tell {n} = []'); ends.append(f'take {n}' if many else f'give {n}' if inner.startswith(('Option<', 'Vec<')) else f'give nth({n}, 0)')
+        out.append(head + (f' -> {ret}' if ret else '') + ' | ' + ' | '.join(resets + keep + ends))
+    return more + out
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
-        text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None; w.shared = None
+        while re.search(r'(?m)^include ', text): text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own; what it includes is read from this folder
         text = re.sub(r'%[^\n]*', '', text)
-        for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
+        for l in answered(re.sub(r'\n[ \t]+', ' ', text).split('\n')):
             if not (l := l.strip()): continue
             cfg = None
             if l.startswith('under '): cfg, l = l[6:].split(': ', 1)      # under CFG: on .. | op(..) = ..: only in a build made so
@@ -59,6 +75,7 @@ class Wire:
             if k == 'time' and ' by ' in l: w.time = l.split(' by ', 1)[1]; continue
             if k == 'rust':
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
+            elif k == 'shared': w.shared = l.split()[1]                  # shared Name: the program behind a lock, each of its functions through a shared reference
             elif k == 'wait': m = re.match(r'wait (\w+)\((.*?)\)((?: (?:each|last) \w+)*)$', l); w.awaits.append((m[1], m[2], dict(re.findall(r'(each|last) (\w+)', m[3])), []))      # wait name(what it waits on) [each pub] [last pub]: the program's one loop, an async fn that owns it
             elif k == 'arrives': b, _, r = l[8:].partition(' = '); fut, _, g = r.partition(' if '); w.awaits[-1][3].append((b.strip(), fut.strip(), g.strip(), []))      # arrives x = <future> [if <guard>]: one thing it waits on, raw Rust over self and its arguments
             elif k == 'case': p_, _, act = l[5:].partition(' => '); w.awaits[-1][3][-1][3].append((p_.strip(), act.strip()))      # case <pattern> => <Rust>: what is done with what arrived, a function of the program as a rule; skip: not `each`; stop: the loop ends
@@ -774,6 +791,20 @@ impl {name} {{
             o += [f'impl {name} {{', f'    /// Waits on all of these at once, for ever: each arrival is handed to the program as it comes; no clock.', f'    pub async fn {n}(mut self{", " + ps if ps else ""}) {{', '        loop {', '            tokio::select! {']
             o += [f'                {b} = {fut}{", if " + g if g else ""} => match {b} {{ ' + ' '.join(f'{p_} => {{ {act(x)} }}' for p_, x in cs) + ' },' for b, fut, g, cs in arms]
             o += ['                else => break,', '            }'] + ([f'            self.{ends["each"]}();'] if 'each' in ends else []) + ['        }'] + ([f'        self.{ends["last"]}();'] if 'last' in ends else []) + ['    }', '}']
+        return '\n'.join(o) + '\n' + (w.lock(name, '\n'.join(o)) if w.shared else '')
+    def lock(w, name, text):                                    # shared Name: each function of the program, through the lock
+        S = w.shared; L = 'self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)'; o = [f'/// [`{name}`] behind a lock: each of its functions through a shared reference.\npub struct {S}(std::sync::Mutex<{name}>);',
+            f'impl core::fmt::Debug for {S} {{ fn fmt(&self, f: &mut core::fmt::Formatter<\'_>) -> core::fmt::Result {{ f.debug_struct("{S}").finish_non_exhaustive() }} }}']
+        def fwd(m, tr):
+            f, ps, r = m.group(1), m.group(2), m.group(3); l = commas(ps); me = l[0] if l and 'self' in l[0] else None; a = ', '.join(x.split(':')[0].strip() for x in (l[1:] if me else l))
+            if 'mut self' == me: return None
+            if not me: return f'    pub fn {f}({ps}) -> {r} {{ ' + (f'{name}::{f}({a}).map(|x| Self(std::sync::Mutex::new(x)))' if r.startswith('Result<') else f'Self(std::sync::Mutex::new({name}::{f}({a})))') + ' }' if r and 'Self' in r else None
+            call = f'<{name} as {tr}>::{f}(&mut *g' + (f', {a})' if a else ')') if tr else f'g.{f}({a})'
+            return f'    {"" if tr else "pub "}fn {f}({"&mut self" if tr and me == "&mut self" else "&self"}' + (', ' + ', '.join(l[1:]) if len(l) > 1 else '') + f'){" -> " + r if r else ""} {{ let mut g = {L}; {call} }}'
+        body = re.search(rf'(?ms)^impl {name} {{\n(.*?)^}}', text)[1]
+        o += [f'impl {S} {{'] + [x for m in re.finditer(r'(?m)^    pub fn (\w+)\((.*?)\)(?: -> (.*?))? \{$', body) if (x := fwd(m, None))] + ['}']
+        for t, b in re.findall(rf'(?ms)^impl (\S+) for {name} {{\n(.*?)^}}', text):
+            o += [f'impl {t} for {S} {{'] + [x for m in re.finditer(r'(?m)^    fn (\w+)\((.*?)\)(?: -> (.*?))? \{$', b) if (x := fwd(m, t))] + ['}']
         return '\n'.join(o) + '\n'
     def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
         held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held}|pending)\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []

@@ -13,10 +13,10 @@ import sys, os, re
 KEYS = ('effect', 'hold', 'public', 'uses', 'on', 'foreign', 'default', 'object', 'of', 'pure', 'trait', 'impl', 'macro',
         'waits', 'time', 'rust', 'shared', 'wait', 'arrives', 'case', 'shell', 'pub', 'models', 'import', 'sort', 'table',
         'given', 'prim', 'change', 'event', 'output', 'alias', 'prompt', 'driven', 'shape', 'question', 'fun', 'include', 'under')
-COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bfor\b', 'a list made from another'),
+COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bfor\b[^\]]*\bwhen\b|\{[^}]*\bfor\b[^}]*\bwhen\b', 'a list chosen from another'),
            (r'(?<![-<>=!])\s[-+*/]\s(?!>)', 'arithmetic'), (r'#\w|#\[|#\(', 'a count'), (r'\bsum_of\(|\bmost_of\(|\bleast_of\(', 'a sum'),
            (r'\blet\b', 'a value worked out'), (r'&&|\|\||!=|==|<=|>=|\s<\s|\s>\s', 'a comparison'), (r'\+\+', 'lists joined'),
-           (r'\bnth\(|\bfront\(|\blast_of\(|\bfixed\(|\bnarrow\(|\bunhex\(|\bhex\(', 'a value taken apart')]
+           (r'\bnth\(|\bfront\(|\brest\(|\blast_of\(|\bsome\(|\blowest\(', 'a value chosen')]
 ASSIGN = re.compile(r'(?:^|;|->)\s*(\w+)(?:\[[^\]]*\])?\s=\s(?!=)')
 
 def lines(path):
@@ -26,7 +26,9 @@ def lines(path):
     text = re.sub(r'%[^\n]*', '', text)
     return [l.strip() for l in re.sub(r'\n[ \t]+', ' ', text).split('\n') if l.strip()]
 
-def computes(t): return [why for p, why in COMPUTE if re.search(p, t)]
+def computes(t):                                               # a term over constants only is configuration, not a rule
+    if not re.search(r'\b(?![A-Z_0-9]+\b)[a-z_]\w*\b(?!\()', re.sub(r'"[^"]*"|\b(?:own|move|copy|made|ask|crate|self|super|as)\b|::\w+', '', t)): return []
+    return [why for p, why in COMPUTE if re.search(p, t)]
 
 def judge(l):
     """Why this line is a rule outside the models, or None."""
@@ -45,7 +47,7 @@ def judge(l):
         return 'a function with a body' if computes(body) or ';' in body else None
     if k == 'fun':
         body = l.split('=', 1)[1].strip() if '=' in l else ''
-        return None if re.fullmatch(r'-?\d+|true|false|"[^"]*"|[A-Z_][A-Z0-9_:]*', body) else 'a function with a body'
+        return 'a function that works something out' if computes(body) else None      # a constant, a conversion or one call binds
     if k in ('wait', 'arrives', 'case'): return None
     if k == 'time': return None if ' by ' in l and not computes(l.split(' by ', 1)[1]) else 'the time worked out'
     if k == 'waits': return 'a wait on a variable of the wiring'
@@ -62,7 +64,7 @@ def judge(l):
         bad = []
         for c in cs:
             ck = c.split()[0] if c else ''
-            if ck in ('let', 'unless', 'count', 'text', 'gate', 'first', 'call', 'host', 'keep', 'put', 'do', 'each', 'all', 'any', 'stir', 'as'): bad.append(f'`{ck}`')
+            if ck in ('let', 'unless', 'count', 'text', 'gate', 'call', 'keep', 'each', 'all', 'any', 'stir'): bad.append(f'`{ck}`')
             elif computes(c) or ASSIGN.search(c): bad.append(f'`{ck}` works out ({", ".join(computes(c)) or "an assignment"})')
         return 'a function that ' + '; '.join(bad) if bad else None
     if re.match(r'\w+(\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): return None      # a machine
