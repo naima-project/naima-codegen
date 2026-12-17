@@ -22,7 +22,7 @@ then those after it, round to the start: two programs given different `w` choose
 `small/wire.py <folder> <out.rs>` joins the machines of `<folder>/*`. `<folder>/wiring.txt` has a line for each machine,
 `name[keys] = folder.Process`, one machine for each value of its keys, made when first spoken to and let go when it is back
 as it began (`given`: the program makes it; `given(values)`: made for each thing it hears, and not kept), and a line for each
-thing said: `machine[keys].action(args) -> what hears it; ...`, `out` for what leaves, `for x in set` for several, and
+thing said: `machine[keys].action(args) -> what hears it; ...`, `then e(...)` for what comes in once everything told so far is done and every machine rests, `out` for what leaves, `for x in set` for several, and
 `in name(args) -> ...` for what comes in, and `driven m...` for modules whose machines the program steps itself: only their world is written. `prompt` on a line of its own: a machine that has something to say
 says it before it hears what comes next. A thing said that no line speaks of is refused; one with nothing after its arrow is heard by nobody. The module has one function,
 `tell(world, event, out)`: no clock, no random number, nothing read.

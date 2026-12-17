@@ -116,6 +116,7 @@ class Wire:
         while t.peek():                                         # nothing after the arrow: nobody hears it
             x = t.peek()
             if x == 'out': t.next(); n = t.next(); w.outs[n]; e = ('out', n, w.args(t) if t.got('(') else [])
+            elif x == 'then': t.next(); n = t.next(); w.events[n]; w.later = True; e = ('then', n, w.args(t) if t.got('(') else [])
             elif x == 'wake': t.next(); n = t.next(); e = ('wake', n, w.args(t, ']') if t.got('[') else [])
             elif x in w.given: t.next(); t.want('='); e = ('give', x, w.term(t))
             elif x in w.events: t.next(); e = ('in', x, w.args(t) if t.got('(') else [])
@@ -227,6 +228,7 @@ class Wire:
         env, pre, post = w.loops(ms, env); k = e[0]
         if k == 'out': s = f'out.push(Out::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'in': s = f'next.push(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
+        elif k == 'then': s = f'self.then.push_back(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'wake': s = f'self.due.insert(Key::{e[1]}{"(" + w.key(e[2], env) + ")" if e[2] else ""});'
         elif k == 'give': s = f'self.w.{e[1]} = {w.val(e[2], env)};'
         elif k == 'kill' and e[2][-1] == ('id', '_'): s = f'let k0 = {w.val(e[2][0], env)}; while let Some(key_) = self.{e[1]}.range((k0.clone(), Default::default())..).map(|(k, _)| k).next().filter(|k| k.0 == k0).cloned() {{ self.{e[1]}.remove(&key_); }}'
@@ -366,6 +368,7 @@ class Wire:
             if not rs: raise SyntaxError(f'nothing hears {n}')
             says.append(f'    fn on_{n}(&mut self, a: Event, next: &mut Vec<Event>, out: &mut Vec<Out>) {{\n' + '\n'.join(w.arm([], f'Event::{rn(n)}', l[2], ts, None) for l, ts in rs) + '\n    }')
             arms.append(f'            Event::{rn(n)}{"(..)" if ps else ""} => self.on_{n}(e, next, out),')
+        lat = ('then: VecDeque<Event>, ', 'then: VecDeque::new(), ', 'else if let Some(e) = self.then.pop_front() { next.push(e); } ') if getattr(w, 'later', False) else ('',)*3
         return f'''// The machines joined: written by wire.py from wiring.txt. Do not edit.
 #![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]
 use std::collections::{{BTreeMap, BTreeSet, VecDeque}};
@@ -379,14 +382,14 @@ pub enum Out {{ {", ".join(ou)} }}
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {{ {", ".join(n + (f"({kt(m)})" if m["keys"] else "") for n, m in kept.items())} }}
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Joined {{ pub w: World, due: BTreeSet<Key>, {fs} }}
+pub struct Joined {{ pub w: World, due: BTreeSet<Key>, {lat[0]}{fs} }}
 impl Joined {{
-    pub fn new(w: World) -> Self {{ Joined {{ due: BTreeSet::new(), {one}, w }} }}
+    pub fn new(w: World) -> Self {{ Joined {{ due: BTreeSet::new(), {lat[1]}{one}, w }} }}
     /// Something comes in: every machine it concerns hears it; then they speak, one after the other, until all rest.
     pub fn tell(&mut self, e: Event, out: &mut Vec<Out>) {{
         let mut todo = VecDeque::from([e]); let mut next = vec![];
         loop {{
-            if let Some(e) = todo.pop_front() {{ self.one(e, &mut next, out); }} else if let Some(k) = self.due.pop_first() {{ self.talk(k, &mut next, out); }} else {{ return; }}
+            if let Some(e) = todo.pop_front() {{ self.one(e, &mut next, out); }} else if let Some(k) = self.due.pop_first() {{ self.talk(k, &mut next, out); }} {lat[2]}else {{ return; }}
             todo.extend(next.drain(..));
         }}
     }}
