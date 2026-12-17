@@ -311,7 +311,7 @@ class Gen:
     # a reference to a value of type t
     def ref(g, e, v, t=None):
         e = g.inline(e); t = g.res(t) if t else g.of(e, v)
-        if g.copy(t): return f'&({g.own_(e, v, t)})' if not (e[0] == 'id' and e[1] in v) else f'&{v[e[1]][1]}'
+        if g.copy(t) and not (e[0] == "app" and e[1] in ("head", "rhead", *g.proj) and e[1] not in v): return f"&({g.own_(e, v, t)})" if not (e[0] == 'id' and e[1] in v) else f'&{v[e[1]][1]}'
         if e[0] == 'id' and e[1] in v: return f'{v[e[1]][2]}'
         if e[0] == 'app':
             f, a = e[1], e[2]
