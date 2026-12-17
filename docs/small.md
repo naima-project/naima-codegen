@@ -51,3 +51,17 @@ say. `MAX=n`: the first n states of a model without end.
 `small/mobile_small.py swift|kotlin <folder> <out file> [package=<p>] [<Sort>=<type>]...` writes a class for each process of
 `faces.txt`, for the code a phone's system calls in its own language. A method for each input answers whether the machine took
 it; all it says is then handed, in order, to the function given. Data: Bool, sets, and sorts named on the command line.
+
+## The program around the machines (`shell.rs`)
+
+`shell Name path::Host path::Error store: &mut dyn Store` makes `wire.py` write it too. Nothing in it is decided by hand.
+
+- `effect [now|first] [free] name(args): Answer`: one call of the host, `host.name(store, &args..)`; its answer comes back as `name(args) = x -> ...`.
+  `now`: done at once; `first`: before what waits; `free`: without the store. Answer `Told`: a list of events, told as they come.
+- `pub name(params) -> Type | clause | ...`: a function of the program. Clauses, in order: `tell targets`, `from call()` (events of the host),
+  `run` (until all rests), `turn` (what was ready, `begin`, `run`), `act a b` (only these effects), `unless c`, `gate`, `stir`, `let x = t`,
+  `host call()`, `give t`, `give host call()` (`!`: it cannot fail), `take given`, `count name t`, `text "..." t, t for ...`, `call` (as written),
+  `world w | make new(..)` for the one that makes it.
+- `event rest`: told whenever everything asked is done. `given time: Nat`: read from the host whenever something is told.
+- `include file`: a part of the wiring in a file of its own.
+

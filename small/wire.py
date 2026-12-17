@@ -7,15 +7,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import small
 from small import Toks, rn, seqto, typ, binders, Model
 LEV = [['||'], ['&&'], ['==', '!=', '<', '<=', '>', '>=', 'in'], ['+', '++', '-'], ['*', '/']]
+def commas(s):                                                  # what lies between the commas of a type, not inside one
+    l, n, x = [], 0, ''
+    for c in s.replace('->', '\0'):
+        n += (c in '(<[') - (c in ')>]')
+        if c == ',' and n == 0: l.append(x.strip()); x = ''
+        else: x += c
+    return [y.replace('\0', '->') for y in l + [x.strip()] if y]
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = re.sub(r'%[^\n]*', '', open(d+'/wiring.txt').read()); later = []
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None
+        text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
+        text = re.sub(r'%[^\n]*', '', text)
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
             k = l.split()[0]
             if k == 'rust':
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
+            elif k == 'shell': _, n, host, err, st = l.split(None, 4); w.shell = (n, host, err, st)          # shell <name> <what does the effects> <error> <what each call is given>
+            elif k == 'pub':
+                m = re.match(r'pub (\w+)\((.*?)\)(?=\s*(?:->|\||$))\s*(?:->\s*(.*?))?\s*(?:\|\s|$)(.*)', l); w.pubs.append((m[1], m[2], (m[3] or '').strip(), [c.strip() for c in re.split(r'\s\|\s', m[4]) if c.strip()]))
+            elif k == 'effect':                                 # effect [now|first] [free] name(args)[: what it answers]
+                t = Toks(l); t.next(); how = [t.next() for _ in range(3) if t.peek() in ('now', 'first', 'free')]; n = t.next(); ps = []
+                if t.got('('): ps = [] if t.peek() == ')' else binders(t); t.next()
+                a = typ(t) if t.got(':') else None
+                w.effects[n] = (ps, a, how); w.outs[n] = (ps, None)
+                if a and a != ('name', 'Told') and a != 'Told': w.events[n+'_'] = (ps + [('answer', a)], None)
             elif k == 'models': w.md = os.path.normpath(f'{d}/{l.split()[1]}'); w.name = os.path.basename(os.path.abspath(w.md))     # where the machines' folders are, when not here
             elif k == 'import': w.imports.append(l[7:].strip())
             elif k == 'sort': w.sorts.read(l + ';')
@@ -41,7 +59,9 @@ class Wire:
                 if dd[0] == 'struct':
                     for c, fs, _ in dd[1]: w.con.setdefault(c, []).append((mo, s, fs))
         for n, (ps, r, t) in w.funs.items(): w.funs[n] = (ps, r, w.all(t))
-        for l in later: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
+        for l in later:
+            try: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
+            except Exception as e: raise SyntaxError(f'{e}\n  in: {l[:160]}') from None
     def question(w, l):                                         # question name(params): type = term; a machine's action asks whether it may happen now
         t = Toks(l); t.next(); n = t.next(); ps = []
         if t.got('('): ps = binders(t); t.want(')')
@@ -109,10 +129,16 @@ class Wire:
         t.want('.'); a = t.next(); return ('ev', n, ks, a, w.args(t) if t.got('(') else [])
     def rule(w, l):
         t = Toks(l)
-        if t.peek() in w.events: n = t.next(); left = ('in', n, w.args(t) if t.got('(') else [])
+        if t.peek() in w.effects and t.peek(1) in ('(', '='):                               # what came of an effect: name(args) = answer -> ...
+            n = t.next(); a = w.args(t) if t.got('(') else []; left = ('in', n+'_', a + [w.un(t)]) if t.got('=') else ('in', n, a)
+        elif t.peek() in w.events: n = t.next(); left = ('in', n, w.args(t) if t.got('(') else [])
         elif t.peek() in w.m: left = w.ev(t)
         else: raise NameError(f'{t.peek()}: neither a machine nor something that comes in')
-        t.want('->'); ts = []
+        t.want('->'); ts = w.targets(t)
+        if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
+        w.rules.append((left, ts))
+    def targets(w, t):
+        ts = []
         while t.peek():                                         # nothing after the arrow: nobody hears it
             x = t.peek()
             if x == 'out': t.next(); n = t.next(); w.outs[n]; e = ('out', n, w.args(t) if t.got('(') else [])
@@ -126,11 +152,10 @@ class Wire:
                 else:
                     o = t.next(); o += t.next() if o in '+-' else ''
                     e = (('kill', x, ks) if t.got('none') else ('new', x, ks, (t.want('new'), t.want('('), w.args(t))[2])) if x in w.m else ('put', x, ks, o, w.term(t))
-            else: raise NameError(f'{x}: nothing that hears, in: {l[:80]}')
+            else: raise NameError(f'{x}: nothing that hears, in: {" ".join(t.t)[:80]}')
             ts.append((e, w.mods_(t)))
             if not t.got(';'): break
-        if t.peek(): raise SyntaxError(f'after {" ".join(t.t[max(0, t.i-12):t.i])}: {t.peek()}')
-        w.rules.append((left, ts))
+        return ts
     def path(w, mo, s): return f'super::{w.name}_{mo}::{s}' if mo else s
     def cons(w, c, at):                                         # whose constructor: of the module spoken to, of the wiring, or of the one that has it
         l = w.con.get(c, []); l = [x for x in l if x[0] == at] or [x for x in l if x[0] is None] or l
@@ -158,6 +183,7 @@ class Wire:
             f, a = e[1], e[2]
             if f == 'if': return f'if {w.val(a[0], env)} {{ {w.val(a[1], env, at)} }} else {{ {w.val(a[2], env, at)} }}'
             if f in ('min', 'max'): return f'std::cmp::{f}({w.val(a[0], env)}, {w.val(a[1], env)})'
+            if f == 'ahead': return f'{w.ref(a[0], env)}.iter().next().cloned().into_iter().collect::<Vec<_>>()'      # the first, if there is one
             if f == 'cut': return f'cut(&{w.ref(a[0], env)}, {w.val(a[1], env)}, |x| {w.W}.{rn(a[2][1])}(x))'
             if f in w.prims or f in w.funs or f in w.given or f == 'read': return f'{w.W}.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'
             if f in w.questions and w.W != 'w': return f'self.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'      # another question
@@ -194,6 +220,7 @@ class Wire:
         if e[0] == 'id' and e[1] in env: return rn(e[1])
         if e == ('list', []): return '(&[])'
         if e[0] == 'id' and e[1] in w.tables: return f'(&{w.W}.{e[1]})'
+        if e[0] == 'id' and e[1] in w.m and w.m[e[1]]['keys'] and e[1] not in w.given: return f'(&self.{e[1]})'
         if e[0] == 'tab': return f'({w.W}.{e[1]}.get(&{w.key(e[2], env)}).unwrap_or(&Default::default()))'
         if e[0] == 'read':
             if (o := w.one(e)): return f'(&{o})' if not e[4] else f'({o})'
@@ -230,6 +257,7 @@ class Wire:
         elif k == 'in': s = f'next.push(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'then': s = f'self.then.push_back(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'wake': s = f'self.due.insert(Key::{e[1]}{"(" + w.key(e[2], env) + ")" if e[2] else ""});'
+        elif k == 'give' and len(e[2]) == 4 and e[2][1] == '++' and e[2][2] == ('id', e[1]): s = f'let more_ = {w.val(e[2][3], env)}; self.w.{e[1]}.extend(more_);'      # put behind, in place
         elif k == 'give': s = f'self.w.{e[1]} = {w.val(e[2], env)};'
         elif k == 'kill' and e[2][-1] == ('id', '_'): s = f'let k0 = {w.val(e[2][0], env)}; while let Some(key_) = self.{e[1]}.range((k0.clone(), Default::default())..).map(|(k, _)| k).next().filter(|k| k.0 == k0).cloned() {{ self.{e[1]}.remove(&key_); }}'
         elif k == 'kill': s = f'self.{e[1]}.remove(&{w.key(e[2], env)});'
@@ -301,7 +329,7 @@ class Wire:
     def ty(w, t):
         if isinstance(t, tuple) and t[0] == 'fun': return f'Fun<{w.ty(t[1][0])}, {w.ty(t[2][1])}>' if isinstance(t[2], tuple) and t[2][0] == 'FSet' else f'Val<{w.ty(t[1][0])}, {w.ty(t[2])}>'
         if isinstance(t, tuple): return {'FSet': 'BTreeSet', 'List': 'Vec'}[t[0]] + f'<{w.ty(t[1])}>'
-        if t in ('Bool', 'Nat'): return {'Bool': 'bool', 'Nat': 'u64'}[t]
+        if t in ('Bool', 'Nat', 'Unit'): return {'Bool': 'bool', 'Nat': 'u64', 'Unit': '()'}[t]
         if t in w.rust or t in w.sorts.sorts: return t
         for mo, (m, _) in w.mods.items():
             if t in m.sorts: return w.path(mo, t)
@@ -407,6 +435,121 @@ impl Joined {{
 {chr(10).join(w.asks())}
 }}
 '''
+    # ---- the program around the machines: what they ask for is done by the host, one call each, and its answer told back
+    KEYS = ('PublicKey', 'ContentHash', 'EventId')              # names the program has a type for: told by their bytes
+    def glue(w):
+        name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)]; acts = {}
+        for n, (ps, a, how) in w.effects.items():
+            vs = [rn(p) for p, _ in ps]; free = 'now' in how or 'free' in how; o = f'Out::{rn(n)}' + (f'({", ".join(vs)})' if vs else '')
+            call = f'self.host.{rn(n)}({", ".join(([] if free else [given]) + ["&" + v for v in vs])})?'
+            told = f'for e in {call} {{ self.told(e, out); }}' if a == ('name', 'Told') or a == 'Told' else f'{{ let answer = {call}; self.told(Event::{rn(n+"_")}({", ".join(vs + ["answer"])}), out); }}' if a else f'{{ {call}; }}'
+            if told.endswith('?;'): told = f'{{ {told} }}'
+            acts[n] = o, told, free
+        if l := [n for n in w.outs if n not in w.effects]: raise NameError(f'{l}: outputs nobody does')
+        pat = lambda h: ' | '.join(acts[n][0].split('(')[0] + ('(..)' if w.effects[n][0] else '') for n, (_, _, how) in w.effects.items() if h in how) or '_ if false'
+        arms = lambda f: '\n'.join(f'            {o} => {t}' for o, t, x in acts.values() if x == f)
+        o = [f"""// The program around the machines, written by wire.py from wiring.txt: each effect is one call, its answer told back.
+#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]
+use std::collections::{{BTreeMap, BTreeSet, VecDeque}};
+use super::fun::*; use super::world::*; use super::joined::*; use {host.rsplit("::", 1)[0]}::*;
+pub struct {name} {{ pub(crate) j: Joined, pub(crate) host: {host}, soon: VecDeque<Out>, out: VecDeque<Out>, happened: bool }}
+impl core::fmt::Debug for {name} {{ fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{ f.debug_struct("{name}").finish_non_exhaustive() }} }}
+impl {name} {{
+    fn told(&mut self, e: Event, out: &mut Vec<Out>) {{ {'self.j.w.time = self.host.time(); ' if 'time' in w.given else ''}self.j.tell(e, out); }}
+    /// The machines hear something; what they ask at once is done at once, the rest in its order.
+    pub(crate) fn tell(&mut self, e: Event) -> Result<(), {err}> {{ self.happened = true; let mut out = Vec::new(); self.told(e, &mut out); self.sort(out) }}
+    fn sort(&mut self, out: Vec<Out>) -> Result<(), {err}> {{
+        for o in out {{ match o {{ {pat('now')} => self.alone(o)?, {pat('first')} => self.soon.push_back(o), _ => self.out.push_back(o) }} }}
+        Ok(())
+    }}
+    /// What needs no {given}.
+    fn alone(&mut self, o: Out) -> Result<(), {err}> {{
+        let mut back = Vec::new(); let out = &mut back;
+        match o {{
+{arms(True)}
+            _ => {{}}
+        }}
+        self.sort(back)
+    }}
+    fn act(&mut self, {given}: {sty}, o: Out) -> Result<(), {err}> {{
+        let mut back = Vec::new(); let out = &mut back;
+        match o {{
+{arms(False)}
+            o => self.alone(o)?,
+        }}
+        self.sort(back)
+    }}
+    /// Everything asked is done; then they hear that all rests, until nothing more is asked.
+    fn run(&mut self, {given}: {sty}) -> Result<(), {err}> {{
+        loop {{
+            while let Some(o) = self.soon.pop_front().or_else(|| self.out.pop_front()) {{ self.act({given}, o)?; }}
+            self.tell(Event::rest)?;
+            if self.soon.is_empty() && self.out.is_empty() {{ self.happened = false; return Ok(()); }}
+        }}
+    }}
+    fn pending(&self) -> bool {{ self.happened || !self.soon.is_empty() || !self.out.is_empty() || self.host.pending() }}"""]
+        return '\n'.join(o + [w.pub(*p, given, sty, host, acts) for p in w.pubs]) + '\n}\n'
+    def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
+        j = lambda x: re.sub(r'\bself\.', 'self.j.', x); env, pre, sig, go = set(), [], [], []
+        res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = any(c.startswith('call ') for c in body)
+        for p in commas(ps):
+            if p == given: sig.append(f'{given}: {sty}'); env.add(given); continue
+            x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&')
+            if plain: continue                                  # what is written out takes them as they come
+            f = f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool') or re.match(r'\[u8; \d+\]$', t) else None
+            if f: pre.append(f'let {x} = &{f};'); lent.add(x)
+        val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
+        def call(c):
+            m = re.match(r'([\w:.]+)\((.*)\)$', c); a = []; t = Toks(m[2])
+            while t.peek(): e = w.term(t); a.append(rn(e[1]) + ('.clone()' if rn(e[1]) in lent else '') if e[0] == 'id' and e[1] in env else '&' + j(w.val(e, env))); t.got(',')
+            return f'self.host.{m[1]}({", ".join(a)})'
+        for c in [y for c in body for y in (['from earlier()', 'tell begin', 'run'] if c == 'turn' else [c])]:
+            k, _, x = c.partition(' ')
+            if k in ('run', 'tell', 'from', 'act', 'stir', 'take', 'host') or x.startswith('host ') or k == 'call' and re.search(r'self\.(?!pending|host|j)\w+\(', x): mut = True
+            if k == 'run': go.append(f'self.run({given})?;')
+            elif k == 'tell':
+                t = Toks(x)
+                for e, ms in w.targets(t): go.append(f'{{ let (mut next, mut out): (Vec<Event>, Vec<Out>) = Default::default(); {j(w.target(e, ms, env))} ' + (f'self.sort(out){q}; ' if e[0] == 'out' else f'for e in next {{ {tell("e")} }} ') + '}')
+            elif k == 'from': go.append(f'for e in {call(x)}{q} {{ {tell("e")} }}')
+            elif k == 'act':                                    # only these, of what waits, and what comes of them
+                p = ' | '.join(acts[y][0].split('(')[0] + '(..)' for y in x.split()); go.append(f'while let Some(i) = self.out.iter().position(|o| matches!(o, {p})) {{ if let Some(o) = self.out.remove(i) {{ self.alone(o)?; }} }}')
+            elif k == 'gate': go.append('if !self.pending() { return Ok(Default::default()); }')
+            elif k == 'unless': go.append(f'if {x if x.startswith("self.") else val(x)} {{ return {"Ok(Default::default())" if res else "Default::default()" if ret else ""}; }}')
+            elif k == 'mut': mut = True
+            elif k == 'stir': go.append('self.happened = true;')
+            elif k == 'let': a, _, v = x.partition(' = '); go.append(f'let {a} = &{val(v)};'); env.add(a)
+            elif k == 'host': go.append(call(x.rstrip('!')) + q * (x[-1] != '!') + ';')
+            elif k == 'world': world = x
+            elif k == 'make': make = call(x).replace('self.host.', host + '::') + q
+            elif k == 'take': go.append('let given_ = ' + w.out_to(inner, f'std::mem::take(&mut self.j.w.{x})') + ';'); done = True
+            elif k == 'give': done = True; go.append('let given_ = ' + (call(x[5:].rstrip('!')) + q * (x[-1] != '!') if x.startswith('host ') else w.out_to(inner, val(x))) + ';')
+            elif k == 'call': done = True; go.append(f'let given_ = {x};' if ret else f'{x};'); done = bool(ret); res = res and 'Self' not in ret and '::whole' not in x
+            elif k == 'count': a, _, v = x.partition(' '); cnt.append(f'("{a}", ({val(v)}) as usize)')
+            elif k == 'text':                                   # text "..." terms for ...
+                m = re.match(r'"([^"]*)"\s*(.*)$', x); t = Toks(m[2]); a = [w.term(t)]
+                while t.got(','): a.append(w.term(t))
+                e2, p1, p2 = w.loops(w.mods_(t), env); go.append('let mut given_ = String::new(); ' + j(f'{p1} given_ += &format!("{m[1]}", {", ".join(w.val(y, e2) for y in a)}); {p2}')); done = True
+            else: raise SyntaxError(f'{n}: {c}')
+        if cnt: go.append(f'let given_ = vec![{", ".join(cnt)}];'); done = True
+        if make: go = [f'let mut made = Self {{ j: Joined::new({world}), host: {make}, soon: VecDeque::new(), out: VecDeque::new(), happened: false }};'] + [re.sub(r'\bself\b', 'made', x) for x in go] + ['let given_ = made;']; done = True
+        static = make or any(c.startswith('call') and 'self' not in c for c in body)
+        end = 'Ok(given_)' if done and res else 'given_' if done else 'Ok(())' if res else ''
+        return f'    pub fn {rn(n)}({", ".join(([] if static else ["&mut self" if mut else "&self"]) + sig)}){" -> " + ret if ret else ""} {{\n        ' + '\n        '.join(pre + go + ([end] if end else [])) + '\n    }'
+    def out_to(w, t, v):                                        # a value of the machines, as the program has it
+        f = w.conv(t); return v if f is None else f'({f}({v}))'
+    def conv(w, t):
+        t = t.strip()
+        if t in w.KEYS: return f'nearbytes_{"log" if t == "EventId" else "crypto"}::{t}'
+        if t == 'Duration' or t.endswith('::Duration'): return 'std::time::Duration::from_micros'
+        if t == 'usize': return '(|x: u64| x as usize)'
+        if t in w.shapes: return f'(|x| to_{t}(&x))'
+        if m := re.match(r'(Vec|Option)<(.*)>$', t):
+            f = w.conv(m[2]); return f'(|l: Vec<_>| l.into_iter()' + (f'.map({f})' if f else '') + ('.collect())' if m[1] == 'Vec' else '.next())') if f or m[1] == 'Option' else None
+        if t.startswith('('):
+            l = commas(t[1:-1]); fs = [w.conv(x) for x in l]; vs = [f'x{i}' for i in range(len(l))]
+            return f'(|({", ".join(vs)})| ({", ".join(f"{f}({x})" if f else x for f, x in zip(fs, vs))}))' if any(fs) else None
+        return None
     def asks(w):
         out = []
         for n, (ps, r, e) in w.questions.items():
@@ -425,4 +568,4 @@ impl Joined {{
         return f'        if let {p} = &a {{ {pre}{f"if {c} {{" if c else ""}\n' + '\n'.join(go) + f'\n        }}{"}" if c else ""}'
 if __name__ == '__main__':
     w = Wire(sys.argv[1])
-    for n, t in (('world', w.world()), ('joined', w.joined())): open(f'{sys.argv[2]}/{n}.rs', 'w').write(t)
+    for n, t in [('world', w.world()), ('joined', w.joined())] + ([('shell', w.glue())] if w.shell else []): open(f'{sys.argv[2]}/{n}.rs', 'w').write(t)
