@@ -23,6 +23,7 @@ class Wire:
                 if t.got('[') or t.got('('): ps = [] if t.peek() in (')', ']') else binders(t); t.next()
                 r = typ(t) if t.got(':') else None; dict(table=w.tables, given=w.given, prim=w.prims, change=w.changes, event=w.events, output=w.outs)[k][n] = (ps, r)
             elif k == 'alias': t = Toks(l); t.next(); m = t.next(); t.want('.'); s = t.next(); t.want('='); w.alias[m, s] = t.next()
+            elif l == 'prompt': w.prompt = True                        # a machine says what it has to say before it hears more
             elif k == 'driven': w.driven = l.split()[1:]; [w.load(mo) for mo in w.driven]   # driven m...: machines the program steps itself; their world only
             elif k == 'shape': later.append(l)
             elif k == 'question': later.append(l)
@@ -307,7 +308,7 @@ class Wire:
         o += [f'pub type {n} = {r};' for n, (r, _) in w.rust.items()]
         for s, (_, cs) in w.sorts.sorts.items():
             o.append(f'#[derive(Clone, {"" if any(fs for _, fs, _ in cs) else "Copy, "}Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {", ".join(rn(c) + (f"({chr(44).join(w.ty(t) for _, t in fs)})" if fs else "") for c, fs, _ in cs)} }}')
-            if any(r == s for _, r in w.tables.values()): c, fs, _ = cs[0]; o.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(c)}' + (f'({", ".join("Default::default()" for _ in fs)})' if fs else '') + ' } }')
+            if any(r == s for _, r in w.tables.values()) or (s in w.alias.values() and not cs[0][1]): c, fs, _ = cs[0]; o.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(c)}' + (f'({", ".join("Default::default()" for _ in fs)})' if fs else '') + ' } }')
             fields = {f: t for c, fs, _ in cs for f, t in fs if not f.startswith('_') and all(f in [g for g, _ in fs2] for _, fs2, _ in cs)}
             o.append(f'impl {s} {{ ' + ' '.join(f'pub fn {rn(f)}(&self) -> &{w.ty(t)} {{ match self {{ ' + ' | '.join(f'{s}::{rn(c)}({", ".join("x" if g == f else "_" for g, _ in fs)})' for c, fs, _ in cs) + ' => x } }' for f, t in fields.items()) + ' }')
         kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'
@@ -354,7 +355,7 @@ class Wire:
                 arms.append(f'            Event::{n}(k, a) => {{ let w = &self.w; let mut m = {{ {pre} {P}::new({", ".join(w.val(x, env) for x in m["fresh"])}) }}; m.step(w, &a); {d} {go} }}'); continue
             K = f'Key::{n}{"(k)" if ks else ""}'; Kc = f'Key::{n}{"(k.clone())" if ks else ""}'
             get = f'let Some(m) = self.{n}.get_mut(&k) else {{ return }};' if ks and m['new'] is None else f'let m = self.{n}.entry(k.clone()).or_insert_with(|| {P}::new({m["new"]}));' if ks else f'let m = &mut self.{n};'
-            arms.append(f'            Event::{n}({kp}a) => {{ let w = &self.w; {get} m.step(w, &a); if m.owes() {{ self.talk({Kc}, next, out); }} else {{ self.due.insert({K}); }} }}')
+            arms.append(f'            Event::{n}({kp}a) => {{ {"if self.due.remove(&" + Kc + ") { self.talk(" + Kc + ", next, out); } " if getattr(w, "prompt", False) else ""}let w = &self.w; {get} m.step(w, &a); if m.owes() {{ self.talk({Kc}, next, out); }} else {{ self.due.insert({K}); }} }}')
             end = f'if *m == {P}::new({m["new"]}) {{ self.{n}.remove(&k); }}' if ks and m['new'] is not None else ''
             talk.append(f'            {K} => {{ let w = &self.w; {f"let Some(m) = self.{n}.get_mut(&k) else {{ return }};" if ks else f"let m = &mut self.{n};"} {d} {end} {go} }}')
         for n, (ps, _) in w.events.items():
