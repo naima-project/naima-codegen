@@ -1,0 +1,98 @@
+"""What a wiring may say when everything decided is a model's (docs/small.md, "A strict wiring").
+
+A strict wiring names machines, binds each effect to one call of another module, routes what a machine says to what
+another hears, and shows functions that tell an event and give what a machine answers. It holds no variable of its own,
+decides nothing and computes nothing: a condition, a list made from another, a sum, a loop that is not one call for each
+of a machine's values, a function with a body: each is a rule outside the models, and is reported here.
+
+`python3 strict.py <folder>...`: each line of each wiring under the folders that breaks this, and their count by file.
+`--count`: the counts only. Exit status 1 when there is any.
+"""
+import sys, os, re
+
+KEYS = ('effect', 'hold', 'public', 'uses', 'on', 'foreign', 'default', 'object', 'of', 'pure', 'trait', 'impl', 'macro',
+        'waits', 'time', 'rust', 'shared', 'wait', 'arrives', 'case', 'shell', 'pub', 'models', 'import', 'sort', 'table',
+        'given', 'prim', 'change', 'event', 'output', 'alias', 'prompt', 'driven', 'shape', 'question', 'fun', 'include', 'under')
+COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bfor\b', 'a list made from another'),
+           (r'(?<![-<>=!])\s[-+*/]\s(?!>)', 'arithmetic'), (r'#\w|#\[|#\(', 'a count'), (r'\bsum_of\(|\bmost_of\(|\bleast_of\(', 'a sum'),
+           (r'\blet\b', 'a value worked out'), (r'&&|\|\||!=|==|<=|>=|\s<\s|\s>\s', 'a comparison'), (r'\+\+', 'lists joined'),
+           (r'\bnth\(|\bfront\(|\blast_of\(|\bfixed\(|\bnarrow\(|\bunhex\(|\bhex\(', 'a value taken apart')]
+ASSIGN = re.compile(r'(?:^|;|->)\s*(\w+)(?:\[[^\]]*\])?\s=\s(?!=)')
+
+def lines(path):
+    text = open(path).read()
+    d = os.path.dirname(path)
+    while re.search(r'(?m)^include ', text): text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)
+    text = re.sub(r'%[^\n]*', '', text)
+    return [l.strip() for l in re.sub(r'\n[ \t]+', ' ', text).split('\n') if l.strip()]
+
+def computes(t): return [why for p, why in COMPUTE if re.search(p, t)]
+
+def judge(l):
+    """Why this line is a rule outside the models, or None."""
+    if l.startswith('under '): l = l.split(': ', 1)[1]
+    k = l.split()[0]
+    if k in ('pure', 'models', 'import', 'rust', 'foreign', 'public', 'uses', 'shell', 'trait', 'impl', 'prompt', 'driven',
+             'alias', 'sort', 'event', 'output', 'prim', 'change', 'shared', 'include'): return None
+    if k == 'given': return None if re.match(r'given time\b', l) else 'a variable of the wiring'
+    if k == 'table': return 'a table of the wiring'
+    if k == 'question': return 'a question worked out in the wiring'
+    if k == 'macro': return 'clauses named in the wiring'
+    if k in ('object', 'of'): return 'a type with behaviour of its own' if k == 'object' else None
+    if k == 'default': return 'a value worked out in the wiring'
+    if k == 'on': return 'a function with a body'
+    if k == 'fun':
+        body = l.split('=', 1)[1].strip() if '=' in l else ''
+        return None if re.fullmatch(r'-?\d+|true|false|"[^"]*"|[A-Z_][A-Z0-9_:]*', body) else 'a function with a body'
+    if k in ('wait', 'arrives', 'case'): return None
+    if k == 'time': return None if ' by ' in l and not computes(l.split(' by ', 1)[1]) else 'the time worked out'
+    if k == 'waits': return 'a wait on a variable of the wiring'
+    if k == 'hold':
+        v = l.split(' = ', 1)[1] if ' = ' in l else ''
+        return 'a held value worked out' if v and computes(v) else None
+    if k == 'effect':
+        if re.match(r'effect [^=]*?\) ?(?::[^=]*)?= ', l) or re.match(r'effect \w+(?::[^=]*)? = ', l): return 'an effect worked out in the wiring'
+        by = l.split(' by ', 1)[1] if ' by ' in l else ''
+        c = computes(by)
+        return f'an effect whose call works out its arguments ({", ".join(c)})' if c else None
+    if k == 'pub':
+        cs = [c.strip() for c in re.split(r'\s\|\s', l)[1:]]
+        bad = []
+        for c in cs:
+            ck = c.split()[0] if c else ''
+            if ck in ('let', 'unless', 'count', 'text', 'gate', 'first', 'call', 'host', 'keep', 'put', 'do', 'each', 'all', 'any', 'stir', 'as'): bad.append(f'`{ck}`')
+            elif computes(c) or ASSIGN.search(c): bad.append(f'`{ck}` works out ({", ".join(computes(c)) or "an assignment"})')
+        return 'a function that ' + '; '.join(bad) if bad else None
+    if k == 'shape': return 'a shape worked out in the wiring'
+    if '->' in l or re.match(r'\w+(\(.*?\))? = \w+ ->', l):
+        rhs = l.split('->', 1)[1]
+        why = computes(l.replace('->', ' '))
+        if ASSIGN.search(rhs): why.append('a variable set')
+        if re.search(r'\bfor \w+(?:, \w+)* in [^;]*\bfor\b', rhs) or re.search(r'\bfor \(', rhs): why.append('a loop over what was worked out')
+        if re.search(r'\bthen\b', rhs) and re.search(r'\bthen \w+\([^)]*[\[#]', rhs): why.append('a later event worked out')
+        return 'a route that decides or computes: ' + ', '.join(dict.fromkeys(why)) if why else None
+    if re.match(r'\w+(\[.*?\])? = [\w.]+$', l): return None      # a machine
+    return 'not a line a strict wiring has'
+
+def files(roots):
+    for r in roots:
+        for d, _, fs in os.walk(r):
+            if 'generated' in d.split(os.sep): continue
+            for f in fs:
+                if f.endswith('.txt') and f not in ('breaks.txt', 'faces.txt', 'replaces.txt', 'NEXT.txt') and (f == 'wiring.txt' or open(os.path.join(d, f)).read().lstrip().startswith(('%', 'shell', 'pure', 'models', 'import', 'rust', 'hold', 'effect', 'pub', 'fun', 'on ', 'given', 'event', 'object', 'trait', 'foreign', 'uses', 'public'))):
+                    yield os.path.join(d, f)
+
+def main(args):
+    count = '--count' in args; roots = [a for a in args if not a.startswith('--')]
+    seen, total = set(), 0
+    for p in sorted(files(roots)):
+        if os.path.basename(p) != 'wiring.txt' and any(open(q).read().find(f'include {os.path.basename(p)}') >= 0 for q in files([os.path.dirname(p)]) if q != p): continue
+        bad = [(l, why) for l in lines(p) if (why := judge(l))]
+        total += len(bad)
+        print(f'{len(bad):5}  {p}')
+        if not count:
+            for l, why in bad: print(f'       {why}: {l[:150]}')
+    print(f'{total:5}  in all')
+    return 1 if total else 0
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

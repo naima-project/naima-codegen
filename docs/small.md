@@ -104,3 +104,10 @@ machines. With `into h[k]` its handle is held; otherwise it runs to its end.
 
 `small/crate.py <wirings> <generated> <prefix>` writes the module of each wiring and the root of the crate from `crate.txt`: what it shows, its
 error, its tests. The clauses are at the top of `small/crate.py`.
+
+## A strict wiring
+
+`small/strict.py <folder>...` lists every line of a wiring that is a rule outside the models: a variable or a table of the
+wiring, a condition, a list made from another, a sum, a comparison, a function with a body, an effect or a `pub` that
+works something out. A strict wiring only names machines, binds each effect to one call of another module, routes what a
+machine says to what another hears, and shows functions that tell an event and give what a machine answers; its count is 0.
