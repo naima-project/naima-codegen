@@ -17,11 +17,13 @@ def commas(s):                                                  # what lies betw
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None
         text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own
         text = re.sub(r'%[^\n]*', '', text)
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
+            cfg = None
+            if l.startswith('under '): cfg, l = l[6:].split(': ', 1)      # under CFG: on .. | op(..) = ..: only in a build made so
             k = l.split()[0]; op = None
             if k == 'effect' and ' by ' in l and re.search(r'::|\w\]?\.\w+\(|\)[!?]|\bcaught\b|\binto\b', l.split(' by ', 1)[1]): l, op = l.split(' by ', 1)
             if k == 'effect' and (m := re.search(r' (?=drops \w|fails )', l)): l, op = l[:m.start()], l[m.end():]       # ... drops h[k], i[k]: let go of; ... fails E: what was called ends with that
@@ -36,7 +38,7 @@ class Wire:
                 for x in names: w.rust.setdefault(x, (x, ''))
                 continue
             if k == 'on':                                       # on Type name(me, args) -> T = term: what a type is asked; on . name(..): asked of nobody; on Type const X: T = value
-                m = re.match(r'on (\S+) (?:const (\w+): (.*?) = (.*)|(\w+)\((.*?)\) -> (.*?) = (.*))$', l); w.ons.append(m.groups()); continue
+                m = re.match(r'on (\S+) (?:const (\w+): (.*?) = (.*)|(\w+)\((.*?)\) -> (.*?) = (.*))$', l); w.ons.append(m.groups()); w.under[len(w.ons) - 1] = cfg; continue
             if k == 'foreign':                                  # foreign path::Name = A(n) | B | C{x, y}: a type of another module, taken apart and made here
                 q, _, cs = l[8:].partition(' = '); q, _, as_ = q.partition(' as '); n = as_ or q.split('::')[-1]; w.rust[n] = (q, '')       # ... as N: its constructors are N_A
                 for c in cs.split(' | '):
@@ -47,12 +49,13 @@ class Wire:
             if k == 'object':                                   # object Name<..>(field: T, ..) [derives]: what holds things of other modules; of A, B as Trait: each op(args) = term that follows is done by both
                 m = re.match(r'object (\w+)(<.*?>)?\((.*)\)(?: \[(.*)\])?$', l); w.objects[m[1]] = (m[2] or '', [[y.strip() for y in x.split(':', 1)] for x in commas(m[3])], m[4] or '', []); w.pubcon[m[1]] = (m[1], [x.split(':')[0].strip() for x in commas(m[3])] or None, len(commas(m[3]))); continue
             if k == 'of': m = re.match(r'of (.*?)(?: as (\w+))?$', l); w.of = None if m[1] == '.' else ([x.strip() for x in m[1].split(',')], m[2]); continue
-            if w.of and (m := re.match(r'(\w+)\((.*?)\)(?: -> (.*?))? = (.*)$', l)): [w.objects[x][3].append((w.of[1],) + m.groups()) for x in w.of[0]]; continue
+            if w.of and (m := re.match(r'(\w+)\((.*?)\)(?: -> (.*?))? = (.*)$', l)): [w.objects[x][3].append((w.of[1],) + m.groups() + (cfg,)) for x in w.of[0]]; continue
             if l == 'pure': w.pure = True; continue                 # no machines: functions and types only
             if k == 'trait': n, *b = [x.strip() for x in l[6:].split(' | ')]; w.traits[n.split()[0]] = (n.split()[1:], b); continue
             if k == 'impl': w.into = l[4:].strip(); continue       # what follows is of that trait
             if k == 'macro': a, *b = [x.strip() for x in l[6:].split(' | ')]; w.macros[a] = b; continue       # macro name | clause | ..: what that clause of a function stands for
             if k == 'waits' and len(l.split()) == 2 and l.split()[1] in w.given: w.waits = l.split()[1]; continue     # something is to be done while this holds something
+            if k == 'time' and ' = ' in l: w.time = 'term ' + l.split(' = ', 1)[1]; continue
             if k == 'time' and ' by ' in l: w.time = l.split(' by ', 1)[1]; continue
             if k == 'rust':
                 n, r = l[5:].split('=', 1); r, _, as_ = r.partition(' as '); w.rust[n.strip()] = (r.strip(), as_.strip())
@@ -245,6 +248,7 @@ class Wire:
             if x in w.tables: return f'{w.W}.{x}.clone()'          # a table, gone through: its keys with what each has
             if x in w.given or x in w.funs: return f'{w.W}.{rn(x)}()'
             c = w.cons(x, at)
+            if not c and x in w.holds and not w.holds[x][0] and w.holds[x][2]: return f'self.{x}.clone()'
             if not c: raise NameError(x)
             return f'{w.path(c[0], c[1])}::{rn(x)}'
         if k == 'all':
@@ -264,6 +268,7 @@ class Wire:
             if f in w.holds: return f'(self.{f})({", ".join(w.arg(x, env) for x in a)})'       # a function that is held
             return f'{f}({", ".join(w.arg(x, env) for x in a)})' + '?' * (f in w.fails)         # one of fun.rs, or of `on .`
         if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
+        if k == 'each' and e[1] == 'none': return f'move || {w.val(e[2], env)}'
         if k == 'each': return f'|{rn(e[1])}| {w.val(e[2], set(env) | {e[1]})}'
         if k == 'own': return w.val(e[1], env)
         if k == 'found': return f'{w.W}.{e[1]}.get(&{w.key(e[2], env)}).into_iter().cloned().collect::<Vec<_>>()'
@@ -273,6 +278,7 @@ class Wire:
             v, how = (f'{e[1]}({", ".join(w.arg(x, env) for x in e[2])})', e[3]) if k == 'path' else (f'{w.on_(e[1], env)}.{rn(e[2])}({", ".join(w.arg(x, env) for x in e[3])})', e[4])
             return v + how if not how.startswith(' but ') else f'match {v} {{ Ok(x) => vec![x], Err(e) if e.kind() == std::io::ErrorKind::{how[5:]} => vec![], Err(e) => return Err(e.into()) }}'
         if k == 'dot' and e[2].isdigit(): return f'{w.ref(e[1], env)}.{e[2]}.clone()'
+        if k == 'dot' and e[1][0] == 'id' and e[2] in w.objof.get(e[1][1], ()): return f'{rn(e[1][1])}.{rn(e[2])}.clone()'
         if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
         if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now?
             _, n, ks, a, args = e; m = w.m[n]; act = w.act(e, env); W = w.W.replace('self.', '&self.') if w.W != 'w' else 'w'
@@ -578,23 +584,23 @@ impl Joined {{
                 if ret[0] == '&' and 'static' not in ret or ret.startswith('Option<&'): f = f'#[must_use] pub fn {rn(n)}({", ".join(sig)}) -> {ret} {{ let me = self; {w.ref(w.all(Toks(body)), env)}{".as_ref()" * (ret[0] == "O")} }}'
                 if ret == "&'static str": f = f.replace('.to_string()', '')
             o.append(f if ty == '.' else f'impl {ty} {{ {f} }}')
-        return [w.lean(x) for x in o]
+        return [(f'#[cfg({w.under[i]})] ' if w.under.get(i) else '') + w.lean(x) for i, x in enumerate(o)]
     def lean(w, x): return x if re.search(r'\bw\.(?!default)', x) else x.replace('let w = &World::default(); ', '')
     def objs(w):
         o = []
         for n, (g, fs, ds, ms) in w.objects.items():
-            o.append((f'#[derive({", ".join(ds.split())})]\n' if ds else '') + f'pub struct {n}{g}' + (f' {{ {", ".join(f"{f}: {t}" for f, t in fs)} }}' if fs else ';'))
+            o.append((f'#[derive({", ".join(ds.split())})]\n' if ds else '') + f'pub struct {n}{g}' + (f' {{ {", ".join(f"pub(crate) {f}: {t}" for f, t in fs)} }}' if fs else ';'))
             use = re.sub(r'(\w+): [^,>]+', r'\1', g)
             for tr in dict.fromkeys(m[0] for m in ms):
                 o.append(f'impl{g} {tr + " for " if tr else ""}{n}{use} {{')
-                for t, f, ps, ret, body in ms:
+                for t, f, ps, ret, body, cfg in ms:
                     if t != tr: continue
-                    if tr: sig = next(x for x in w.traits[tr][1] if re.match(rf'(mut )?{f}\(', x)); m = re.match(r'(mut )?\w+\((.*?)\)(?=\s*(?:->|$))\s*(?:-> (.*?))?(?: = .*)?$', sig); me, ps, ret = '&mut self' if m[1] else '&self', m[2], m[3] or ''
+                    if tr in w.traits: sig = next(x for x in w.traits[tr][1] if re.match(rf'(mut )?{f}\(', x)); m = re.match(r'(mut )?\w+\((.*?)\)(?=\s*(?:->|$))\s*(?:-> (.*?))?(?: = .*)?$', sig); me, ps, ret = '&mut self' if m[1] else '&self', m[2], m[3] or ''
                     else: me = '&self' if re.match(r'(mut )?me\b', ps) else ''; me = me.replace('&', '&mut ') if ps.startswith('mut me') else me; ps = re.sub(r'^(mut )?me(, )?', '', ps)
                     w.fields = tuple(x for x, _ in fs) if me else (); env = {'me'} if me else set(); w.tenv = {}; go = ['let me = &*self;'] if me else []
                     for p in commas(ps):
-                        x, y = [z.strip() for z in p.split(':', 1)]; env.add(x); w.tenv[x] = ('List', None) if y.startswith('&[') and ';' not in y else None
-                        if not y.startswith('&') and ' ' not in y and y in ('u64', 'usize', 'bool', '[u8; 32]'): go.append(f'let {x} = &{x};')
+                        x, y = [z.strip() for z in p.split(':', 1)]; env.add(x); w.objof[x] = [a for a, _ in w.objects[y[1:]][1]] if y[1:] in w.objects else (); w.tenv[x] = ('List', None) if y.startswith('&[') and ';' not in y else None
+                        if not y.startswith('&') and ' ' not in y and y in ('u64', 'usize', 'u32', 'bool', '[u8; 32]'): go.append(f'let {x} = &{x};')
                     for a_, b_ in w.macros.items(): body = re.sub(rf'\b{a_}\b(?=\.)', lambda m: b_[0], body)
                     body, _, ex = body.partition(' except '); *st, last = [x.strip() for x in body.split(' ; ')]; res = (ret or '').startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret
                     if inner == '()' or not ret: st, last = st + [last], None
@@ -606,7 +612,7 @@ impl Joined {{
                         if ex: pt, _, y = ex.partition(' = '); v = f'match {v.rstrip("?")} {{ Ok(x) => x, Err({pt}) => return Ok({w.val(w.all(Toks(y)), env)}), Err(e) => return Err(e.into()) }}'
                         v = f'({v}).into_iter().next()' if inner.startswith('Option<') else w.out_to(inner, v)
                     else: v = '()'
-                    o.append(f'    {"" if tr else "pub "}fn {f}({", ".join(([me] if me else []) + [p for p in commas(ps)])}){" -> " + ret if ret else ""} {{ let w = &World::default(); {" ".join(go)} {f"Ok({v})" if res else v} }}')
+                    o.append(f'    #[cfg({cfg})]' if cfg else ''); o.append(f'    {"" if tr else "pub "}fn {f}({", ".join(([me] if me else []) + [p for p in commas(ps)])}){" -> " + ret if ret else ""} {{ let w = &World::default(); {" ".join(go)} {f"Ok({v})" if res else v} }}')
                 o.append('}')
         w.fields = (); return [w.lean(x) for x in o]
     def held(w, x, env):                                        # a held thing, if x is one: its name and key

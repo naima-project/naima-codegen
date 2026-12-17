@@ -237,3 +237,6 @@ pub fn each_of<T: IntoIterator, E>(r: Result<T, E>) -> Vec<T::Item> { r.into_ite
 pub fn parts_of(t: &str, by: &str) -> Vec<String> { t.split(by).map(str::to_owned).collect() }
 pub fn wider(n: &u64) -> u128 { u128::from(*n) }
 pub fn drawn_out<T: IntoIterator>(l: Vec<T>) -> Vec<T::Item> { l.into_iter().flatten().collect() }
+pub fn number_of(t: &str) -> Vec<u64> { t.parse().into_iter().collect() }
+pub fn number32(k: &u64) -> Vec<u32> { u32::try_from(*k).into_iter().collect() }
+pub fn all_well<T, E>(l: impl IntoIterator<Item = Result<T, E>>) -> Result<Vec<T>, E> { l.into_iter().collect() }
