@@ -291,6 +291,7 @@ class Wire:
         return r
     # ---- the files
     def ty(w, t):
+        if isinstance(t, tuple) and t[0] == 'fun': return f'Fun<{w.ty(t[1][0])}, {w.ty(t[2][1])}>' if isinstance(t[2], tuple) and t[2][0] == 'FSet' else f'Val<{w.ty(t[1][0])}, {w.ty(t[2])}>'
         if isinstance(t, tuple): return {'FSet': 'BTreeSet', 'List': 'Vec'}[t[0]] + f'<{w.ty(t[1])}>'
         if t in ('Bool', 'Nat'): return {'Bool': 'bool', 'Nat': 'u64'}[t]
         if t in w.rust or t in w.sorts.sorts: return t
