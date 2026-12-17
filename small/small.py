@@ -673,7 +673,7 @@ pub fn from_<'a, T: Ord>(s: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a 
 pub fn from_meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; from_(a, x).filter(move |y| b.contains(*y)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
-''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'queue.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'peaks.rs')).read()
+''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'queue.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'peaks.rs')).read() + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ordered.rs')).read()
 
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
