@@ -94,7 +94,7 @@ def main(folders):
         spec = open(d+'/spec.mcrl2').read(); sorts = re.split(r'(?:^|\n)(?=act |proc |init )', open(d+'/world.mcrl2').read())[0]
         for a in re.findall(r'\bsome_(\w+)(?=[,:])', sorts): spec = re.sub(r'(sum (\w+): List\(\w+\) \. )(?=(?:\w+ -> )?' + a + r'\()', lambda x: f'{x[1]}({x[2]} in some_{a}) -> ', spec)
         cons = {c: fs for cs in g.structs.values() for c, fs, _ in cs}
-        code = re.sub(r'\$state<[^>]*>\(', '(', g.module())
+        code = re.sub(r'\$state<[^>]*>\(', '(', g.module()).replace('import { untrack } from "svelte";', 'const untrack = <T>(f: () => T): T => f();')
         wt = TS.__new__(TS); wt.folder, wt.name = d, n + ' world'; wt.m = g.w; wt.w = small.Model(); wt.gen = small.Gen(g.w, g.w); wt.says, wt.opens, wt.structs = {}, {}, g.structs
         used = [f for f in g.w.maps if any(f in u for u in g.used())]
         world = 'import { eq, has, set, union, minus, meet, tagOf } from "./small-runtime.ts";\ntype World = any;\n' + '\n'.join(wt.maps()) if used else 'export {};\n'

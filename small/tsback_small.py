@@ -6,7 +6,8 @@
 
 Each process named in <folder>/faces.txt becomes a class of the shape the "ui" stance's store expects: a read-only `view`
 of its state ($state), `allowed(event)`, and one method per input (an action the process does not say). What it says
-goes to the outputs passed to it; what follows an input happens in the same call (the state first, then what
+goes to the outputs passed to it; an input asks nothing of whoever watches the view (it runs untracked: an effect that calls one is not
+run again by what it changed), and what follows it happens in the same call (the state first, then what
 was said, in its order, so that an output may call the machine again), and what the machine says unasked
 (a summand that begins with something it says) is said before the call returns, until nothing more is to be said.
 Maps of spec.mcrl2 become functions; maps and sorts only world.mcrl2 declares are the program's: a sort is a string, a
@@ -256,7 +257,7 @@ class TS:
         L.append(f'  constructor(outputs: {O}, start?: Partial<{S}>, world?: World) {{')
         L.append(f'    const w = (world ?? {{}}) as World; this.#w = w; this.#o = outputs;')
         L.append(f'    this.#s = {{ ...{iv or "{}"}, ...start }} as {S};')
-        L.append('    this.#settle(); this.#flush();\n  }')
+        L.append('    untrack(() => { this.#settle(); this.#flush(); });\n  }')
         L.append(f'  /** The state, read only. */\n  get view(): Readonly<{S}> {{ return this.#s; }}')
         # allowed
         L.append(f'  /** Whether the event may happen now. */\n  allowed(e: {I}): boolean {{')
@@ -273,12 +274,12 @@ class TS:
         L.append('    return false;\n  }')
         for a, bs in ins.items():
             args = [f'a{i}: {g.ty(t)}' for i, t in enumerate(sig(a))]
-            L.append(f'  {a}({", ".join(args)}): boolean {{')
+            L.append(f'  {a}({", ".join(args)}): boolean {{ return untrack(() => {{')
             L.append('    const w = this.#w; void w;')
             for b in bs:
                 code = g.match(b, [f'a{i}' for i in range(len(args))], state, lambda env, b=b: g.cont(b[3], env, P, ps) + ['this.#settle();', 'this.#flush();', 'return true;'])
                 L += ['    ' + x for x in code]
-            L.append('    return false;\n  }')
+            L.append('    return false;\n  }); }')
         # what it may say at any time and comes back unchanged (a summand that says and returns to the same state): the
         # program's to call when it has something to say, never said by itself, so that settling ends
         def still(b):
@@ -288,12 +289,12 @@ class TS:
             return not any('this.#s =' in x or 'this.#q.' in x for x in code)
         idle = [b for b in outs if still(b)]; outs = [b for b in outs if not still(b)]
         for a in dict.fromkeys(b[2][1] for b in idle):
-            L.append(f'  /** Says {a} now, where the model lets it be said at any time. */\n  {a}Now(): boolean {{')
+            L.append(f'  /** Says {a} now, where the model lets it be said at any time. */\n  {a}Now(): boolean {{ return untrack(() => {{')
             L.append('    const w = this.#w; void w;')
             for b in idle:
                 if b[2][1] != a: continue
                 L += ['    ' + x for x in g.match(b, None, state, lambda env, b=b: g.say(b[2], env) + ['this.#flush();', 'return true;'])]
-            L.append('    return false;\n  }')
+            L.append('    return false;\n  }); }')
         # what was said is told once the state is the one after it, in order: an output may call the machine again
         if said: L.append('  #flush(): void {\n    if (this.#saying) return;\n    this.#saying = true;\n    try { while (this.#q.length > 0) { const [n, a] = this.#q.shift()!; (this.#o[n] as (...a: unknown[]) => void)(...a); } } finally { this.#saying = false; }\n  }')
         else: L.append('  #flush(): void {}')
@@ -358,7 +359,7 @@ class TS:
         raise SyntaxError(f'{g.name}: {P}: no next state')
     def module(g):
         L = [f'// GENERATED from spec/screens/{g.name} by naima-codegen\'s small TypeScript back end: do not edit.',
-             '/* eslint-disable */', 'import { eq, has, set, union, minus, meet, tagOf } from "./small-runtime.ts";', 'void eq; void has; void set; void union; void minus; void meet; void tagOf;', '']
+             '/* eslint-disable */', 'import { untrack } from "svelte";', 'import { eq, has, set, union, minus, meet, tagOf } from "./small-runtime.ts";', 'void untrack; void eq; void has; void set; void union; void minus; void meet; void tagOf;', '']
         for s, cs in g.structs.items():
             if s in g.m.sorts: L.append(g.sortdecl(s, cs))
         L.append(g.world())
