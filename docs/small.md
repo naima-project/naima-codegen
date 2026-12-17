@@ -115,3 +115,7 @@ machine says to what another hears, and shows functions that tell an event and g
 `answer m.a(x, y) [= term]` in a `pub`: what the function gives is what machine `m` says as `a` while it is called (the
 first; `answers`: all, in order), made into the function's type by the term (constructors and conversions only). No
 variable of the wiring holds it: the generator writes the one it needs.
+
+A wiring asks a machine's model a question by calling one of its maps on what the machine holds, `m.f(m.x)`: the
+answer is worked out by the model's own equations. A line `asks f g` in the model's faces.txt makes small.py write
+those maps even where it would write them inline.

@@ -27,7 +27,7 @@ def answered(ls):                                               # a function's a
             i += 1; n = f'answer_{i}'; many = a[1] == 'answers'; ps = [x.strip() for x in (a[4] or 'x').split(',')]
             t = inner[4:-1] if many and inner.startswith('Vec<') else inner[7:-1] if inner.startswith('Option<') else inner
             more += [f'rust Answer{i} = {t}', f'given {n}: List(Answer{i})', f'{a[2]}.{a[3]}({", ".join(ps)}) -> {n} = {n} ++ [{a[5] or (ps[0] if len(ps) == 1 else "(" + ", ".join(ps) + ")")}]']
-            resets.append(f'tell {n} = []'); ends.append(f'take {n}' if many else f'give {n}' if inner.startswith(('Option<', 'Vec<')) else f'give nth({n}, 0)')
+            resets.append(f'tell {n} = []'); ends.append(f'take {n}' if many else f'give {n}' if inner.startswith(('Option<', 'Vec<')) else f'give nth({n}, 0)' if ret.startswith('Result<') else f'give first_or_default({n})')      # no answer: the type's own default
         out.append(head + (f' -> {ret}' if ret else '') + ' | ' + ' | '.join(resets + keep + ends))
     return more + out
 class Wire:
@@ -188,6 +188,7 @@ class Wire:
         elif x == 'inside': a = ('inside', w.un(t))             # what a shared thing holds, looked into where it is
         elif x == 'by' and t.peek(1) == ':': n = t.next(); t.next(); return ('each', n, w.term(t))     # by x: term: a function
         elif x == 'let': n = t.next(); t.want('='); t.let_ = getattr(t, 'let_', 0) + 1; v = w.term(t); t.let_ -= 1; t.want('in'); return ('let', n, v, w.term(t))
+        elif x in w.m and t.peek() == '.' and t.peek(2) == '(' and t.peek(1) in w.m[x]['gen'].m.maps and t.peek(1) not in w.m[x]['pars']: t.next(); f = t.next(); t.want('('); a = ('mod', w.m[x]['mo'], f, w.args(t))      # a question its model answers: one of its maps
         elif x in w.m and t.peek() in ('[', '.'): t.i -= 1; a = ('read',) + w.ev(t)[1:]
         elif x in w.mods and t.peek() == '.': t.next(); f = t.next(); t.want('('); a = ('mod', x, f, w.args(t))
         elif x in w.holds and w.holds[x][0] and t.peek() == '[': t.next(); a = ('hold', x, w.args(t, ']'))

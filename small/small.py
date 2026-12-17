@@ -193,6 +193,7 @@ class Gen:
     begin, changes = {}, set()
     def free(g, x, e): return x in free(e)
     def __init__(g, m, w, own=False):
+        g.asked = set()                                         # maps the program asks (a line `asks f g` in faces.txt): written even when inlined
         g.m, g.w, g.own = m, w, own; g.con, g.proj, g.rec = {}, {}, {}
         for mod in (w, m):
             for s, d in mod.sorts.items():
@@ -444,7 +445,7 @@ class Gen:
         for f, t in mod.maps.items():
             if f not in mod.eqns: continue
             ats, rt = ([], t) if t[0] != 'fun' else (t[1], t[2]); q = mod.eqns[f]
-            if not method and len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and f not in free(q[0][2]): continue
+            if not method and f not in g.asked and len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and f not in free(q[0][2]): continue
             pt = lambda a: f'&[{g.ty(g.res(a)[1])}]' if g.islist(g.res(a)) else f'&{g.ty(a)}'
             if not method and g.fold(f): continue
             if not method and (l := g.gather(f, ats, rt, pt) or inplace.scan(g, f, ats, rt, pt)): out.append(l); continue
@@ -730,6 +731,7 @@ pub fn main() {{
     println!("des (0,{{}},{{}})", lines.len(), ids.len()); for l in lines {{ println!("{{l}}"); }}
 }}
 """
+def asks(path): return {x for l in open(path) if l.startswith('asks ') for x in l.split('%')[0].split()[1:]}      # the maps the program asks
 def begins(path): return dict(l.split('%')[0].split()[1:3] for l in open(path) if l.startswith('begin '))
 def faces(path):
     r = {}
@@ -740,5 +742,5 @@ def faces(path):
 def load(d, world='world.mcrl2'):
     m = Model().read(open(d+'/spec.mcrl2').read()); w = Model().read(re.split(r'\n(?=act |proc |init )', open(d+'/'+world).read())[0]); return m, w
 def main(d, out):
-    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
+    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); g.asked = asks(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
 if __name__ == '__main__': main(*sys.argv[1:3])

@@ -215,6 +215,7 @@ pub fn unhex(t: &str) -> Vec<u8> { if t.len() % 2 != 0 || !t.bytes().all(|b| mat
 /// Each more than the one before.
 pub fn rising<T: Ord>(l: &[T]) -> bool { l.is_sorted_by(|a, b| a < b) }
 pub fn all_of<T: Clone>(l: &[T]) -> Vec<T> { l.to_vec() }
+pub fn first_or_default<T: Clone + Default>(l: &[T]) -> T { l.first().cloned().unwrap_or_default() }
 pub fn nothing<T>() -> Option<T> { None }
 pub fn only<T: Clone>(x: &T) -> Option<T> { Some(x.clone()) }
 pub fn list_of<T: Clone>(x: &Option<T>) -> Vec<T> { x.iter().cloned().collect() }
