@@ -211,7 +211,7 @@ class Gen:
         if isinstance(t, str): return {'Bool': 'bool', 'Nat': 'u64', 'Pos': 'u64'}.get(t, t)
         if t[0] == 'FSet': return f'BTreeSet<{g.ty(t[1])}>'
         if t[0] == 'List': return f'Vec<{g.ty(t[1])}>'
-        if t[0] == 'fun': return f'Fun<{g.ty(t[1][0])}, {g.ty(g.res(t[2])[1])}>'
+        if t[0] == 'fun': r = g.res(t[2]); return f'Fun<{g.ty(t[1][0])}, {g.ty(r[1])}>' if isinstance(r, tuple) and r[0] == 'FSet' else f'Val<{g.ty(t[1][0])}, {g.ty(r)}>'
         raise TypeError(str(t))
     def args(g, t): return [] if t is None else t[1] if t[0] == 'prod' else [t]
     # the type of an expression, None when only its surroundings say it
@@ -277,7 +277,7 @@ class Gen:
             return f'BTreeSet::from([{", ".join(g.own_(x, v, t[1]) for x in e[1])}])'
         if k == 'list': return f'vec![{", ".join(g.own_(x, v, t[1]) for x in e[1])}]'
         if k == 'lam':                                        # only a constant function, at the start
-            return 'Fun::new()'
+            return 'Default::default()'
         if k == 'upd': return f'{g.own_(e[1], v, t)}.set({g.own_(e[2], v, t[1][0])}, {g.own_(e[3], v, t[2])})'
         if k == 'app':
             f, a = e[1], e[2]
@@ -311,7 +311,7 @@ class Gen:
     # a reference to a value of type t
     def ref(g, e, v, t=None):
         e = g.inline(e); t = g.res(t) if t else g.of(e, v)
-        if g.copy(t) and not (e[0] == "app" and e[1] in ("head", "rhead", *g.proj) and e[1] not in v): return f"&({g.own_(e, v, t)})" if not (e[0] == 'id' and e[1] in v) else f'&{v[e[1]][1]}'
+        if g.copy(t) and not (e[0] == "app" and e[1] in ("head", "rhead", *g.proj) and e[1] not in v) and not (e[0] == 'app' and e[1] in v): return f"&({g.own_(e, v, t)})" if not (e[0] == 'id' and e[1] in v) else f'&{v[e[1]][1]}'
         if e[0] == 'id' and e[1] in v: return f'{v[e[1]][2]}'
         if e[0] == 'app':
             f, a = e[1], e[2]
@@ -628,6 +628,17 @@ impl<K: Ord + Clone, V: Ord + Clone> Fun<K, V> {
     pub fn set(mut self, k: K, s: BTreeSet<V>) -> Self { self.put(k, s); self }
 }
 impl<K: Ord + Clone, V: Ord + Clone> Default for Fun<K, V> { fn default() -> Self { Self::new() } }
+/// A function that gives a value, the value's default but where something was put.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Val<K: Ord, V> { m: BTreeMap<K, V>, none: V }
+impl<K: Ord + Clone, V: Clone + Default + PartialEq> Val<K, V> {
+    pub fn new() -> Self { Val { m: BTreeMap::new(), none: V::default() } }
+    pub fn at(&self, k: &K) -> &V { self.m.get(k).unwrap_or(&self.none) }
+    pub fn keys(&self) -> impl Iterator<Item = &K> { self.m.keys() }
+    pub fn put(&mut self, k: K, x: V) { if x == self.none { self.m.remove(&k); } else { self.m.insert(k, x); } }
+    pub fn set(mut self, k: K, x: V) -> Self { self.put(k, x); self }
+}
+impl<K: Ord + Clone, V: Clone + Default + PartialEq> Default for Val<K, V> { fn default() -> Self { Self::new() } }
 /// Nothing in both; what is in both, looking from the smaller.
 pub fn apart<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; !a.iter().any(|x| b.contains(x)) }
 pub fn meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; a.iter().filter(move |x| b.contains(*x)) }
