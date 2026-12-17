@@ -327,6 +327,7 @@ class Gen:
     def iter(g, e, v, t=None):
         e = g.inline(e); t = t or g.of(e, v)
         if e[0] == 'op' and e[1] == '*' and e[3][0] == 'set' and e[2][0] != 'set': e = ('op', '*', e[3], e[2])   # the few are looked up in the many
+        if e[0] == 'op' and e[1] == '*' and e[2][:2] == ('op', '+') and g.plain(e[3], v): e = ('op', '*', e[3], e[2])   # a union is not built to be looked through
         if e[0] == 'op' and e[1] == '*' and all(g.plain(z, v) and not g.ours(z, v) for z in e[2:]): return f'meet({g.ref(e[2], v)}, {g.ref(e[3], v)})'
         if e[0] == 'op' and e[1] in '*-':
             x = g.new(); v2 = {**v, x: (t[1], f'(**{x})', f'(*{x})')} if not g.copy(g.res(t[1])) else {**v, x: (t[1], f'**{x}', f'*{x}')}
@@ -500,7 +501,7 @@ class Gen:
             if g.change(k, a, v, f'{guard} && {c}' if guard else c, now, late) and g.change(k, b, v, f'{guard} && !({c})' if guard else f'!({c})', now, late): return True
             del now[n[0]:], late[n[1]:]; return False
         if e[0] == 'op' and e[1] in '+-' and g.isset(tk):
-            if not g.change(k, e[2], v, guard, now, late) or k in free(e[3]): return False
+            if not g.change(k, e[2], v, guard, now, late): return False   # e[3] speaks of the value before: worked out before
             n = let(when(f'{g.iter(e[3], v, tk)}.cloned().collect::<Vec<_>>()', 'vec![]'))
             late.append(f'for y in {n} {{ {p}.{"insert(y)" if e[1] == "+" else "remove(&y)"}; }}'); return True
         if e[0] == 'upd':
