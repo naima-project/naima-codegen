@@ -190,3 +190,18 @@ pub fn runs_of(l: &[(u64, u64)]) -> Runs { Runs::of(l.iter().copied()) }
 pub fn beyond(a: &Runs, b: &Runs) -> bool { !a.minus(b).is_empty() }
 pub fn firsts(s: &Runs, n: &u64) -> Runs { s.both(&Runs::of([(0, *n)])) }
 pub fn zero<T: Default>() -> T { T::default() }
+/// Bytes: a whole number of them, the highest first; and of so many; as many as a fixed place takes, none when they are not as many.
+pub fn be(b: &[u8]) -> u64 { b.iter().fold(0, |n, x| n << 8 | u64::from(*x)) }
+pub fn le(b: &[u8]) -> u64 { b.iter().rev().fold(0, |n, x| n << 8 | u64::from(*x)) }
+pub fn as_be(n: &u64, k: &u64) -> Vec<u8> { n.to_be_bytes()[8 - *k as usize..].to_vec() }
+pub fn as_le(n: &u64, k: &u64) -> Vec<u8> { n.to_le_bytes()[..*k as usize].to_vec() }
+pub fn fixed<const N: usize>(b: &[u8]) -> [u8; N] { b.try_into().unwrap_or([0; N]) }
+pub fn nat<T: Copy + Into<u64>>(x: &T) -> u64 { (*x).into() }
+pub fn byte(n: &u64) -> u8 { *n as u8 }
+pub fn micros(n: &u64) -> std::time::Duration { std::time::Duration::from_micros(*n) }
+pub fn shared(b: &[u8]) -> Arc<Vec<u8>> { Arc::new(b.to_vec()) }
+pub fn flat<T: Clone>(l: &[Vec<T>]) -> Vec<T> { l.concat() }
+/// Each once, where it first is.
+pub fn once<T: Clone + Ord>(l: &[T]) -> Vec<T> { let mut s = BTreeSet::new(); l.iter().filter(|x| s.insert(*x)).cloned().collect() }
+pub fn sum_of(l: &[u64]) -> u64 { l.iter().sum() }
+pub fn unit() {}

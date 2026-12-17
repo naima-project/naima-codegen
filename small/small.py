@@ -14,7 +14,7 @@ import queues, counts, inplace
 TOK = re.compile(r"\s*(?:%[^\n]*\n)?\s*((?:[A-Za-z_][A-Za-z_0-9']*)|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S)")
 class Toks:
     def __init__(s, text):
-        text = re.sub(r'%[^\n]*', '', text); s.t = re.findall(r"[A-Za-z_][A-Za-z_0-9']*|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S", text); s.i = 0
+        text = re.sub(r'%[^\n]*', '', text); s.t = re.findall(r"\"[^\"]*\"|[A-Za-z_][A-Za-z_0-9']*|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S", text); s.i = 0
     def peek(s, k=0): return s.t[s.i+k] if s.i+k < len(s.t) else None
     def next(s): s.i += 1; return s.t[s.i-1]
     def got(s, x):
