@@ -25,6 +25,7 @@ class JS(ts.TS):
         return super().typeof(e, env)
 
 RUNTIME = ts.RUNTIME + '''
+const untrack = (f: any): any => f();        // nobody watches a machine here
 const fun = (d: unknown, m: any[]): any => ({ d, m });
 const at = (f: any, k: unknown): any => { const p = f.m.find((x: any) => eq(x[0], k)); return p ? p[1] : f.d; };
 const put = (f: any, k: unknown, v: unknown): any => fun(f.d, [...f.m.filter((x: any) => !eq(x[0], k)), ...(eq(v, f.d) ? [] : [[k, v]])].sort((a: any, b: any) => (key(a[0]) < key(b[0]) ? -1 : 1)));
@@ -33,7 +34,7 @@ const put = (f: any, k: unknown, v: unknown): any => fun(f.d, [...f.m.filter((x:
 def main(out, folders, module=False):
     t = RUNTIME
     for f in folders:
-        g = JS(f); code = re.sub(r'^(import .*|void eq;.*|/[/*] .*)$', '', g.module(), flags=re.M)
+        g = JS(f); code = re.sub(r'^(import .*|void \w+; void .*|/[/*] .*)$', '', g.module(), flags=re.M)
         t += f'const {g.name.replace("-", "_")} = (() => {{\n{code}\nreturn {{ {", ".join(g.says)} }};\n}})();\n'
     t = re.sub(r'\$state<\w+>\(', '(', re.sub(r'^export ', '', t, flags=re.M))
     js = subprocess.run(['node', '-e', 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>process.stdout.write(require("module").stripTypeScriptTypes(t)))'],
