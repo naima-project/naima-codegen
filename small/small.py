@@ -155,7 +155,7 @@ def body(t):
     return ('call', n, a)
 
 # ---- Rust
-BOOL, NAT = 'Bool', 'Nat'
+BOOL, NAT, WIDE = 'Bool', 'Nat', 'Wide'                     # sort Wide = Nat: a whole number of 128 bits, where a sum or a product passes 64; a Nat is widened where a Wide is wanted
 KW = {'in', 'type', 'move', 'match', 'use', 'loop', 'ref', 'box', 'where', 'self', 'mod', 'fn', 'as', 'final'}
 rn = lambda x: x + '_' if x in KW else x
 def flat(e, op='&&'): return flat(e[2], op) + flat(e[3], op) if e[0] == 'op' and e[1] == op else [e]
@@ -203,12 +203,13 @@ class Gen:
                         if r: g.rec[r] = (s, c, len(fs))
         g.fresh = 0
     def res(g, t):
-        while isinstance(t, str):
+        while isinstance(t, str) and t != WIDE:
             d = g.m.sorts.get(t) or g.w.sorts.get(t)
             if d is None or d[0] == 'struct': return t
             t = d
         return t
     def ty(g, t):                                              # a sort the world names keeps its name: the program may give its own type
+        if t == WIDE: return 'u128'
         if isinstance(t, str) and t in g.w.sorts and t not in g.m.sorts: return t
         t = g.res(t)
         if isinstance(t, str): return {'Bool': 'bool', 'Nat': 'u64', 'Pos': 'u64'}.get(t, t)
@@ -231,14 +232,14 @@ class Gen:
         if k == 'app':
             f = e[1]
             if f in v: return g.res(g.res(v[f][0])[2])
-            if f == 'if': return g.of(e[2][1], v) or g.of(e[2][2], v)
+            if f == 'if': return g.wider(e[2][1], e[2][2], v)
             if f in g.con: return g.con[f][0]
             if f in g.rec: return BOOL
             if f in g.proj:
                 s = g.of(e[2][0], v); return g.res([p for p in g.proj[f] if p[0] == s][0][3])
             if f in ('head', 'rhead'): return g.res(g.of(e[2][0], v)[1])
             if f == 'tail': return g.of(e[2][0], v)
-            if f == 'Int2Nat': return NAT
+            if f in ('Int2Nat', 'Nat2Pos'): return NAT
             t = g.m.maps.get(f) or g.w.maps.get(f)
             if t is None: raise NameError(f)
             return g.res(t[2])
@@ -250,9 +251,10 @@ class Gen:
             o = e[1]
             if o in ('&&', '||', '=>', '==', '!=', '<', '<=', '>', '>=', 'in'): return BOOL
             if o == '|>': return g.of(e[3], v) or ('List', g.of(e[2], v))
-            return g.of(e[2], v) or g.of(e[3], v)
+            return g.wider(e[2], e[3], v)
         raise TypeError(str(e))
-    copy = lambda g, t: t in (BOOL, NAT, 'Pos')
+    def wider(g, a, b, v): x, y = g.of(a, v), g.of(b, v); return WIDE if WIDE in (x, y) else x or y
+    copy = lambda g, t: t in (BOOL, NAT, WIDE, 'Pos')
     isset = lambda g, t: isinstance(t, tuple) and t[0] == 'FSet'
     islist = lambda g, t: isinstance(t, tuple) and t[0] == 'List'
     isfun = lambda g, t: isinstance(t, tuple) and t[0] == 'fun'
@@ -270,6 +272,7 @@ class Gen:
         t = g.res(t) if t else g.of(e, v)
         if t == BOOL: return g.yes(e, v)
         if k == 'num': return str(e[1])
+        if t == WIDE and k != 'op' and e[:2] not in (('app', 'if'), ('app', 'Int2Nat'), ('app', 'Nat2Pos')) and g.of(e, v) == NAT: return f'u128::from({g.own_(e, v, NAT)})'
         if k == 'id':
             x = e[1]
             if x in v: return v[x][1] if g.copy(t) else f'{v[x][1]}.to_vec()' if g.islist(t) else f'{v[x][1]}.clone()'
@@ -287,7 +290,7 @@ class Gen:
             if f in v: return f'{rcv(g.ref(e, v))}.clone()'
             if f == 'if': return f'if {g.yes(a[0], v)} {{ {g.own_(a[1], v, t)} }} else {{ {g.own_(a[2], v, t)} }}'
             if f in g.con: return f'{g.con[f][0]}::{rn(f)}({", ".join(g.own_(x, v, ft) for x, (_, ft) in zip(a, g.con[f][1]))})'
-            if f == 'Int2Nat': return g.own_(a[0], v, NAT)
+            if f in ('Int2Nat', 'Nat2Pos'): return g.own_(a[0], v, t)
             if f == 'tail': return f'{rcv(g.ref(a[0], v))}[1..].to_vec()'
             if f in g.proj or f in ('head', 'rhead'): r = g.ref(e, v); return f'*{r}' if g.copy(t) else f'{r}.to_vec()' if g.islist(t) else f'{r}.clone()'
             if f in g.m.maps and not g.own:
@@ -299,9 +302,9 @@ class Gen:
                 return f'({g.iter(s, v)}.count() as u64)' if g.isset(st) and s[0] == 'op' else f'({rcv(g.ref(s, v))}.len() as u64)'
         if k == 'op':
             o, a, b = e[1:]
-            if t == NAT:
-                if o == '-': return f'({g.own_(a, v)} - {g.own_(b, v)})'
-                return f'({g.own_(a, v)} {dict(div="/", mod="%").get(o, o)} {g.own_(b, v)})'
+            if t in (NAT, WIDE):
+                z = t if t == WIDE else None
+                return f'({g.own_(a, v, z)} {dict(div="/", mod="%").get(o, o)} {g.own_(b, v, z)})'
             if g.isset(t):
                 if o == '+': return f'{g.iter(a, v, t)}.chain({g.iter(b, v, t)}).cloned().collect::<BTreeSet<_>>()'
                 return f'{g.iter(e, v, t)}.cloned().collect::<BTreeSet<_>>()'
@@ -365,7 +368,8 @@ class Gen:
                 return f'({l} || {r})' if b[1] == '+' else f'({l} && {r})' if b[1] == '*' else f'({l} && !({r}))'
             if b[0] in ('set', 'list'): return '(' + (' || '.join(g.yes(('op', '==', a, x), v) for x in b[1]) or 'false') + ')'
             return f'{rcv(g.ref(b, v))}.contains({g.ref(a, v)})'
-        t = g.of(a, v) or g.of(b, v)
+        t = g.wider(a, b, v)
+        if t == WIDE: return f'({g.own_(a, v, t)} {o} {g.own_(b, v, t)})'
         if o in ('==', '!='):
             n = '!' if o == '!=' else ''
             for x, y in ((a, b), (b, a)):
@@ -430,7 +434,7 @@ class Gen:
     def sorts(g, mod):
         out = []
         for s, d in mod.sorts.items():
-            if d[0] != 'struct': out.append(f'pub type {s} = {g.ty(d)};'); continue
+            if d[0] != 'struct': out.append(f'pub type {s} = {g.ty(s if s == WIDE else d)};'); continue
             cs = ', '.join(rn(c) + (f'({", ".join(g.ty(t) for _, t in fs)})' if fs else '') for c, fs, _ in d[1])
             out.append(f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {s} {{ {cs} }}')
             if g.own and not d[1][0][1]: out.append(f'impl Default for {s} {{ fn default() -> Self {{ {s}::{rn(d[1][0][0])} }} }}')   # the walk: the first is the one of nothing

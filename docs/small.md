@@ -30,6 +30,10 @@ says it before it hears what comes next. A thing said that no line speaks of is 
 Not done: `say` finds what may be said and `step` checks it again; the joined machines are not model-checked; a projection of the wrong
 constructor and the head of an empty list stop the program, as they have no value in the model.
 
+A whole number is 64 bits. `sort Wide = Nat;` in a model names one of 128, for a sum or a product that may pass them: a `Nat` is
+widened where a `Wide` is wanted, before the sum or the product, and two numbers are compared as `Wide` when one is. Two `fun` of one
+name in a wiring are refused; a machine's first values may be a `given`, a `fun` or a `prim` without parameters.
+
 ## Lists kept as queues
 
 A list parameter that a process only takes the front of (`head`, `tail`), adds to at the back (`l <| x`) and asks of

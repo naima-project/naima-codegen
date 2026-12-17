@@ -28,7 +28,7 @@ class Wire:
             elif k == 'driven': w.driven = l.split()[1:]; [w.load(mo) for mo in w.driven]   # driven m...: machines the program steps itself; their world only
             elif k == 'shape': later.append(l)
             elif k == 'question': later.append(l)
-            elif k == 'fun': t = Toks(l); t.next(); n = t.next(); ps = []; t.got('(') and (ps := binders(t), t.want(')')); t.want(':'); r = typ(t); t.want('='); w.funs[n] = (ps, r, t)
+            elif k == 'fun': t = Toks(l); t.next(); n = t.next(); ps = []; t.got('(') and (ps := binders(t), t.want(')')); t.want(':'); r = typ(t); t.want('='); assert n not in w.funs, f'{n}: a fun of that name is there already'; w.funs[n] = (ps, r, t)
             elif '->' not in l: w.machine(Toks(l))
             else: later.append(l)
         for s, dd in w.sorts.sorts.items(): assert dd[0] == 'struct', s
@@ -61,7 +61,7 @@ class Wire:
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
         m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and e[1] in w.funs else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
         w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
@@ -159,6 +159,7 @@ class Wire:
             if f in ('min', 'max'): return f'std::cmp::{f}({w.val(a[0], env)}, {w.val(a[1], env)})'
             if f == 'cut': return f'cut(&{w.ref(a[0], env)}, {w.val(a[1], env)}, |x| {w.W}.{rn(a[2][1])}(x))'
             if f in w.prims or f in w.funs or f in w.given or f == 'read': return f'{w.W}.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'
+            if f in w.questions and w.W != 'w': return f'self.{rn(f)}({", ".join(w.ref(x, env) for x in a)})'      # another question
             c = w.cons(f, at)
             if c: return f'{w.path(c[0], c[1])}::{rn(f)}({", ".join(w.val(x, env, c[0]) for x in a)})'
             return f'{f}({", ".join(w.ref(x, env) for x in a)})'         # one of fun.rs
@@ -217,7 +218,7 @@ class Wire:
         env = set(env); pre, post = '', ''
         for m in ms:
             if m[0] == 'when': pre += f'if {w.val(m[1], env)} {{ '; post += '} '; continue
-            s = w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)
+            s = f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()' if m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys') else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
             pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
         return env, pre, post
     def args_(w, vs, env, at): return f'({", ".join(w.val(x, env, at) for x in vs)})' if vs else ''
