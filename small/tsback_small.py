@@ -136,7 +136,7 @@ class TS:
         if k == 'id':
             x = e[1]
             if x in env: return env[x][1]
-            if x in ('true', 'false'): return x
+            if x in ('true', 'false') or g.store and x == 'null': return x
             if x in g.nil: return 'null'
             if g.store and x in g.store.maps and x not in g.w.maps: return g.store.maps[x]
             if x in g.gen.con: return f'"{x}"'

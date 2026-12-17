@@ -10,13 +10,14 @@ says in names what the model leaves to its world, so that no line connecting the
     store Name of Process(port: Port, ...)        the class made, and what it is made with
     fields param                                  shown as the fields of a state parameter that is an object
     start param = <term>                          a state parameter's first value, from what it is made with
-    view name = <term>                            shown beside the state's own parameters
+    begin action(<terms>)                         heard as soon as the store is made
+    view name[: type] = <term>                            shown beside the state's own parameters
     hear method(params) = action(<terms>)         a method whose words are not the action's own
     query name(params) = <term>                   a question, answered from the model's maps
     give action = <term>                          what the action's method answers with, once all it asked was answered
     said(params) -> port.f(args) then a(args) else b; ...
                                                   what is done when the machine says it: a call of the port, or of the
-                                                  machine; `it` is the answer, `why` the failure in words
+                                                  machine (`port.f?(args)`: where the port has it); `it` is the answer, `why` the failure in words
 
 Each input is a method of the class: the machine hears it at once, and the promise returned is kept when every call it led
 to was answered. Terms are the model's (its maps and constructors), with parameters, "words" and port.member."""
@@ -33,6 +34,13 @@ def split(s, sep):
         else: cur += ch
     return [x for x in out + [cur.strip()] if x]
 
+def even(s):                                               # no parenthesis closes one opened outside
+    d = 0
+    for ch in s:
+        d += ch == '('; d -= ch == ')'
+        if d < 0: return False
+    return d == 0
+
 class Store:
     def __init__(s, path):
         s.uses = []; s.types = {}; s.maps = {}; s.options = []; s.records = []; s.stores = []
@@ -46,11 +54,12 @@ class Store:
             elif l.startswith('type '): k, v = l[5:].split('=', 1); s.types[k.strip()] = v.strip()
             elif l.startswith('map '): k, v = l[4:].split('=', 1); s.maps[k.strip()] = v.strip()
             elif l.startswith('store '):
-                m = re.match(r'store (\w+) of (\w+)\((.*)\)$', l); cur = dict(name=m[1], of=m[2], made=split(m[3], ','), start={}, fields=[], view={}, give={}, hear={}, query={}, said={}); s.stores.append(cur)
+                m = re.match(r'store (\w+) of (\w+)\((.*)\)$', l); cur = dict(name=m[1], of=m[2], made=split(m[3], ','), types={}, start={}, begin=[], fields=[], view={}, give={}, hear={}, query={}, said={}); s.stores.append(cur)
             elif re.match(r'(hear|query) ', l):
                 m = re.match(r'(hear|query) (\w+)\((.*?)\) = (.*)$', l); cur[m[1]][m[2]] = (split(m[3], ','), m[4])
+            elif l.startswith('begin '): cur['begin'].append(re.match(r'begin (\w+)(?:\((.*)\))?$', l).groups())
             elif l.startswith('fields '): cur['fields'] += l[7:].split()
-            elif re.match(r'(start|view|give) ', l): w, r = l.split(' ', 1); k, v = r.split('=', 1); cur[w][k.strip()] = v.strip()
+            elif re.match(r'(start|view|give) ', l): w, r = l.split(' ', 1); k, v = r.split('=', 1); cur[w][k.split(':')[0].strip()] = v.strip(); ':' in k and cur['types'].update({k.split(':')[0].strip(): k.split(':', 1)[1].strip()})
             elif '->' in l:
                 lhs, rhs = l.split('->', 1); m = re.match(r'(\w+)(?:\((.*)\))?$', lhs.strip())
                 cur['said'][m[1]] = (split(m[2] or '', ','), split(rhs, ';'))
@@ -75,15 +84,17 @@ class Store:
         if x.endswith('!'): return s.term(g, x[:-1], env) + '!'
         if x.startswith('"') or re.fullmatch(r'it(\.\w+)+|null|\[\]', x): return x
         m = re.match(r'(\w+)\((.*)\)$', x)
-        if m and m[1] in s.names(): return f'{m[1]}({", ".join(s.term(g, a, env) for a in split(m[2], ","))})'
+        if m and m[1] in s.names() and even(m[2]): return f'{m[1]}({", ".join(s.term(g, a, env) for a in split(m[2], ","))})'
         if x in env['made']: return env['made'][x]
+        if re.fullmatch(r'\w+(\.\w+)*', x) and x.split('.')[0] in s.names(): return x
         m = re.match(r'(\w+)((?:\.\w+)+)(?:(\??)\((.*)\))?$', x)
-        if m and m[1] in env['made']:
+        if m and m[1] in env['made'] and even(m[4] or ''):
             call = '' if m[4] is None else (m[3] and '?.' or '') + '(' + ', '.join(s.term(g, a, env) for a in split(m[4], ',')) + ')'
             return f'{env["made"][m[1]]}{m[2]}{call}'
         from small import Toks, expr
         vs = dict(env['vars'])
         def port(m): k = f'port_{len(vs)}'; vs[k] = (None, s.term(g, m[0], env)); return k
+        if s.names(): x = re.sub(r'\b(?:' + '|'.join(s.names()) + r')\([^()]*\)', port, x)
         if env['made']: x = re.sub(r'\b(?:' + '|'.join(env['made']) + r')(?:\.\w+)+(?:\??\([^()]*\))?', port, x)
         return g.ex(expr(Toks(x)), vs)
 
@@ -115,8 +126,10 @@ class Store:
                         return f'({it}) => void this.machine.{k[1]}({", ".join(args)})'
                     own = re.match(r'(\w+)(?:\((.*)\))?$', m[1])
                     if own and own[1] not in s.names(): B.append(f'this.machine.{own[1]}({", ".join(s.term(g, z, env) for z in split(own[2] or "", ","))});'); continue
-                    call = s.term(g, m[1], env)
+                    call = s.term(g, m[1], env); opt = re.match(r'(\w+)((?:\.\w+)+)\?\(', m[1])
                     B.append(f'{call};' if m[2] is None and m[3] is None else f'this.#runs.run(() => {call}, {to(m[2], "it")}, {to(m[3], "why")});')
+                    if opt: B[-1] = B[-1].replace(f'{opt[2]}?.(', f'{opt[2]}!(')
+                    if opt: B[-1] = f'if ({made[opt[1]]}{opt[2]}) ' + B[-1]
                 L.append(f'      {a}: ({", ".join(names)}) => {{ {" ".join(B)} }},')
             start = ', '.join(f'{k}: {s.term(g, v, env0)}' for k, v in st['start'].items())
             L.append(f'    }}, {{ {start} }}, W);')
@@ -126,6 +139,7 @@ class Store:
             for n, v in st['view'].items(): L.append(f'      get {n}() {{ const s = m.view; void s; return {s.term(g, v, {"made": made, "vars": state}).replace("this.#", "")}; }},')
             L.append('    }' + (f' as {st["name"]}View' if st['fields'] else '') + ';')
             for n in st['fields']: L.append(f'    for (const k of Object.keys(m.view.{n})) Object.defineProperty(this.view, k, {{ enumerable: true, get: () => (m.view.{n} as any)[k] }});')
+            for a, args in st['begin']: L.append(f'    m.{a}({", ".join(s.term(g, x, env0) for x in split(args or "", ","))});')
             L.append('  }')
             heard = {}
             from tsback_small import expand
@@ -141,7 +155,7 @@ class Store:
             for n, (ps2, t) in st['query'].items():
                 L.append(f'  {n}({", ".join(ps2)}) {{\n    const w = W, s = this.machine.view; void w; void s;\n    return {s.term(g, t, {"made": {**made, **{k: k for k in names(ps2)}}, "vars": {**state, **names(ps2)}})};\n  }}')
             for a, sig in heard.items():
-                if a in answers or a in st['hear'] or any(re.match(rf'{a}\b', to) for _, to in st['hear'].values()): continue
+                if a in answers or a in [b for b, _ in st['begin']] or a in st['hear'] or any(re.match(rf'{a}\b', to) for _, to in st['hear'].values()): continue
                 opt = [f'a{i}{": " + g.ty(t)}' for i, t in enumerate(sig)]
                 give = st['give'].get(a)
                 L.append(f'  async {a}({", ".join(opt)}){": Promise<void>" if give is None else ""} {{')
@@ -152,6 +166,7 @@ class Store:
             vs = [f'  readonly {n}: {g.ty(t)};' for n, t in ps if n not in st['view'] and n not in st['fields']]
             from small import Toks, expr
             for n, v in st['view'].items():
+                if n in st['types']: vs.append(f'  readonly {n}: {st["types"][n]};'); continue
                 t = g.typeof(expr(Toks(v)), state) if not re.match(r'(\w+)\.', v) and not v.startswith('"') else None
                 if t is None: raise TypeError(f'{g.name}: the type of the view {n} is not known')
                 vs.append(f'  readonly {n}: {g.ty(t)};')
