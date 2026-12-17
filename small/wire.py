@@ -106,7 +106,9 @@ class Wire:
         m = re.match(r'(\w+)(?:\((.*?)\))?(?: \[(.*?)\])?(?: = (.*))?$', l); n, fs, ds, cs = m.groups(); ds = (ds or '').split(); by = ds[ds.index('by') + 1] if 'by' in ds else None; ds = ['Clone'] + ds[ds.index('by') + 2:] if by else ds; w.shown += [n] * ('Display' in ds); ds = ' '.join(x for x in ds if x != 'Display'); d = f'#[derive({", ".join(([] if by or ds.startswith("only") else ["Debug", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"]) + ds.replace("only", "").split())})]\n'; w.rust[n] = (n, '')
         if cs:
             w.publics.append(f'{d}pub enum {n} {{ {", ".join(("#[default] " if "Default" in (ds or "") and i == 0 else "") + c for i, c in enumerate(cs.split(" | ")))} }}')
-            for c in cs.split(' | '): c, _, a = c.partition('('); w.pubcon[c.strip()] = w.pubcon[f'{n}_{c.strip()}'] = (f'{n}::{c.strip()}', None, len(commas(a[:-1])))
+            for c in cs.split(' | '):
+                if m := re.match(r'(\w+)\s*\{(.*)\}$', c.strip()): fs = [x.split(':')[0].strip() for x in commas(m[2])]; w.pubcon[m[1]] = w.pubcon[f'{n}_{m[1]}'] = (f'{n}::{m[1]}', fs, len(fs)); continue      # C { f: T, .. }: a variant with named fields
+                c, _, a = c.partition('('); w.pubcon[c.strip()] = w.pubcon[f'{n}_{c.strip()}'] = (f'{n}::{c.strip()}', None, len(commas(a[:-1])))
         elif re.match(r'\w+: ', fs or ''):
             l = [[y.strip() for y in x.split(':', 1)] for x in commas(fs)]; w.pubcon[n] = (n, [f for f, _ in l], len(l))
             w.publics.append(f'{d}pub struct {n} {{ {", ".join(f"pub {f}: {t}" for f, t in l)} }}\nimpl {n} {{ {" ".join(f"pub(crate) fn {f}(&self) -> &{t} {{ &self.{f} }}" for f, t in l)} }}')
@@ -647,6 +649,7 @@ impl Joined {{
             if x.startswith('ask '): a.append('&' + w.op(x[4:] + ('' if x.endswith('!') else '!'), env, given, q)); continue      # one call inside the other
             if x.startswith('take ') and w.held(x[5:], env): a.append(get(x[5:], 'take'))
             elif w.held(x, env): a.append(get(x, ''))
+            elif x.startswith('copied ') and w.held(x[7:], env): a.append(f'{get(x[7:], "")}.clone()')      # a copy of what is held: the call is not made without it
             elif x.startswith('copy '): a.append(f'self.{x[5:]}.clone()')
             elif x.startswith('own '): a.append(j(w.val(w.all(Toks(x[4:])), env)))      # given away
             elif x in w.handed: a.append(x)
@@ -794,7 +797,7 @@ impl {name} {{
             elif k == 'raise': go.append(f'if let Some(e) = self.{x}.take() {{ return Err(e); }}')
             elif k == 'do' and x.startswith('for '):             # do for x in xs: one call of each
                 m = re.match(r'for (\w+) in (\w+): (.*)$', x); mut = True; go.append(f'for {m[1]} in {m[2]}.iter() {{ {w.op(m[3], env | {m[1]}, given, q)}; }}')
-            elif k == 'lend': n_, k_ = w.held(x, env); go.append(f'let given_ = self.{n_}.get(&{j(k_)}).map(|x| &**x as _);'); done = True      # what is held there, as it is
+            elif k == 'lend': n_, k_ = w.held(x, env); go.append(f'let given_ = self.{n_}.get(&{j(k_)}).map(|x| &**x as _);' if k_ else f'let given_ = self.{n_}.as_ref();'); done = True      # what is held there, as it is
             elif k == 'do': mut = True; go.append(w.op(x, env, given, q) + ';')       # one call, of what is held
             elif k == 'tell':
                 t = Toks(x)
