@@ -23,7 +23,7 @@ class Wire:
         for l in re.sub(r'\n[ \t]+', ' ', text).split('\n'):
             if not (l := l.strip()): continue
             k = l.split()[0]; op = None
-            if k == 'effect' and ' by ' in l and re.search(r'::|\w\]?\.\w+\(|\)!|\bcaught\b|\binto\b', l.split(' by ', 1)[1]): l, op = l.split(' by ', 1)
+            if k == 'effect' and ' by ' in l and re.search(r'::|\w\]?\.\w+\(|\)[!?]|\bcaught\b|\binto\b', l.split(' by ', 1)[1]): l, op = l.split(' by ', 1)
             if k == 'effect' and (m := re.search(r' (?=drops \w|fails )', l)): l, op = l[:m.start()], l[m.end():]       # ... drops h[k], i[k]: let go of; ... fails E: what was called ends with that
             if k == 'effect' and op is None and (m := re.match(r'(effect [^=]*?) = (.*)$', l)): l, op = m[1], 'term ' + m[2]      # effect n(args): T = term: what comes of several questions to what is held
             if k == 'hold' and l.split()[1] != '->':                                     # hold name[k: K]: Type [= value]: what the program holds and only hands to what uses it
@@ -130,7 +130,7 @@ class Wire:
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
         m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts and m.sorts[ty][0] == 'struct' else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
         w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
@@ -166,11 +166,12 @@ class Wire:
         elif x in w.m and t.peek() in ('[', '.'): t.i -= 1; a = ('read',) + w.ev(t)[1:]
         elif x in w.mods and t.peek() == '.': t.next(); f = t.next(); t.want('('); a = ('mod', x, f, w.args(t))
         elif x in w.holds and w.holds[x][0] and t.peek() == '[': t.next(); a = ('hold', x, w.args(t, ']'))
+        elif x == 'found' and t.peek() in w.tables: n = t.next(); t.want('['); a = ('found', n, w.args(t, ']'))      # what is there under that key: one, or none
         elif x in w.tables and t.peek() == '[': t.next(); a = ('tab', x, w.args(t, ']'))
-        elif x in ('own', 'move') and t.peek() and re.match(r'\w', t.peek()) and t.peek() not in ('in', 'for', 'when'): a = (x, w.un(t))      # given away: a copy, or itself
+        elif x in ('own', 'move') and t.peek() and re.match(r'[\w"\[{]', t.peek()) and t.peek() not in ('in', 'for', 'when'): a = (x, w.un(t))      # given away: a copy, or itself
         elif t.peek() == ':' and t.peek(1) == ':':              # path::fn(args): a function of another module
             while t.peek() == ':' and t.peek(1) == ':': t.i += 2; x += '::' + t.next()
-            t.want('('); a = w.asked_(t, ('path', x, w.args(t)))
+            a = w.asked_(t, ('path', x, w.args(t))) if t.got('(') else ('const', x)
         elif t.got('('): a = ('app', x, w.args(t))
         else: a = ('id', x)
         while t.got('.'):
@@ -179,6 +180,7 @@ class Wire:
     def asked_(w, t, a):                                        # ! cannot fail; or none: a list, empty when it fails or is not there; else the failure goes on
         if t.got('!'): return a + ('',)
         if t.peek() == 'or' and t.peek(1) == 'none': t.i += 2; return a + ('.into_iter().collect::<Vec<_>>()',)
+        if t.peek() == 'but': t.next(); return a + (f' but {t.next()}',)            # but NotFound: a list, empty then; any other failure goes on
         return a + ('?',)
     def mods_(w, t):                                            # for p in s ... when c
         ms = []
@@ -264,9 +266,12 @@ class Wire:
         if k == 'mod': return f'super::{w.name}_{e[1]}::{rn(e[2])}({"w" if w.W == "w" else "&self.w"}, {", ".join(w.ref(x, env) for x in e[3])})'
         if k == 'each': return f'|{rn(e[1])}| {w.val(e[2], set(env) | {e[1]})}'
         if k == 'own': return w.val(e[1], env)
-        if k == 'move': return rn(e[1][1])
-        if k == 'path': return f'{e[1]}({", ".join(w.arg(x, env) for x in e[2])}){e[3]}'
-        if k == 'call': return f'{w.on_(e[1], env)}.{rn(e[2])}({", ".join(w.arg(x, env) for x in e[3])}){e[4]}'
+        if k == 'found': return f'{w.W}.{e[1]}.get(&{w.key(e[2], env)}).into_iter().cloned().collect::<Vec<_>>()'
+        if k == 'const': return e[1]
+        if k == 'move': return f'{rn(e[1][1][1])}.{e[1][2]}' if e[1][0] == 'dot' else f'self.{e[1][1]}' if e[1][1] in w.fields else rn(e[1][1])
+        if k in ('path', 'call'):
+            v, how = (f'{e[1]}({", ".join(w.arg(x, env) for x in e[2])})', e[3]) if k == 'path' else (f'{w.on_(e[1], env)}.{rn(e[2])}({", ".join(w.arg(x, env) for x in e[3])})', e[4])
+            return v + how if not how.startswith(' but ') else f'match {v} {{ Ok(x) => vec![x], Err(e) if e.kind() == std::io::ErrorKind::{how[5:]} => vec![], Err(e) => return Err(e.into()) }}'
         if k == 'dot' and e[2].isdigit(): return f'{w.ref(e[1], env)}.{e[2]}.clone()'
         if k == 'dot': return f'{w.val(e[1], env)}.{rn(e[2])}().clone()'
         if k == 'read' and e[3] in w.m[e[1]]['gen'].m.acts:     # may the machine do this now?
@@ -334,6 +339,7 @@ class Wire:
             return f'{w.path(c[0], c[1])}::{rn(p[1])}({", ".join(w.pat(x, c[0], env, eq) for x in p[2])})'
         raise SyntaxError(f'pattern {p}')
     def where(w, e, env):                                       # a list, a set or a table gone through where it is, when only read
+        if e[0] == 'found': return f'{w.W}.{e[1]}.get(&{w.key(e[2], env)})'
         if e[0] == 'hold': return f'self.{e[1]}.get(&{w.key(e[2], env)})'
         if e[0] == 'id' and e[1] in w.holds and e[1] not in env: return f'self.{e[1]}.iter()'
         if e[0] == 'dot' and not e[2].isdigit(): return w.ref(e, env)+'.iter()'
@@ -584,11 +590,12 @@ impl Joined {{
                 for t, f, ps, ret, body in ms:
                     if t != tr: continue
                     if tr: sig = next(x for x in w.traits[tr][1] if re.match(rf'(mut )?{f}\(', x)); m = re.match(r'(mut )?\w+\((.*?)\)(?=\s*(?:->|$))\s*(?:-> (.*?))?(?: = .*)?$', sig); me, ps, ret = '&mut self' if m[1] else '&self', m[2], m[3] or ''
-                    else: me = '&self'
-                    w.fields = tuple(x for x, _ in fs) if tr else (); env = set(); w.tenv = {}; go = []
+                    else: me = '&self' if re.match(r'(mut )?me\b', ps) else ''; me = me.replace('&', '&mut ') if ps.startswith('mut me') else me; ps = re.sub(r'^(mut )?me(, )?', '', ps)
+                    w.fields = tuple(x for x, _ in fs) if me else (); env = {'me'} if me else set(); w.tenv = {}; go = ['let me = &*self;'] if me else []
                     for p in commas(ps):
                         x, y = [z.strip() for z in p.split(':', 1)]; env.add(x); w.tenv[x] = ('List', None) if y.startswith('&[') and ';' not in y else None
                         if not y.startswith('&') and ' ' not in y and y in ('u64', 'usize', 'bool', '[u8; 32]'): go.append(f'let {x} = &{x};')
+                    for a_, b_ in w.macros.items(): body = re.sub(rf'\b{a_}\b(?=\.)', lambda m: b_[0], body)
                     body, _, ex = body.partition(' except '); *st, last = [x.strip() for x in body.split(' ; ')]; res = (ret or '').startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret
                     if inner == '()' or not ret: st, last = st + [last], None
                     for x in st:
@@ -599,7 +606,7 @@ impl Joined {{
                         if ex: pt, _, y = ex.partition(' = '); v = f'match {v.rstrip("?")} {{ Ok(x) => x, Err({pt}) => return Ok({w.val(w.all(Toks(y)), env)}), Err(e) => return Err(e.into()) }}'
                         v = f'({v}).into_iter().next()' if inner.startswith('Option<') else w.out_to(inner, v)
                     else: v = '()'
-                    o.append(f'    {"" if tr else "pub "}fn {f}({", ".join(([me] if tr else []) + [p for p in commas(ps)])}){" -> " + ret if ret else ""} {{ let w = &World::default(); {" ".join(go)} {f"Ok({v})" if res else v} }}')
+                    o.append(f'    {"" if tr else "pub "}fn {f}({", ".join(([me] if me else []) + [p for p in commas(ps)])}){" -> " + ret if ret else ""} {{ let w = &World::default(); {" ".join(go)} {f"Ok({v})" if res else v} }}')
                 o.append('}')
         w.fields = (); return [w.lean(x) for x in o]
     def held(w, x, env):                                        # a held thing, if x is one: its name and key
@@ -608,7 +615,7 @@ impl Joined {{
         return m[1], w.key([w.all(Toks(y)) for y in commas(m[2])], env) if m[2] else None
     def op(w, text, env, given, q='?', part=False):
         j_ = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x)                         # OP(args)[!] [caught f] [into h[k]]: one call; what it needs that is not held: it is not done, and answers nothing
-        if text.startswith('term '): return j_(w.val(w.all(Toks(text[5:])), env | {given} - {''}))
+        if text.startswith('term '): return j_(w.val(w.all(Toks(text[5:])), env | set(w.handed)))
         if text.startswith('fails '): return f'return Err({text[6:]})'
         if text.startswith('drops '): return ' '.join(f'self.{n}' + (f'.remove(&{j_(k)});' if k else '.take();') for n, k in [w.held(x, env) for x in commas(text[6:])])
         w.on = getattr(w, 'on', 0) + 1; L = f"'op{w.on}"
@@ -627,12 +634,13 @@ impl Joined {{
         for x in commas(call[i+1:-1]) if not call.startswith(('take ', 'own ')) else []:
             if x.startswith('made '):                           # what another call makes, given away
                 pr, b = w.op(x[5:], env, given, q, part=True); pr = [re.sub(r"'op\d+", L, y) for y in pr]; pre += [y.replace('let h_', f'let g{len(pre)}_h_').replace('let Some(h_', f'let Some(g{len(pre)}_h_') for y in pr]; a.append(re.sub(r'\bh_(\d+)', lambda m: next((z for z in re.findall(r'g\d+_h_\d+', ' '.join(pre)) if z.endswith(f'_h_{m[1]}')), m[0]), b)); continue
+            if (m2 := re.match(r'telling (\w+)\.(\w+) when (\w+)$', x)): a.append(f'{{ let t = self.{m2[1]}.clone(); move |e| if {m2[3]}(&e) {{ t.{m2[2]}(); }} }}'); continue      # called back: the held thing is told, if that function says so
             if x.startswith('ask '): a.append('&' + w.op(x[4:] + ('' if x.endswith('!') else '!'), env, given, q)); continue      # one call inside the other
             if x.startswith('take ') and w.held(x[5:], env): a.append(get(x[5:], 'take'))
             elif w.held(x, env): a.append(get(x, ''))
             elif x.startswith('copy '): a.append(f'self.{x[5:]}.clone()')
             elif x.startswith('own '): a.append(j(w.val(w.all(Toks(x[4:])), env)))      # given away
-            elif x == given: a.append(x)
+            elif x in w.handed: a.append(x)
             else: a.append(j(w.ref(w.all(Toks(x)), env)))
         body = get(call[5:], 'take') if call.startswith('take ') else f'{f}({", ".join(a)})'
         if call.startswith('own '): body = j(w.val(w.all(Toks(call[4:])), env))
@@ -668,7 +676,8 @@ impl Joined {{
             if 'shared' in how: o.append(f'#[derive(Debug)]\npub struct Shared<T>(pub std::sync::Arc<std::sync::Mutex<T>>);\nimpl<T: {n}> {n} for Shared<T> {{ {chr(10).join(b)} }}')
         return o
     def glue(w):
-        w.back = None; name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)] if ':' in st else ('', ''); sty, _, w.dflt = sty.partition(' = '); kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'; acts = {}; G = f', {given}: {sty}' * bool(given); g1 = f'{given}, ' * bool(given)
+        w.back = None; name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)] if ':' in st else ('', ''); sty, _, w.dflt = sty.partition(' = '); more = [[y.strip() for y in x.split(':', 1)] for x in commas(st)] if ':' in st else []      # several: a: A, b: B
+        w.handed = dict(more) if len(more) > 1 else {given: sty} if given else {}; given = '|'.join(w.handed); kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'; acts = {}; G = ''.join(f', {a}: {b}' for a, b in w.handed.items()); g1 = ''.join(f'{a}, ' for a in w.handed)
         for n, (ps, a, how) in w.effects.items():
             vs = [rn(p) for p, _ in ps]; free = 'now' in how or 'free' in how or not given; o = f'Out::{rn(n)}' + (f'({", ".join(vs)})' if vs else '')
             call = f'self.host.{rn(n)}({", ".join(([] if free or not given else [given]) + ["&" + v for v in vs])})?'
@@ -676,7 +685,7 @@ impl Joined {{
                 op, bs = w.by[n]; env = {p for p, _ in ps}
                 call = '()' if op == 'nothing' else f'self.host.{rn(op)}({", ".join(([] if free or not given else [given]) + [re.sub(chr(92) + "bself" + chr(92) + ".", "self.j.", w.ref(b, env)) if b[0] == "id" and b[1] not in env else ("&" if b[0] == "id" else "") + re.sub(chr(92) + "bself" + chr(92) + ".", "self.j.", w.ref(b, env)) for b in bs])})?'
             if n in w.ops and 'background' not in how:
-                call = f'{{ {" ".join(f"let {v} = &{v};" for v in vs)} {w.op(w.ops[n], {p for p, _ in ps}, given)} }}'; free = 'now' in how or 'free' in how or not re.search(rf'\b{given}\b', w.ops[n]) if given else True
+                call = f'{{ {" ".join(f"let {v} = &{v};" for v in vs)} {w.op(w.ops[n], {p for p, _ in ps}, given)} }}'; free = 'now' in how or 'free' in how or not re.search(rf'\b({given})\b', w.ops[n]) if given else True
             if 'background' in how: call = w.behind(w.ops[n], {p for p, _ in ps}, vs); free = True
             if isinstance(a, tuple) and a[0] == 'List' and a[1] in w.shapes and not w.ops.get(n, '').startswith('term '): call = f'{call}.into_iter().filter_map(from_{a[1]}).collect::<Vec<_>>()'
             told = f'for e in {call} {{ self.told(e, out); }}' if a == ('name', 'Told') or a == 'Told' else f'{{ let answer = {call}; self.told(Event::{rn(n+"_")}({", ".join(vs + ["answer"])}), out); }}' if a else f'{{ {call}; }}'
@@ -744,11 +753,11 @@ impl {name} {{
         held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held})\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []
         w.tenv = {}; res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = any(c.startswith('call ') for c in body)
         for p in commas(ps):
-            if p == given: sig.append(f'{given}: {sty}'); env.add(given); continue
+            if p in w.handed: sig.append(f'{p}: {w.handed[p]}'); env.add(p); continue
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&'); w.tenv[x] = ('List', None) if t.startswith('Vec<') else None
             if plain: continue                                  # what is written out takes them as they come
             f = f'({x} as u64)' if t == 'usize' and any(c.startswith(('give', 'tell')) for c in body) else f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
-                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName') or t in w.pubcon or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName') or t in w.pubcon or w.rust.get(t, (' ',))[0][0] == '(' or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
             if f: pre.append(f'let {x} = &{f};'); lent.add(x)
         val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
         def call(c):
@@ -759,7 +768,7 @@ impl {name} {{
             k, _, x = c.partition(' ')
             if k in ('run', 'do', 'tell', 'from', 'act', 'stir', 'take', 'host', 'mut') or x.startswith('host ') or k == 'call' and re.search(r'self\.(?!pending|host|j)\w+\(', x): mut = True
             if k in ('each', 'raise'): mut = True
-            if k == 'run': v = given if given in env or not w.dflt else w.dflt; go.append(f'self.run({v})?;' if res else f'let _ = self.run({v});')
+            if k == 'run': v = ', '.join(w.handed) if set(w.handed) <= env or not w.dflt else w.dflt; go.append(f'self.run({v})?;' if res else f'let _ = self.run({v});')
             elif k in ('each', 'all', 'any'):                   # every one of them held is told, or asked
                 m = re.match(r'(\w+)\.(.*)$', x)
                 if k == 'each': go.append(f'for h_ in self.{m[1]}.values_mut() {{ h_.{m[2]}; }}')

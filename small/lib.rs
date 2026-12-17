@@ -233,3 +233,7 @@ pub fn narrow(n: &u128) -> u64 { u64::try_from(*n).unwrap_or(u64::MAX) }
 pub fn wide(n: &usize) -> u64 { *n as u64 }
 pub fn bytes_of(b: &[u8]) -> Vec<u8> { b.to_vec() }
 pub fn read_well<T, E>(r: Result<T, E>) -> Vec<Arc<T>> { r.into_iter().map(Arc::new).collect() }
+pub fn each_of<T: IntoIterator, E>(r: Result<T, E>) -> Vec<T::Item> { r.into_iter().flatten().collect() }
+pub fn parts_of(t: &str, by: &str) -> Vec<String> { t.split(by).map(str::to_owned).collect() }
+pub fn wider(n: &u64) -> u128 { u128::from(*n) }
+pub fn drawn_out<T: IntoIterator>(l: Vec<T>) -> Vec<T::Item> { l.into_iter().flatten().collect() }
