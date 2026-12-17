@@ -206,6 +206,7 @@ class Wire:
         elif k == 'in': s = f'next.push(Event::{rn(e[1])}{w.args_(e[2], env, None)});'
         elif k == 'wake': s = f'self.due.insert(Key::{e[1]});'
         elif k == 'give': s = f'self.w.{e[1]} = {w.val(e[2], env)};'
+        elif k == 'kill' and e[2][-1] == ('id', '_'): s = f'let k0 = {w.val(e[2][0], env)}; while let Some(key_) = self.{e[1]}.range((k0.clone(), Default::default())..).map(|(k, _)| k).next().filter(|k| k.0 == k0).cloned() {{ self.{e[1]}.remove(&key_); }}'
         elif k == 'kill': s = f'self.{e[1]}.remove(&{w.key(e[2], env)});'
         elif k == 'new':
             m = w.m[e[1]]; a = [w.val(x, env) for x in e[3]]; a += ['Default::default()'] * (len(m['pars']) - len(a))

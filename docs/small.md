@@ -16,6 +16,9 @@ step, say). A map that changes a function, or a set, element after element along
 where something changes; the few are looked up in the many. `some_<action>: List(...)` in a world gives the values the walk
 tries for an action whose values are too many.
 
+A line `begin x w` in faces.txt: where something is said of any `x` of a set, the first tried is the one at or after the world's `w`,
+then those after it, round to the start: two programs given different `w` choose in different orders.
+
 `small/wire.py <folder> <out.rs>` joins the machines of `<folder>/*`. `<folder>/wiring.txt` has a line for each machine,
 `name[keys] = folder.Process`, one machine for each value of its keys, made when first spoken to and let go when it is back
 as it began (`given`: the program makes it; `given(values)`: made for each thing it hears, and not kept), and a line for each

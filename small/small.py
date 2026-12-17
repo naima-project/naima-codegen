@@ -188,6 +188,7 @@ def neg(e):
 def rcv(r): return r[1:] if r.startswith('&') else r
 class Gen:
     """One module: the sorts, maps and processes of m; what only w declares is the program's, or the walk's when own."""
+    begin = {}
     def __init__(g, m, w, own=False):
         g.m, g.w, g.own = m, w, own; g.con, g.proj, g.rec = {}, {}, {}
         for mod in (w, m):
@@ -414,6 +415,8 @@ class Gen:
         if c:
             two = [x for x in es if x[0] == 'op' and x[1] == 'in' and x[2] == ('id', n) and g.plain(x[3], v) and not free(x[3]) & left]
             if len(two) > 1: it = f'meet({g.ref(two[0][3], v)}, {g.ref(two[1][3], v)})'; used = two[:2]
+        if n in g.begin and it.startswith('meet('): it = f'from_meet({it[5:-1]}, &w.{rn(g.begin[n])}())'
+        elif n in g.begin and it.endswith('.iter()'): it = f'from_({it[:-7]}, &w.{rn(g.begin[n])}())'
         return f'{it}.any(|{rn(n)}| {g.search([x for x in vs if x[0] != n], [e for e in es if not any(e is u for u in used)], v2, then)})'
 
     def sorts(g, mod):
@@ -624,6 +627,9 @@ impl<K: Ord + Clone, V: Ord + Clone> Default for Fun<K, V> { fn default() -> Sel
 /// Nothing in both; what is in both, looking from the smaller.
 pub fn apart<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; !a.iter().any(|x| b.contains(x)) }
 pub fn meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; a.iter().filter(move |x| b.contains(*x)) }
+/// From `x` on, then those before it.
+pub fn from_<'a, T: Ord>(s: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a T> { s.range(x..).chain(s.range(..x)) }
+pub fn from_meet<'a, T: Ord>(a: &'a BTreeSet<T>, b: &'a BTreeSet<T>, x: &T) -> impl Iterator<Item = &'a T> { let (a, b) = if a.len() < b.len() { (a, b) } else { (b, a) }; from_(a, x).filter(move |y| b.contains(*y)) }
 pub fn cons<T: Clone>(x: T, l: &[T]) -> Vec<T> { let mut r = vec![x]; r.extend_from_slice(l); r }
 pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(x); r }
 ''' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.rs')).read()
@@ -631,7 +637,7 @@ pub fn snoc<T: Clone>(l: &[T], x: T) -> Vec<T> { let mut r = l.to_vec(); r.push(
 # ---- the walk: a program that visits every state the generated machine can reach in a finite world
 def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
-    m, w = load(d, world); g = Gen(m, w); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
+    m, w = load(d, world); g = Gen(m, w); g.begin = begins(d+'/faces.txt'); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
     ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', f'use super::super::{{fun::*, {name}::*}};',
         *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), '}'])
     done, out = set(), []
@@ -683,14 +689,15 @@ pub fn main() {{
     println!("des (0,{{}},{{}})", lines.len(), ids.len()); for l in lines {{ println!("{{l}}"); }}
 }}
 """
+def begins(path): return dict(l.split('%')[0].split()[1:3] for l in open(path) if l.startswith('begin '))
 def faces(path):
     r = {}
     for l in open(path):
         l = l.split('%')[0]
-        if ':' in l and not l.startswith('open '): p, a = l.split(':'); r[p.strip()] = a.split()
+        if ':' in l and not l.startswith(('open ', 'begin ')): p, a = l.split(':'); r[p.strip()] = a.split()
     return r
 def load(d, world='world.mcrl2'):
     m = Model().read(open(d+'/spec.mcrl2').read()); w = Model().read(re.split(r'\n(?=act |proc |init )', open(d+'/'+world).read())[0]); return m, w
 def main(d, out):
-    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); open(out, 'w').write(Gen(m, w).module(n, faces(d+'/faces.txt')))
+    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin = begins(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
 if __name__ == '__main__': main(*sys.argv[1:3])
