@@ -104,7 +104,7 @@ class Wire:
         elif t.peek() in w.m: left = w.ev(t)
         else: raise NameError(f'{t.peek()}: neither a machine nor something that comes in')
         t.want('->'); ts = []
-        while True:
+        while t.peek():                                         # nothing after the arrow: nobody hears it
             x = t.peek()
             if x == 'out': t.next(); n = t.next(); w.outs[n]; e = ('out', n, w.args(t) if t.got('(') else [])
             elif x == 'wake': t.next(); e = ('wake', t.next())

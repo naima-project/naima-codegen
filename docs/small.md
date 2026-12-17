@@ -20,7 +20,7 @@ tries for an action whose values are too many.
 `name[keys] = folder.Process`, one machine for each value of its keys, made when first spoken to and let go when it is back
 as it began (`given`: the program makes it; `given(values)`: made for each thing it hears, and not kept), and a line for each
 thing said: `machine[keys].action(args) -> what hears it; ...`, `out` for what leaves, `for x in set` for several, and
-`in name(args) -> ...` for what comes in. A thing said that no line speaks of is refused. The module has one function,
+`in name(args) -> ...` for what comes in. A thing said that no line speaks of is refused; one with nothing after its arrow is heard by nobody. The module has one function,
 `tell(world, event, out)`: no clock, no random number, nothing read.
 
 Not done: `say` finds what may be said and `step` checks it again; the joined machines are not model-checked; a projection of the wrong
