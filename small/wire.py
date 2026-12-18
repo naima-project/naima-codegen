@@ -388,9 +388,12 @@ class Wire:
                 for x in eq: pass
                 if not eq: continue
                 raise SyntaxError('a pattern with a value in it, of one thing')
+            ks = m[2][0] == 'id' and m[2][1] not in env and w.m.get(m[2][1], {}).get('keys'); both = ks and len(ks) == 1 and m[1][0] == 'pair' and len(m[1][1]) == 2      # (key, machine): each machine with its key
+            if quiet and both: eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in self.{m[2][1]}.iter() {{ if let {p} = it_ {{ '; post += '} } '; continue
             if (quiet or m[2][0] == 'hold' or m[2][0] == 'id' and m[2][1] in w.holds) and (s := w.where(m[2], env)): eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in {s} {{ if let {p} = it_ {{ '; post += '} } '; continue
             if m[2][0] == 'id' and m[2][1] in env: eq = []; p = w.pat(m[1], w.mo, env, eq); pre += f'for it_ in {rn(m[2][1])}.iter() {{ if let {p} = it_ {{ ' + ''.join(f'if *{z} == {rn(x)} {{ ' for z, x in eq); post += '} } ' + '} ' * len(eq); continue      # what is named is read where it is
-            s = f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()' if m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys') else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
+            ks = m[2][0] == 'id' and w.m.get(m[2][1], {}).get('keys'); both = ks and len(ks) == 1 and m[1][0] == 'pair' and len(m[1][1]) == 2      # (key, machine): each machine with its key
+            s = (f'self.{m[2][1]}.iter().map(|(k, m)| (k.clone(), m.clone())).collect::<Vec<_>>()' if both else f'self.{m[2][1]}.keys().cloned().collect::<Vec<_>>()') if ks else w.val(m[2], env); eq = []; p = w.pat(m[1], w.mo, env, eq)      # the machines there are, gone through: their keys
             pre += f'for it_ in {s} {{ if let {p} = &it_ {{ '; post += '} } '
         return env, pre, post
     def rooted(w, e): return w.rooted(e[1]) if e[0] == 'dot' else e[0] == 'id' and e[1] in w.fields
