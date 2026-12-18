@@ -141,7 +141,9 @@ def body(t):
             a = body(t); b = body(t) if t.got('<>') else None; t.stopdot = False; return ('if', c, a, b)
     except SyntaxError: pass
     t.i = i; t.stopdot = False
-    if t.got('('): b = body(t); t.want(')'); return b
+    if t.got('('):
+        b = body(t); t.want(')')
+        return ('seq', b, body(t)) if t.got('.') else b      # (a choice) . what follows: a step of its own, then on
     n = t.next(); a = []
     if t.got('('):
         if t.got(')'): a = []
@@ -536,11 +538,54 @@ class Gen:
             late.append(f'for (x, y) in {n} {{ {p}.{"add(x, y)" if o == "+" else "cut(&x, &y)"}; }}'); return True
         return False
     # what follows an action: the actions still to be said, then the process again
+    def emit(g, b, v, ctx=None):
+        """What a step says and nothing more: actions, choices, helper processes; ctx: the helper being written (name,
+        label, parameters), whose own call goes round its loop again and whose end (tau, or nothing left) leaves it."""
+        if b[0] == 'if': return f'if {g.yes(b[1], v)} {{ {g.emit(b[2], v, ctx)} }} else {{ {g.emit(b[3], v, ctx) if b[3] else ""} }}'
+        if b[0] == 'seq': return g.emit(b[1], v, None if ctx is None else (*ctx[:3], False)) + ' ' + g.emit(b[2], v, ctx)
+        if b[0] == 'sum':
+            vs, c, inner = b[1], [], b[2]
+            if inner[0] == 'if' and inner[3] is None: c, inner = flat(inner[1]), inner[2]
+            f = g.new(); names = [n for n, _ in vs]
+            got = g.search(vs, c, v, lambda v3, r: '(' + ' && '.join([g.yes(x, v3) for x in r] + [f'{{ {f} = Some(({", ".join(g.own_(("id", n), v3, t) for n, t in vs)},)); true }}']) + ')')
+            v2 = dict(v)
+            for n, t in vs: v2[n] = (g.res(t), rn(n), f'&{rn(n)}' if not g.islist(g.res(t)) else f'&{rn(n)}[..]')
+            leave = f'break \'{ctx[1]};' if ctx else ''
+            return f'let mut {f} = None; if !({got}) {{ {leave} }} if let Some(({", ".join(rn(n) for n in names)},)) = {f} {{ {g.emit(inner, v2, ctx)} }}'
+        if b[0] == 'act':
+            if b[1] == 'tau': return g.emit(b[3], v, ctx)
+            if b[1] in g.m.procs: return g.helper(b[1], [(None, x) for x in b[2]], v) + ' ' + g.emit(b[3], v, ctx)
+            return f'self._then.push_back({g.mk(b[1], b[2], v)}); ' + g.emit(b[3], v, ctx)
+        n, a = b[1], b[2]
+        end = f'break \'{ctx[1]};' if ctx and (len(ctx) < 4 or ctx[3]) else ''
+        if n == 'tau': return end
+        if ctx and n == ctx[0]:
+            ps = ctx[2]; a = [(k or ps[i][0], e) for i, (k, e) in enumerate(a)]; t = dict(ps)
+            now = [f'let n{i} = {g.own_(e, v, t[k])};' for i, (k, e) in enumerate(a)]
+            return ' '.join(now + [f'{rn(k)} = n{i};' for i, (k, _) in enumerate(a)]) + f' continue \'{ctx[1]};'
+        if n in g.m.procs: return g.helper(n, a, v) + ' ' + end
+        if n in g.m.acts: return f'self._then.push_back({g.mk(n, [x for _, x in a], v)}); ' + end      # an action last: said, and the step is over
+        raise TypeError(f'{n}: a step ends in a process the program cannot follow')
+    def helper(g, n, a, v):
+        """A helper process called with these arguments: its parameters are locals, its body a loop round its own call."""
+        q, ss = g.m.procs[n]; lab = f'h{g.new()[2:]}'; t = dict(q)
+        a = [(k or q[i][0], e) for i, (k, e) in enumerate(a)]
+        lets = [f'let mut {rn(k)}: {g.ty(t[k])} = {g.own_(e, v, t[k])};' for k, e in a]
+        v2 = dict(v)
+        for k, _ in a: v2[k] = (g.res(t[k]), rn(k), f'&{rn(k)}' if not g.islist(g.res(t[k])) else f'&{rn(k)}[..]')
+        b = ss[0]
+        for x in ss[1:]: b = ('alt', b, x)
+        assert len(ss) == 1, f'{n}: a helper process is one summand (a choice inside it is written with <>)'
+        return '{ ' + ' '.join(lets) + f" #[allow(unused_assignments, unused_mut)] '{lab}: loop {{ {g.emit(b, v2, (n, lab, q))} break '{lab}; }} }}"
     def after(g, b, v, ps, me):
+        if b[0] == 'seq': return g.emit(b[1], v) + ' ' + g.after(b[2], v, ps, me)
+        if b[0] == 'act' and b[1] == 'tau': return g.after(b[3], v, ps, me)
+        if b[0] == 'act' and b[1] in g.m.procs: return g.helper(b[1], [(None, x) for x in b[2]], v) + ' ' + g.after(b[3], v, ps, me)
         if b[0] == 'if': return f'if {g.yes(b[1], v)} {{ {g.after(b[2], v, ps, me)} }} else {{ {g.after(b[3], v, ps, me) if b[3] else "self._over = true;"} }}'
         if b[0] == 'act': return f'self._then.push_back({g.mk(b[1], b[2], v)}); {g.after(b[3], v, ps, me)}'
         n, a = b[1], b[2]
         if n == 'delta': return 'self._over = true;'
+        if n != me and n in g.m.procs and any(x[0] in ('sum', 'seq') or x[0] == 'call' and x[1] == n for x in [g.m.procs[n][1][0]]): return g.helper(n, a, v)
         if n != me:
             q, ss = g.m.procs[n]; assert len(ss) == 1; s = {p: x for (p, _), (_, x) in zip(q, a)}
             return g.after(subst(ss[0], s), v, ps, me)
