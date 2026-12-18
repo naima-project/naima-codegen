@@ -286,7 +286,18 @@ class Gen:
             return f'BTreeSet::from([{", ".join(g.own_(x, v, t[1]) for x in e[1])}])'
         if k == 'list': return f'vec![{", ".join(g.own_(x, v, t[1]) for x in e[1])}]'
         if k == 'lam':                                        # only a constant function, at the start
-            return 'Default::default()'
+            if not (free(e[2]) & {n for n, _ in e[1]}): return 'Default::default()'
+            # lambda x . body, reading maps at x (f(x)): the new map is the body at each key of those maps; keys outside them keep
+            # the default, so the body must give the default where they do (f(x) - {d}, a counter that stays 0): never guessed
+            def apps(x):
+                return [x] + [z for y in x[1:] for z in (apps(y) if isinstance(y, tuple) else [w for u in y if isinstance(u, tuple) for w in apps(u)] if isinstance(y, list) else [])]
+            (x, xt), = e[1] if len(e[1]) == 1 else (_ for _ in ()).throw(SystemExit(f'small: a lambda of more than one argument is not translated ({e})'))
+            fs = sorted({a[1] for a in apps(e[2]) if a[0] == 'app' and a[2] == [('id', x)] and a[1] in v})
+            if not fs: raise SystemExit(f'small: a lambda that reads its argument other than as f(x) of a map is not translated ({e})')
+            kt, vt = t[1][0], t[2]
+            ks = '.chain('.join(f'{v[f][1]}.keys()' for f in fs) + ')' * (len(fs) - 1)
+            body = g.own_(e[2], {**v, x: (g.res(kt), '*x_' if g.copy(g.res(kt)) else 'x_', 'x_')}, vt)
+            return f'{{ let mut m_: {g.ty(t)} = Default::default(); let ks_: Vec<{g.ty(kt)}> = {ks}.cloned().collect(); for x_ in ks_ {{ let y_ = {{ let x_ = &x_; {body} }}; m_.put(x_.clone(), y_); }} m_ }}'
         if k == 'upd': return f'{g.own_(e[1], v, t)}.set({g.own_(e[2], v, t[1][0])}, {g.own_(e[3], v, t[2])})'
         if k == 'app':
             f, a = e[1], e[2]
