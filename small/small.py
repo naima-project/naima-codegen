@@ -692,7 +692,7 @@ use std::sync::Arc;
 pub struct Fun<K: Ord, V: Ord> { m: BTreeMap<K, BTreeSet<V>>, none: BTreeSet<V> }
 impl<K: Ord + Clone, V: Ord + Clone> Fun<K, V> {
     pub fn new() -> Self { Fun { m: BTreeMap::new(), none: BTreeSet::new() } }
-    pub fn at(&self, k: &K) -> &BTreeSet<V> { self.m.get(k).unwrap_or(&self.none) }
+    pub fn at<Q: std::borrow::Borrow<K>>(&self, k: Q) -> &BTreeSet<V> { self.m.get(k.borrow()).unwrap_or(&self.none) }
     pub fn keys(&self) -> impl Iterator<Item = &K> { self.m.keys() }
     pub fn put(&mut self, k: K, s: BTreeSet<V>) { if s.is_empty() { self.m.remove(&k); } else { self.m.insert(k, s); } }
     pub fn add(&mut self, k: K, x: V) { self.m.entry(k).or_default().insert(x); }
