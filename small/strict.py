@@ -3,7 +3,8 @@
 A strict wiring names machines, binds each effect to one call of another module, routes what a machine says to what
 another hears, and shows functions that tell an event and give what a machine answers. It holds no variable of its own,
 decides nothing and computes nothing: a condition, a list made from another, a sum, a loop that is not one call for each
-of a machine's values, a function with a body: each is a rule outside the models, and is reported here.
+of a machine's values, a function with a body that reads what the program holds: each is a rule outside the models, and
+is reported here. A function that reads nothing held (an atomic, stateless operation: bytes, hashes, arithmetic) stays.
 
 `python3 strict.py <folder>...`: each line of each wiring under the folders that breaks this, and their count by file.
 `--count`: the counts only. Exit status 1 when there is any.
@@ -18,6 +19,30 @@ COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bf
            (r'\blet\b', 'a value worked out'), (r'&&|\|\||!=|==|<=|>=|\s<\s|\s>\s', 'a comparison'), (r'\+\+', 'lists joined'),
            (r'\bnth\(|\bfront\(|\brest\(|\blast_of\(|\bsome\(|\blowest\(', 'a value chosen')]
 ASSIGN = re.compile(r'(?:^|;|->)\s*(\w+)(?:\[[^\]]*\])?\s=\s(?!=)')
+STATE = set()                                                  # names of what the wiring holds: tables, variables, machines, held things
+IMPURE = set()                                                 # functions that read them, themselves or through another
+
+def state(ls):
+    """An atomic, stateless operation (it reads nothing the program holds) may stay by hand; one that reads state decides.
+    Held: a table or machine (read as name[..] or name.), a variable set by a route (one set only as the program is made is
+    configuration), a held thing; and a function that reads any of them."""
+    STATE.clear(); IMPURE.clear(); body = {}; given = set(); keyed = set()
+    routes = ' '.join(l for l in ls if '->' in l and not l.startswith(('pub', 'fun', 'on ', 'effect', 'question')))
+    for l in ls:
+        if m := re.match(r'(?:table|hold) (\w+)', l): keyed.add(m[1])
+        elif m := re.match(r'given (\w+)', l): given.add(m[1])
+        elif m := re.match(r'(\w+)(?:\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): keyed.add(m[1])
+        elif m := re.match(r'fun (\w+)', l): body[m[1]] = l.split('=', 1)[1] if '=' in l else ''
+        elif m := re.match(r'on \S* ?(\w+)\(', l): body[m[1]] = l.split(' = ', 1)[1] if ' = ' in l else ''
+    STATE.update(keyed); STATE.update(g for g in given if g != 'time' and re.search(rf'(?:^|[;>]|\bfor\b[^;]*?)\s*{g}(?:\[[^\]]*\])?\s=\s(?!=)', routes))
+    def reads(t):
+        return any(re.search(rf'\b{re.escape(n)}\s*[\[.]|\bin {re.escape(n)}\b|#{re.escape(n)}\b|\bfor \S+ in {re.escape(n)}\b', t) for n in keyed) or \
+               any(re.search(rf'\b{re.escape(n)}\b(?!\s*\()', t) for n in STATE - keyed) or any(re.search(rf'(?<![:.\w]){re.escape(f)}\(', t) for f in IMPURE)
+    grew = True
+    while grew:
+        grew = False
+        for f, b in body.items():
+            if f not in IMPURE and reads(b): IMPURE.add(f); grew = True
 
 def lines(path):
     text = open(path).read()
@@ -44,8 +69,11 @@ def judge(l):
     if k == 'default': return 'a value worked out in the wiring'
     if k == 'on':                                                # one call of another module, its arguments as they come, binds; anything more is a rule
         body = l.split(' = ', 1)[1] if ' = ' in l else ''
+        name = re.match(r'on \S* ?(\w+)\(', l)
+        if name and name[1] not in IMPURE: return None                                 # atomic and stateless: it may stay by hand
         return 'a function with a body' if computes(body) or ';' in body else None
     if k == 'fun':
+        if l.split()[1].split('(')[0].split(':')[0] not in IMPURE: return None        # atomic and stateless: it may stay by hand
         body = l.split('=', 1)[1].strip() if '=' in l else ''
         return 'a function that works something out' if computes(body) else None      # a constant, a conversion or one call binds
     if k in ('wait', 'arrives', 'case'): return None
@@ -92,7 +120,8 @@ def main(args):
     seen, total = set(), 0
     for p in sorted(files(roots)):
         if os.path.basename(p) != 'wiring.txt' and any(open(q).read().find(f'include {os.path.basename(p)}') >= 0 for q in files([os.path.dirname(p)]) if q != p): continue
-        bad = [(l, why) for l in lines(p) if (why := judge(l))]
+        ls = lines(p); state(ls)
+        bad = [(l, why) for l in ls if (why := judge(l))]
         total += len(bad)
         print(f'{len(bad):5}  {p}')
         if not count:

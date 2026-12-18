@@ -111,6 +111,9 @@ error, its tests. The clauses are at the top of `small/crate.py`.
 wiring, a condition, a list made from another, a sum, a comparison, a function with a body, an effect or a `pub` that
 works something out. A strict wiring only names machines, binds each effect to one call of another module, routes what a
 machine says to what another hears, and shows functions that tell an event and give what a machine answers; its count is 0.
+A function (`fun`, `on`) that reads nothing the program holds is an atomic, stateless operation (bytes, hashes,
+arithmetic, configuration set once as the program is made) and stays by hand; one that reads a table, a machine, a held
+thing or a variable a route sets decides, and is a rule.
 
 `answer m.a(x, y) [= term]` in a `pub`: what the function gives is what machine `m` says as `a` while it is called (the
 first; `answers`: all, in order), made into the function's type by the term (constructors and conversions only). No
