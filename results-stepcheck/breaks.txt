@@ -1,0 +1,20 @@
+== break1
+42c42
+<      out_store(s, changed_i) = [if(seen(s) == zero_num, where_o, read_since_o(seen(s)))];
+---
+>      out_store(s, changed_i) = [if(seen(s) == zero_num, flush_o, read_since_o(seen(s)))];
+BAD  sync_disk Store dpbranching-bisim model des (0,13458,3030) code des (0,13063,2635) /tmp/tmpjjrfbyt_
+ok   sync_disk Shelf dpbranching-bisim model des (0,54,26) code des (0,50,22) 
+exit=1
+== break2
+41c41
+<      out_store(s, reading_i(h)) = if(seen(s) == zero_num, [where_o, read_hub_o(h)], [read_hub_o(h)]);
+---
+>      out_store(s, reading_i(h)) = if(seen(s) == zero_num, [read_hub_o(h), where_o], [read_hub_o(h)]);
+BAD  sync_disk Store dpbranching-bisim model des (0,13221,2793) code des (0,13063,2635) /tmp/tmpebi4onoi
+ok   sync_disk Shelf dpbranching-bisim model des (0,54,26) code des (0,50,22) 
+exit=1
+== control: plant.py with no break
+ok   sync_disk Store dpbranching-bisim model des (0,13537,3109) code des (0,13063,2635) 
+ok   sync_disk Shelf dpbranching-bisim model des (0,54,26) code des (0,50,22) 
+exit=0

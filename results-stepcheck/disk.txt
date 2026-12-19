@@ -1,0 +1,3 @@
+ok   sync_disk Store dpbranching-bisim model des (0,13537,3109) code des (0,13063,2635) 
+ok   sync_disk Shelf dpbranching-bisim model des (0,54,26) code des (0,50,22) 
+exit=0
