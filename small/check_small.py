@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """The generated Rust against the model itself: check_small.py <folder>... For every `open` line of <folder>/faces.txt
 (a process, and its first values), the machine is walked through every state of the world in world.mcrl2 with everything
-that can happen to it, and the two transition systems must be strongly bisimilar."""
+that can happen to it, and the two transition systems must be strongly bisimilar. A model with a tau (the closing tau of a
+helper that says a list of outputs, the step-function form) is compared by divergence-preserving branching bisimulation
+instead, and then the generated machine must have no tau at all. The model is linearised with -lregular2: the default
+does not end on `in . Say(out(s, x)) . P(next(s, x))` (results-stepcheck/ has the measurement)."""
 import sys, os, re, subprocess as S, tempfile, small
+LIN = os.environ.get('CHECK_SMALL_LIN', 'regular2')          # only to measure another linearisation
+def taus(path): return any(re.search(r',"?tau"?,', l) for l in open(path))
 def run(*c, **k):
     p = S.run(c, capture_output=True, text=True, **k)
     if p.returncode: raise SystemExit(f'{" ".join(c[:2])}: {(p.stderr + p.stdout)[:3500]}')
@@ -22,14 +27,15 @@ for d in sys.argv[1:]:
         for a in re.findall(r'\bsome_(\w+)(?=[,:])', sorts): spec = re.sub(r'(sum (\w+): List\(\w+\) \. )(?=(?:\w+ -> )?' + a + r'\()', lambda x: f'{x[1]}({x[2]} in some_{a}) -> ', spec)
         m, w = small.load(d); nat = re.findall(r'sum (\w+): Nat', spec)
         open(t+'/m.mcrl2', 'w').write(sorts + '\n' + spec + f'\ninit {proc}({vals});\n'.replace('()', ''))
-        run('mcrl22lps', t+'/m.mcrl2', t+'/m.lps'); run('lps2lts', '-q', '--cached', t+'/m.lps', t+'/m.aut')
+        run('mcrl22lps', '-l'+LIN, t+'/m.mcrl2', t+'/m.lps'); run('lps2lts', '-q', '--cached', t+'/m.lps', t+'/m.aut')
         open(t+'/a.aut', 'w').write(canon(open(t+'/m.aut').read()))
         ws, prog = small.walk(d, 'world.mcrl2', n, (proc, vals)); os.makedirs(t+'/world')
         open(f'{t}/world/{n}.rs', 'w').write(ws); open(t+'/world/mod.rs', 'w').write(f'pub mod {n};'); open(t+'/fun.rs', 'w').write(small.FUN); open(t+'/walk.rs', 'w').write(prog)
         small.main(d, f'{t}/{n}.rs'); open(t+'/main.rs', 'w').write(f'mod fun; mod world; mod {n}; mod walk; fn main() {{ walk::main() }}')
         run('rustc', '--edition', '2021', '-O', '-A', 'warnings', '-o', t+'/walk', t+'/main.rs')
         open(t+'/b.aut', 'w').write(canon(run(t+'/walk')))
-        p = S.run(['ltscompare', '-q', '--equivalence=bisim', t+'/a.aut', t+'/b.aut'], capture_output=True, text=True); ok = 'true' in p.stdout + p.stderr and 'not' not in p.stdout
+        eq = 'dpbranching-bisim' if taus(t+'/a.aut') else 'bisim'; codetau = taus(t+'/b.aut')
+        p = S.run(['ltscompare', '-q', '--equivalence='+eq, t+'/a.aut', t+'/b.aut'], capture_output=True, text=True); ok = 'true' in p.stdout + p.stderr and 'not' not in p.stdout and not codetau
         a, b = open(t+'/a.aut').readline().strip(), open(t+'/b.aut').readline().strip(); bad += not ok
-        print('ok  ' if ok else 'BAD ', n, proc, 'model', a, 'code', b, '' if ok else t, flush=True)
+        print('ok  ' if ok else 'BAD ', n, proc, eq, 'model', a, 'code', b, '' if ok else t + (' (the code has a tau)' if codetau else ''), flush=True)
 sys.exit(bool(bad))

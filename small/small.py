@@ -760,7 +760,12 @@ def walk(d, world, name, start):
         return n
     proc, vals = start; t = Toks(vals + ')'); vs = seqto(t, ')'); pars = m.procs[proc][0]
     init = ', '.join(g.own_(e, {}, ty) for e, (_, ty) in zip(vs, pars)); go, sa = [], []
-    mine = {x for x in re.findall(r'\w+', ' '.join(str(b) for b in m.procs[proc][1]))} & set(m.acts)
+    seen, todo, words = set(), [proc], set()        # the process and every helper it calls (a Say that says its outputs): their actions are all tried
+    while todo:
+        p = todo.pop()
+        if p in seen: continue
+        seen.add(p); ws_ = set(re.findall(r'\w+', ' '.join(str(b) for b in m.procs[p][1]))); words |= ws_; todo += [q for q in ws_ & set(m.procs) if q not in seen]
+    mine = words & set(m.acts)
     for a in sorted(mine):
         ks = [show(x) for x in g.args(m.acts[a])]; xs = [f'y{i}' for i in range(len(ks))]
         if f'some_{a}' in some and a in fc[proc]: go.append(f'for a in said.iter() {{ if matches!(a, Act::{rn(a)}(..)) {{ try_(a.clone(), true); }} }}')
