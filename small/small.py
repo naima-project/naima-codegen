@@ -25,7 +25,7 @@ class Toks:
 SECT = {'sort', 'map', 'var', 'eqn', 'act', 'proc', 'init', 'cons', 'glob'}
 isid = lambda x: x is not None and re.match(r'[A-Za-z_]', x)
 
-# ---- expressions: ('num',n) ('id',x) ('app',f,args) ('op',o,a,b) ('un',o,a) ('set',[..]) ('list',[..]) ('upd',f,k,v) ('q',kind,vars,e) ('lam',vars,e)
+# ---- expressions: ('num',n) ('id',x) ('app',f,args) ('ap',term,args) ('op',o,a,b) ('un',o,a) ('set',[..]) ('list',[..]) ('upd',f,k,v) ('q',kind,vars,e) ('lam',vars,e)
 LEV = [['=>'], ['||'], ['&&'], ['==', '!='], ['<', '<=', '>', '>=', 'in'], ['|>'], ['<|'], ['++'], ['+', '-'], ['*', 'div', 'mod'], ['.']]
 def typ(t):
     def atom():
@@ -77,7 +77,7 @@ def postfix(t):
     elif isid(x): a = ('id', x)
     else: raise SyntaxError(f"unexpected {x!r} near {' '.join(t.t[max(0,t.i-8):t.i+6])!r}")
     while True:
-        if t.peek() == '(': t.next(); a = ('app', a[1], seqto(t, ')'))
+        if t.peek() == '(': t.next(); xs = seqto(t, ')'); a = ('app', a[1], xs) if a[0] == 'id' else ('ap', a, xs)   # ('ap', f, args): a term whose value is a function, applied
         elif t.peek() == '[' : t.next(); k = expr(t); t.want('->'); v = expr(t); t.want(']'); a = ('upd', a, k, v)
         else: break
     t.stopdot = old; return a
@@ -170,7 +170,9 @@ def subst(e, s):
     if not isinstance(e, tuple) or not e: return e
     if e[0] == 'id': return s.get(e[1], e)
     if e[0] == 'app':
-        f = s.get(e[1]); return ('app', f[1] if f and f[0] == 'id' else e[1], subst(e[2], s))
+        f = s.get(e[1])
+        if f and f[0] != 'id': return ('ap', f, subst(e[2], s))
+        return ('app', f[1] if f else e[1], subst(e[2], s))
     if e[0] in ('q', 'lam'):
         vs = e[-2]; s2 = {k: v for k, v in s.items() if k not in [n for n, _ in vs]}
         fr = {n: n + '1' for n, _ in vs if any(n in free(x) for x in s2.values())}
@@ -248,6 +250,8 @@ class Gen:
             return g.res(t[2])
         if k == 'un': return NAT if e[1] in '#-' else BOOL
         if k == 'upd': return g.of(e[1], v)
+        if k == 'ap': return g.res(g.res(g.of(e[1], v))[2])
+        if k == 'lam': return ('fun', [t for _, t in e[1]], g.of(e[2], {**v, **{n: (g.res(t), rn(n), rn(n)) for n, t in e[1]}}))
         if k in ('set', 'list'):
             t = g.of(e[1][0], v) if e[1] else None; return ('FSet' if k == 'set' else 'List', t) if t else None
         if k == 'op':
@@ -263,6 +267,7 @@ class Gen:
     isfun = lambda g, t: isinstance(t, tuple) and t[0] == 'fun'
     # maps that are one plain equation are written in place
     def inline(g, e):
+        if e[0] == 'id' and e[1] in g.m.maps and e[1] not in g.asked and len(g.m.eqns.get(e[1], [])) == 1 and g.m.eqns[e[1]][0][:2] == ([], None): return g.inline(g.m.eqns[e[1]][0][2])   # a constant: written in place
         if e[0] == 'app' and e[1] in g.m.maps:
             q = g.m.eqns[e[1]]
             if len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and e[1] not in free(q[0][2]):
@@ -292,12 +297,13 @@ class Gen:
             def apps(x):
                 return [x] + [z for y in x[1:] for z in (apps(y) if isinstance(y, tuple) else [w for u in y if isinstance(u, tuple) for w in apps(u)] if isinstance(y, list) else [])]
             (x, xt), = e[1] if len(e[1]) == 1 else (_ for _ in ()).throw(SystemExit(f'small: a lambda of more than one argument is not translated ({e})'))
-            fs = sorted({a[1] for a in apps(e[2]) if a[0] == 'app' and a[2] == [('id', x)] and a[1] in v})
+            fs = sorted({v[a[1]][1] for a in apps(e[2]) if a[0] == 'app' and a[2] == [('id', x)] and a[1] in v} | {rcv(g.ref(a[1], v)) for a in apps(e[2]) if a[0] == 'ap' and a[2] == [('id', x)] and x not in free(a[1])})
             if not fs: raise SystemExit(f'small: a lambda that reads its argument other than as f(x) of a map is not translated ({e})')
             kt, vt = t[1][0], t[2]
-            ks = '.chain('.join(f'{v[f][1]}.keys()' for f in fs) + ')' * (len(fs) - 1)
+            ks = '.chain('.join(f'{f}.keys()' for f in fs) + ')' * (len(fs) - 1)
             body = g.own_(e[2], {**v, x: (g.res(kt), '*x_' if g.copy(g.res(kt)) else 'x_', 'x_')}, vt)
             return f'{{ let mut m_: {g.ty(t)} = Default::default(); let ks_: Vec<{g.ty(kt)}> = {ks}.cloned().collect(); for x_ in ks_ {{ let y_ = {{ let x_ = &x_; {body} }}; m_.put(x_.clone(), y_); }} m_ }}'
+        if k == 'ap': r = g.ref(e, v, t); return f'*{r}' if g.copy(t) else f'{r}.to_vec()' if g.islist(t) else f'{r}.clone()'
         if k == 'upd': return f'{g.own_(e[1], v, t)}.set({g.own_(e[2], v, t[1][0])}, {g.own_(e[3], v, t[2])})'
         if k == 'app':
             f, a = e[1], e[2]
@@ -331,6 +337,7 @@ class Gen:
     # a reference to a value of type t
     def ref(g, e, v, t=None):
         e = g.inline(e); t = g.res(t) if t else g.of(e, v)
+        if e[0] == 'ap': ft = g.res(g.of(e[1], v)); return f'{rcv(g.ref(e[1], v, ft))}.at({g.ref(e[2][0], v, ft[1][0])})'
         if g.copy(t) and not (e[0] == "app" and e[1] in ("head", "rhead", *g.proj) and e[1] not in v) and not (e[0] == 'app' and e[1] in v): return f"&({g.own_(e, v, t)})" if not (e[0] == 'id' and e[1] in v) else f'&{v[e[1]][1]}'
         if e[0] == 'id' and e[1] in v: return f'{v[e[1]][2]}'
         if e[0] == 'app':
@@ -360,6 +367,7 @@ class Gen:
     def yes(g, e, v):
         e = g.inline(e); k = e[0]
         if k == 'id': return e[1] if e[1] in ('true', 'false') else v[e[1]][1] if e[1] in v else g.call0(e[1])
+        if k == 'ap': return f'*{g.ref(e, v, BOOL)}'
         if k == 'un': return f'!({g.yes(e[2], v)})' if not (e[2][0] == 'un') else g.yes(e[2][2], v)
         if k == 'q':
             _, q, vs, b = e
@@ -547,7 +555,42 @@ class Gen:
             v2 = g.bind(z, T, v); c = ' && '.join(g.yes(y, v2) for y in g.cs(c) if y is not u and y != u) or 'true'
             n = let(when(f'{{ let mut got = vec![]; for {z} in {it} {{ if {c} {{ for y in {g.iter(s, v2, g.res(tk[2]))} {{ got.push(({z}.clone(), y.clone())); }} }} }} got }}', 'vec![]'))
             late.append(f'for (x, y) in {n} {{ {p}.{"add(x, y)" if o == "+" else "cut(&x, &y)"}; }}'); return True
+        if (r := g.pick(e)) is not None: return g.change(k, r, v, guard, now, late)
+        # the struct made again from its own fields: only the fields that change are written, a map at the keys it is updated at
+        d = isinstance(tk, str) and (g.m.sorts.get(tk) or g.w.sorts.get(tk))
+        if e[0] == 'app' and d and d[0] == 'struct' and len(d[1]) == 1 and e[1] == d[1][0][0] and tk in g.m.sorts:
+            c, fs, _ = d[1][0]; at = lambda i: f'{{ let {tk}::{rn(c)}({", ".join("z_" if j == i else "_" for j in range(len(fs)))}) = &mut {p};'
+            for i, ((f, ft), x) in enumerate(zip(fs, e[2])):
+                x = g.norm(x); ups = []
+                while x[0] == 'upd': ups.insert(0, x); x = g.norm(x[1])
+                if x != ('app', f, [me]): ups = []; x = e[2][i]
+                elif not ups: continue
+                if ups:
+                    ft = g.res(ft)
+                    for u in ups:
+                        n = let(when(f'Some(({g.own_(u[2], v, ft[1][0])}, {g.own_(u[3], v, ft[2])}))', 'None')); late.append(f'if let Some((x, y)) = {n} {at(i)} z_.put(x, y); }}')
+                    continue
+                n = let(when(f'Some({g.own_(x, v, ft)})', 'None')); late.append(f'if let Some(y) = {n} {at(i)} *z_ = y; }}')
+            return True
         return False
+    # a map called on terms that say which of its equations holds (a constructor where it matches one): that equation's right side
+    def pick(g, e):
+        if e[0] != 'app' or e[1] not in g.m.maps or e[1] in g.changes or not g.m.eqns.get(e[1]): return None
+        for ps, c, r, vt in g.m.eqns[e[1]]:
+            s = {}
+            def match(p, x):
+                if p[0] == 'id' and p[1] in vt: s[p[1]] = x; return True
+                if p[0] in ('id', 'app') and p[1] in g.con:
+                    if x[0] not in ('id', 'app') or x[1] not in g.con: raise LookupError
+                    return p[1] == x[1] and all(match(a, b) for a, b in zip(p[2], x[2])) if p[0] == 'app' else p == x
+                raise LookupError
+            try:
+                if len(ps) == len(e[2]) and all(match(p, x) for p, x in zip(ps, e[2])): return None if c else subst(r, s)
+            except LookupError: return None
+        return None
+    def norm(g, e):
+        while (r := g.pick(e)) is not None: e = r
+        return g.inline(e)
     # what follows an action: the actions still to be said, then the process again
     def emit(g, b, v, ctx=None):
         """What a step says and nothing more: actions, choices, helper processes; ctx: the helper being written (name,
@@ -685,13 +728,33 @@ impl {me} {{
     }}
 }}'''
         return R
+    # a function's value where nothing was put: a model struct's Default is the body of a constant lambda giving it
+    # (`lambda r: Rec . fresh`, in an equation or in faces.txt's open line), so a map of it is a Val. Two different are refused.
+    def defaults(g):
+        found = {}
+        def walk(e):
+            if isinstance(e, list):
+                for x in e: walk(x)
+            elif isinstance(e, tuple) and e:
+                if e[0] == 'lam' and not (free(e[2]) & {n for n, _ in e[1]}):
+                    t = g.of(e[2], {})
+                    if isinstance(t, str) and t in g.m.sorts and g.m.sorts[t][0] == 'struct':
+                        if found.get(t, e[2]) != e[2]: raise SystemExit(f'small: two defaults of {t}: {found[t]} and {e[2]}')
+                        found[t] = e[2]
+                for x in e[1:]: walk(x)
+        for q in g.m.eqns.values():
+            for _, _, r, _ in q: walk(r)
+        walk(getattr(g, 'opens', []))
+        g.found = found
+        if g.own: return []
+        return [f'impl Default for {t} {{ fn default() -> Self {{ let w = &World::default(); {g.own_(b, {}, t)} }} }}' for t, b in found.items()]
     def module(g, name, faces):
         acts = ', '.join(rn(n) + (f'({", ".join(g.ty(t) for t in g.args(ty))})' if ty else '') for n, ty in g.m.acts.items())
         use = [s for s in g.w.sorts if s not in g.m.sorts]
         used = {p for p, o in faces.items()}
         return '\n'.join([f'// {name}: written by small.py from its model. Do not edit.', '#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]',
             'use std::collections::{BTreeMap, BTreeSet, VecDeque};', 'use super::fun::*;', f'use super::world::{name}::{{World{"".join(", " + s for s in use)}}};',
-            *g.sorts(g.m), f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Act {{ {acts} }}', *[x.replace('    pub fn', 'pub fn', 1) for x in g.fns(g.m, False)],
+            *g.sorts(g.m), *g.defaults(), f'#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Act {{ {acts} }}', *[x.replace('    pub fn', 'pub fn', 1) for x in g.fns(g.m, False)],
             *[g.proc(p, faces[p]) for p in g.m.order if p in used]]) + '\n'
 
 FUN = '''// The few pieces every module uses: written by small.py. Do not edit.
@@ -737,7 +800,7 @@ def walk(d, world, name, start):
     """start: (process, its first values as written in the model). Gives the world's module and the walking program."""
     m, w = load(d, world); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); some = {k: w.eqns.pop(k) for k in list(w.eqns) if k.startswith('some_')}; gw = Gen(w, m, True); fc = faces(d+'/faces.txt')
     ws = '\n'.join(['#![allow(unused, non_camel_case_types, non_snake_case, clippy::all)]', 'use std::collections::{BTreeMap, BTreeSet};', f'use super::super::{{fun::*, {name}::*}};',
-        *gw.sorts(w), '#[derive(Clone, Debug, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), *inplace.own(g, w), '}'])
+        *gw.sorts(w), '#[derive(Clone, Debug, Default, PartialEq)]\npub struct World;', 'impl World {', *gw.fns(w, True), *inplace.own(g, w), '}'])
     done, out = set(), []
     def show(t):
         t = g.res(t); n = re.sub(r'\W+', '_', g.ty(t))
@@ -793,6 +856,7 @@ pub fn main() {{
 }}
 """
 def asks(path): return {x for l in open(path) if l.startswith('asks ') for x in l.split('%')[0].split()[1:]}      # the maps the program asks
+def opens(path): return [seqto(Toks(l.split('%')[0].split('(', 1)[1]), ')') for l in open(path) if l.startswith('open ')]      # the first values of each process
 def begins(path): return dict(l.split('%')[0].split()[1:3] for l in open(path) if l.startswith('begin '))
 def faces(path):
     r = {}
@@ -803,5 +867,5 @@ def faces(path):
 def load(d, world='world.mcrl2'):
     m = Model().read(open(d+'/spec.mcrl2').read()); w = Model().read(re.split(r'\n(?=act |proc |init )', open(d+'/'+world).read())[0]); return m, w
 def main(d, out):
-    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); g.asked = asks(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
+    m, w = load(d); n = '_'.join(os.path.abspath(d).split('/')[-2:]); g = Gen(m, w); g.begin, g.changes = begins(d+'/faces.txt'), inplace.names(d+'/faces.txt'); g.asked = asks(d+'/faces.txt'); g.opens = opens(d+'/faces.txt'); open(out, 'w').write(g.module(n, faces(d+'/faces.txt')))
 if __name__ == '__main__': main(*sys.argv[1:3])

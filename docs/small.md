@@ -34,6 +34,21 @@ A whole number is 64 bits. `sort Wide = Nat;` in a model names one of 128, for a
 widened where a `Wide` is wanted, before the sum or the product, and two numbers are compared as `Wide` when one is. Two `fun` of one
 name in a wiring are refused; a machine's first values may be a `given`, a `fun` or a `prim` without parameters.
 
+## Maps as state, and a keyed machine's state where no machine is
+
+A struct field, a parameter or an equation variable may be a function, `bag: Rec -> List(Seen)`: applied as a term
+(`bag(s)(r)`, `f(r)` with `f` a variable), updated (`bag(s)[r -> [x]]`) and made by a lambda (`lambda d: Dev . e`,
+over the keys of the maps `e` reads at `d`). It is written as `Val` (or `Fun` when it gives a set) of `small/fun.rs`: a
+tree holding only the keys whose value is not the default, so a lookup and an update cost log n and nothing recurses
+per key. The default of a value sort is the model's: `[]`, `{}`, `0`, or, for a struct of the model, the body of a
+constant lambda giving it (`lambda d: Dev . fresh`, in an equation or in an open line of faces.txt), written as its
+`Default`; two different are refused. A step `P(next(s, i))` whose `next` is matched on constructors changes only the
+fields of `s` that differ, a map at the keys it is updated at, in place: the state is not made anew.
+
+A keyed machine (`m[k] = mo.P`) whose state is read where no machine is (`m[k].s`) needs a `Default` of each struct
+sort of its parameters: wire.py writes it from the model's `open P(...)` line, unless the wiring says `default T = ...`
+or the model gives one. Nothing to write by hand.
+
 ## Lists kept as queues
 
 A list parameter that a process only takes the front of (`head`, `tail`), adds to at the back (`l <| x`) and asks of

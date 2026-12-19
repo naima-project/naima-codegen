@@ -153,10 +153,10 @@ class Wire:
         ks = []
         if t.got('['): ks = binders(t); t.want(']')
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
-        m, wd = w.load(mo); g = small.Gen(m, wd); fc = open(f'{w.md}/{mo}/faces.txt').read()
+        m, wd = w.load(mo); g = small.Gen(m, wd); g.asked = small.asks(f'{w.md}/{mo}/faces.txt'); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
         new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts and m.sorts[ty][0] == 'struct' else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
-        w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
+        w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, opens=re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1], fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
         r = []
@@ -595,6 +595,7 @@ impl Joined {{
     KEYS = ('PublicKey', 'ContentHash', 'EventId')              # names the program has a type for: told by their bytes
     def asked(w):                                               # the functions of `on`
         o = []
+        for x in w.keyed_defaults(): o.append(x)
         for ty, c, ct, cv, n, ps, ret, body in w.ons:
             if ty == 'default': o.append(f'impl Default for {n} {{ fn default() -> Self {{ let w = &World::default(); {w.val(w.all(Toks(body)), set())} }} }}'); continue
             if c: f = f'pub const {c}: {ct} = {cv};'
@@ -614,6 +615,24 @@ impl Joined {{
                 if ret == "&'static str": f = f.replace('.to_string()', '')
             o.append(f if ty == '.' else f'impl {ty} {{ {f} }}')
         return [(f'#[cfg({w.under[i]})] ' if w.under.get(i) else '') + w.lean(x) for i, x in enumerate(o)]
+    def keyed_defaults(w):
+        """A keyed machine's state where no machine is (m[k].s of a key not made): the Default of each of its struct
+        sorts is its first value, from the model's open line, unless the wiring says `default` for it or the model gives one."""
+        said = {n for ty, _, _, _, n, *_ in w.ons if ty == 'default'}; o = []
+        for n, m in w.m.items():
+            if not m['keys']: continue
+            g = m['gen']; g.opens = small.opens(f'{w.md}/{m["mo"]}/faces.txt'); g.defaults(); vals = []; d, cur = 0, ''
+            for ch in m['opens'] + ',':
+                if ch == ',' and d == 0: vals.append(cur.strip()); cur = ''; continue
+                d += ch in '([{' ; d -= ch in ')]}'; cur += ch
+            for (_, t), v in zip(m['pars'].items(), vals):
+                if not (isinstance(t, str) and t in g.m.sorts and g.m.sorts[t][0] == 'struct') or t in g.found: continue
+                ty = f'super::{m["mod"]}::{t}'
+                if ty in said or t in said: continue
+                said.add(ty)
+                try: o.append(f'impl Default for {ty} {{ fn default() -> Self {{ let w = &World::default(); {w.val(w.all(Toks(v)), set())} }} }}')
+                except (NameError, KeyError, SyntaxError, TypeError): pass      # not a term of the wiring: none written, as before
+        return o
     def lean(w, x): return x if re.search(r'\bw\.(?!default)', x) else x.replace('let w = &World::default(); ', '')
     def objs(w):
         o = []
