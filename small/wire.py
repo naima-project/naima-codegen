@@ -147,6 +147,11 @@ class Wire:
     def load(w, mo):
         if mo not in w.mods: w.mods[mo] = small.load(f'{w.md}/{mo}')
         return w.mods[mo]
+    def ours(w, s, m, mo):
+        """A role's term written in the wiring: each of the role's sorts named by its module (`State::st(.., Class::no)`)."""
+        for so in sorted(m.sorts, key=len, reverse=True): s = re.sub(rf'(?<![\w:]){so}::', f'super::{w.name}_{mo}::{so}::', s)
+        for f in sorted(set(m.maps) | set(m.eqns), key=len, reverse=True): s = re.sub(rf'(?<![\w:.]){rn(f)}\(w\b', f'super::{w.name}_{mo}::{rn(f)}(w', s)
+        return s
     def machine(w, t):
         n = t.next()
         if n == 'use': w.load(t.next()); return
@@ -155,7 +160,7 @@ class Wire:
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
         m, wd = w.load(mo); g = small.Gen(m, wd); g.asked = small.asks(f'{w.md}/{mo}/faces.txt'); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' else (f'super::{w.name}_{mo}::' if ty in m.sorts and m.sorts[ty][0] == 'struct' else '') + g.own_(e, {}, ty) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' and isinstance(ty, tuple) and (mo, ty[2]) in w.alias else w.ours(g.own_(e, {}, ty), m, mo) for e, (_, ty) in zip(vs, m.procs[pr][0]))
         w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, opens=re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1], fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):

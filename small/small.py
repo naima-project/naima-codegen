@@ -291,7 +291,12 @@ class Gen:
             return f'BTreeSet::from([{", ".join(g.own_(x, v, t[1]) for x in e[1])}])'
         if k == 'list': return f'vec![{", ".join(g.own_(x, v, t[1]) for x in e[1])}]'
         if k == 'lam':                                        # only a constant function, at the start
-            if not (free(e[2]) & {n for n, _ in e[1]}): return 'Default::default()'
+            if not (free(e[2]) & {n for n, _ in e[1]}):       # a constant: what the map gives where nothing was put
+                vt = t[2] if isinstance(t, tuple) and t[0] == 'fun' else g.of(e[2], v); r = g.res(vt)
+                if isinstance(r, tuple) and r[0] == 'FSet':
+                    if e[2][0] == 'set' and not e[2][1]: return 'Default::default()'
+                    raise SystemExit(f'small: a map to sets whose default is not empty is not translated ({e})')
+                return f'Val::with({g.own_(e[2], v, vt)})'
             # lambda x . body, reading maps at x (f(x)): the new map is the body at each key of those maps; keys outside them keep
             # the default, so the body must give the default where they do (f(x) - {d}, a counter that stays 0): never guessed
             def apps(x):
@@ -779,6 +784,7 @@ impl<K: Ord + Clone, V: Ord + Clone> Default for Fun<K, V> { fn default() -> Sel
 pub struct Val<K: Ord, V> { m: BTreeMap<K, V>, none: V }
 impl<K: Ord + Clone, V: Clone + Default + PartialEq> Val<K, V> {
     pub fn new() -> Self { Val { m: BTreeMap::new(), none: V::default() } }
+    pub fn with(none: V) -> Self { Val { m: BTreeMap::new(), none } }
     pub fn at(&self, k: &K) -> &V { self.m.get(k).unwrap_or(&self.none) }
     pub fn keys(&self) -> impl Iterator<Item = &K> { self.m.keys() }
     pub fn put(&mut self, k: K, x: V) { if x == self.none { self.m.remove(&k); } else { self.m.insert(k, x); } }
