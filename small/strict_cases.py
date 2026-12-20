@@ -23,6 +23,9 @@ CASES = [
     ('an object line', 'object T(n: u64) [Debug]', 'object T(n: u64) [Debug]', True),
     ('a default line', 'default T = T::new()!', 'default T = T::new()!', True),
     ('a macro line', 'macro b_ | b.lock()!', 'macro b_ | b.lock()!', True),
+    ('a share line: pub names only', 'share S [Debug Clone] | new plug lost', 'share S [Debug Clone] | new plug lost', False),
+    ('a view line: pub names only', 'view V n: u64 [Debug] | path | Transport: join', 'view V n: u64 [Debug] | path | Transport: join', False),
+    ('a pub a share names, working something out', 'share S | lost\npub lost() -> u64 | give m.n(m.s) + 1', 'pub lost() -> u64 | give m.n(m.s) + 1', True),
 ]
 
 def load(path):

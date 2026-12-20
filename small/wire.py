@@ -14,6 +14,70 @@ def commas(s):                                                  # what lies betw
         if c == ',' and n == 0: l.append(x.strip()); x = ''
         else: x += c
     return [y.replace('\0', '->') for y in l + [x.strip()] if y]
+def split_top(s, sep=','):                                     # split at sep outside brackets
+    out, d, cur = [], 0, ''
+    for ch in s:
+        if ch == sep and d == 0: out.append(cur.strip()); cur = ''; continue
+        d += ch in '([{<'; d -= ch in ')]}>'; cur += ch
+    return out + ([cur.strip()] if cur.strip() else [])
+
+def shared_views(d, text):
+    """`share S [derives] | pub ..`: the shell, held once and shared by every S (Arc<Mutex<..>>); each pub named is a
+    method of S that takes the lock and calls that pub with the same arguments (`new() -> Self` makes the shell; then S
+    is also its Default; `name=pub`: the method `name` calls that pub). `view V key: K [derives] | pub .. [| Trait: pub ..]`: a holder's view of the shared shell, known
+    by its key: each pub named is a method of V (of the Trait after `Trait:`) whose first parameter is the view itself.
+    In the shell's pubs a view stands for its key (`&V` and `V` are K there); a pub answering V answers a key, and the
+    method gives the view of it. A pub answering Result<T, E> answers T in the shell (a call there has no error of its
+    own: what it tells is told, as in any shell), and the method Ok(T). Nothing is written in the wiring but the names: these are the object, of, macro and
+    default lines the generator reads, made here from the pubs' own signatures."""
+    ls = re.sub(r'\n[ \t]+', ' ', text).split('\n')
+    sh = [l.strip() for l in ls if l.strip().startswith('share ')]
+    if not sh: return text
+    shell = next(l.split()[1] for l in ls if l.strip().startswith('shell '))
+    path = f'crate::small::{os.path.basename(d)}::shell::{shell}'; held = f'Arc<Mutex<{path}>>'
+    m = re.match(r'share (\w+)\s*(\[[^\]]*\])?\s*\|(.*)$', sh[0]); S, Sd, Sp = m[1], m[2] or '', m[3].split()
+    views = []
+    for l in ls:
+        if m := re.match(r'\s*view (\w+) (\w+): (\S+)\s*(\[[^\]]*\])?\s*\|(.*)$', l):
+            parts = [x.strip() for x in m[5].split('|')]
+            views.append((m[1], m[2], m[3], m[4] or '', parts[0].split(), [(q.split(':')[0].strip(), q.split(':', 1)[1].split()) for q in parts[1:]]))
+    vt = {v[0]: v for v in views}
+    def isview(ty): return next((v for v in vt if ty.strip() in (v, f'&{v}', f'&mut {v}')), None)
+    sigs = {}
+    for i, l in enumerate(ls):
+        if not (m := re.match(r'\s*pub (\w+)\(', l)): continue
+        dpt, j = 1, m.end()
+        while dpt: dpt += l[j] == '('; dpt -= l[j] == ')'; j += 1
+        params = [tuple(x.strip() for x in q.split(':', 1)) for q in split_top(l[m.end():j - 1])]
+        rest = l[j:]; ret = None
+        if rm := re.match(r'\s*-> (.*?)(?= \||$)', rest): ret = rm[1].strip(); rest = rest[rm.end():]
+        sigs[m[1]] = (params, ret)
+        key = lambda ty: vt[isview(ty)][2] if isview(ty) else ty
+        sret = ret[7:-1].rsplit(',', 1)[0].strip() if ret and ret.startswith('Result<') else ret     # the shell answers what is inside; the method, Ok of it
+        sret = None if sret == '()' else 'u64' if sret == 'usize' else sret     # a count: the model's number in the shell, usize in the method
+        ls[i] = l[:m.end()] + ', '.join(f'{n}: {key(ty)}' for n, ty in params) + ')' + (f' -> {vt[sret][2] if sret in vt else sret}' if sret else '') + rest
+    def method(name, kind, recv, key=None):
+        name, _, pub = name.partition('='); pub = pub or name       # public=pub: the method's name, then the pub it calls
+        if pub not in sigs: raise SyntaxError(f'{d}: {kind} names {pub}, not a pub of the shell')
+        params, ret = sigs[pub]; ps = params
+        if key:
+            if not ps or not isview(ps[0][1]): raise SyntaxError(f'{d}: {name}, a method of the view, has no view as its first parameter')
+            ps = ps[1:]
+        args = ([f'own {key}'] if key else []) + [f'own {n}.{vt[isview(ty)][1]}' if isview(ty) else n if ty.startswith('&') else f'own {n}' if re.fullmatch(r'bool|char|[ui](8|16|32|64|128|size)|f32|f64', ty) else f'move {n}' for n, ty in ps]
+        sig = ', '.join([recv] + [f'{n}: {ty}' for n, ty in ps]) if recv else ', '.join(f'{n}: {ty}' for n, ty in ps)
+        if ret == 'Self': return f'{name}({sig}) -> Self = {S}(Arc::new(own Mutex::new(own {path}::{pub}({", ".join(args)})!)!)!)'
+        call = f'shared_.{pub}({", ".join(args)})!'
+        if ret in vt: return f'{name}({sig}) -> {ret} = {ret}(own shared, own {call})'
+        return f'{name}({sig})' + (f' -> {ret}' if ret else '') + f' = {call}'
+    out = ['import std::sync::{Arc, Mutex, PoisonError}', 'macro shared_ | shared.lock()!.unwrap_or_else(own PoisonError::into_inner)!',
+           f'object {S}(shared: {held}) {Sd}'.strip()] + ([f'default {S} = {S}::new()!'] if 'new' in Sp else []) + [f'of {S}']
+    out += [method(n, 'share', None if sigs.get(n.partition('=')[2] or n, ([], None))[1] == 'Self' else 'me') for n in Sp]
+    for V, k, K, Vd, own, traits in views:
+        out += [f'object {V}(shared: {held}, {k}: {K}) {Vd}'.strip(), f'of {V}'] + [method(n, 'view', 'me', k) for n in own]
+        for tr, ns in traits: out += [f'of {V} as {tr}'] + [method(n, 'view', 'mut me', k) for n in ns]
+    out.append('of .')
+    return '\n'.join(l for l in ls if not re.match(r'\s*(share|view) ', l)) + '\n' + '\n'.join(out) + '\n'
+
 def answered(ls):                                               # a function's answer is what a machine says while it is called (docs/small.md):
     out, more, i = [], [], 0                                    # answer m.a(x, y) [= term]: the one said; answers ..: all of them, in order
     for l in ls:
@@ -35,7 +99,7 @@ class Wire:
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
         text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.known = {}; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None; w.shared = None
         while re.search(r'(?m)^include ', text): text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own; what it includes is read from this folder
-        text = re.sub(r'%[^\n]*', '', text)
+        text = re.sub(r'%[^\n]*', '', text); text = shared_views(d, text)
         for l in answered(re.sub(r'\n[ \t]+', ' ', text).split('\n')):
             if not (l := l.strip()): continue
             cfg = None
@@ -955,7 +1019,7 @@ impl {name} {{
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&'); w.tenv[x] = ('List', None) if t.startswith('Vec<') else None
             if plain: continue                                  # what is written out takes them as they come
             f = f'({x} as u64)' if t == 'usize' and any(c.startswith(('give', 'tell')) for c in body) else f'{x}.0' if b in w.KEYS else f'{x}.iter().map(|x| x.0).collect::<Vec<_>>()' if b.strip('[]') in w.KEYS else f'{x}.into_iter().map(|x| x.0).collect::<Vec<_>>()' if t.startswith('impl IntoIterator') \
-                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'bool', 'Address', 'Vec<u8>', 'SwarmName', 'std::net::SocketAddr', 'SocketAddr') or t in w.pubcon or w.rust.get(t, (' ',))[0][0] == '(' or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
+                else f'{x}.into_iter().map(|(a, b)| (a.0, b)).collect::<Vec<_>>()' if t.startswith('Vec<(PublicKey, ') else x if t in ('u64', 'u32', 'bool', 'Address', 'Vec<u8>', 'SwarmName', 'std::net::SocketAddr', 'SocketAddr') or t in w.pubcon or w.rust.get(t, (' ',))[0][0] == '(' or t.startswith('Option<') or re.match(r'\[u8; \d+\]$', t) else None
             if f: pre.append(f'let {x} = &{f};'); lent.add(x)
         val = lambda x: j(w.val(w.all(Toks(x)), env)); tell = lambda e: f'self.tell({e})?;' if res else f'let _ = self.tell({e});'
         def call(c):

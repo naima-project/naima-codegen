@@ -13,7 +13,7 @@ import sys, os, re
 
 KEYS = ('effect', 'hold', 'public', 'uses', 'on', 'foreign', 'default', 'object', 'of', 'pure', 'trait', 'impl', 'macro',
         'waits', 'time', 'rust', 'shared', 'wait', 'arrives', 'case', 'shell', 'pub', 'models', 'import', 'sort', 'table',
-        'given', 'prim', 'change', 'event', 'output', 'alias', 'prompt', 'driven', 'shape', 'question', 'fun', 'include', 'under')
+        'given', 'prim', 'change', 'event', 'output', 'alias', 'prompt', 'driven', 'shape', 'question', 'fun', 'include', 'under', 'share', 'view')
 COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bfor\b[^\]]*\bwhen\b|\{[^}]*\bfor\b[^}]*\bwhen\b', 'a list chosen from another'),
            (r'(?<![-<>=!])\s[-+*/]\s(?!>)', 'arithmetic'), (r'#\w|#\[|#\(', 'a count'), (r'\bsum_of\(|\bmost_of\(|\bleast_of\(', 'a sum'),
            (r'\blet\b', 'a value worked out'), (r'&&|\|\||!=|==|<=|>=|\s<\s|\s>\s', 'a comparison'), (r'\+\+', 'lists joined'),
@@ -65,7 +65,7 @@ def judge(l):
     if l.startswith('under '): l = l.split(': ', 1)[1]
     k = l.split()[0]
     if k in ('pure', 'models', 'import', 'rust', 'foreign', 'public', 'uses', 'shell', 'trait', 'impl', 'prompt', 'driven',
-             'alias', 'sort', 'event', 'output', 'prim', 'change', 'shared', 'include'): return None
+             'alias', 'sort', 'event', 'output', 'prim', 'change', 'shared', 'include', 'share', 'view'): return None   # share, view: names of pubs only (wire.py writes the calls)
     if k == 'given': return None if re.match(r'given time\b', l) else 'a variable of the wiring'
     if k == 'table': return 'a table of the wiring'
     if k == 'question': return 'a question worked out in the wiring'
