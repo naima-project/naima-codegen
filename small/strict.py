@@ -97,6 +97,8 @@ def judge(l):
         return 'a function that ' + '; '.join(bad) if bad else None
     if re.match(r'\w+(\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): return None      # a machine
     if k in ('shape', 'use'): return None if k == 'use' or not computes(l.split(':', 1)[1]) else 'a shape worked out in the wiring'
+    meth = re.match(r'\w+\((?:mut )?me\b.*?\)(?: -> .*?)? = (.*)$', l) or re.match(r'\w+\(.*?\) -> Self = (.*)$', l)
+    if meth: return 'a method that works something out' if computes(meth[1]) or ';' in meth[1] else None   # of a type (its `me`, or a `Self` made): `-> T =` is its answer's type, not a variable set
     if '->' in l or re.match(r'\w+(\(.*?\))? = \w+ ->', l):
         rhs = l.split('->', 1)[1]
         why = computes(l.replace('->', ' '))
