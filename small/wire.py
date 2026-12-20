@@ -270,6 +270,10 @@ class Wire:
             m = re.match(rf'\s*{name}\s*\(', s)
             return args(s, m.end() - 1) if m else None
         def names(s): return [x.strip() for x in s.strip().strip('{}').split(',') if x.strip()]
+        al = {}                                                 # sort A = B;: one sort by two names (shared by the roles)
+        for b in re.findall(r'\bsort\b(.*?)(?=\b(?:act|proc|init|map|eqn|var|cons|glob)\b|\Z)', src, re.S):
+            al.update(re.findall(r'(?:^|;)\s*(\w+)\s*=\s*(\w+)\s*(?=;)', b))
+        same = lambda ty: re.sub(r'\w+', lambda m: al.get(m[0], m[0]), str(ty))
         e, hid, allowed = init, set(), None
         if (a := op(e, 'hide')): hid, e = set(names(a[0])), a[1]
         if (a := op(e, 'allow')): allowed, e = set(names(a[0])), a[1]
@@ -286,6 +290,17 @@ class Wire:
             if len(ns) != 1: raise SyntaxError(f'{path}: {P} is run by {len(ns)} machines of the wiring, not one')
             comp.append(ns[0])
         if left := [n for n in w.m if n not in comp]: raise SyntaxError(f'{path}: {left} not in the parallel')
+        def own(n):                                             # the actions of the machine's process and those it goes on as
+            m = w.m[n]; spec = re.sub(r'%[^\n]*', '', open(f'{w.md}/{m["mo"]}/spec.mcrl2').read()); body = {}
+            for b in re.findall(r'\bproc\b(.*?)(?=\b(?:act|map|eqn|var|sort|init|cons|glob)\b|\Z)', spec, re.S):
+                for d_ in b.split(';'):
+                    if mm := re.match(r'\s*(\w+)\s*(?:\(.*?\))?\s*=(.*)', d_, re.S): body[mm[1]] = mm[2]
+            seen, todo, ids = set(), [m['proc']], set()
+            while todo:
+                q = todo.pop()
+                if q in seen or q not in body: continue
+                seen.add(q); ws = set(re.findall(r'\b\w+\b', body[q])); ids |= ws; todo += [x for x in ws if x in body]
+            return [x for x in m['gen'].m.acts if x in ids]
         acts = lambda n: w.m[n]['gen'].m.acts; said = set()
         for c in comms:
             m = re.fullmatch(r'\s*(\w+(?:\s*\|\s*\w+)+)\s*->\s*(\w+)\s*', c)
@@ -300,7 +315,7 @@ class Wire:
             if snd is None or not rcv: raise SyntaxError(f'{path}: {c}: one machine says it, the others hear it')
             n, x = snd; ty = w.m[n]['gen'].args(acts(n)[x])
             for n2, x2 in rcv:
-                if w.m[n2]['gen'].args(acts(n2)[x2]) != ty: raise SyntaxError(f'{path}: {c}: {n}.{x} and {n2}.{x2} carry different data')
+                if same(w.m[n2]['gen'].args(acts(n2)[x2])) != same(ty): raise SyntaxError(f'{path}: {c}: {n}.{x} and {n2}.{x2} carry different data')
                 if w.m[n2]['keys']: raise SyntaxError(f'{path}: {c}: {n2} is a family: which one hears is not in the data')
             if any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
             vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, [], x2, vs), []) for n2, x2 in rcv]
@@ -311,7 +326,7 @@ class Wire:
             elif res not in allowed: raise SyntaxError(f'{path}: {res} is hidden but not allowed: it never happens')
             w.rules.append((('ev', n, [('id', k) for k, _ in w.m[n]['keys']], x, vs), ts)); said |= {(n, x)} | set(rcv)
         for n in comp:
-            for x in acts(n):
+            for x in own(n):
                 if (n, x) not in said and x not in allowed: raise SyntaxError(f'{path}: {n}.{x} is neither in comm nor allowed: it never happens')
     def path(w, mo, s): return f'super::{w.name}_{mo}::{s}' if mo else s
     def cons(w, c, at):                                         # whose constructor: of the module spoken to, of the wiring, or of the one that has it
