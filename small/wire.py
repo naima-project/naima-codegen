@@ -33,7 +33,7 @@ def answered(ls):                                               # a function's a
 class Wire:
     def __init__(w, d):
         w.d = w.md = d; w.imports = []; w.changes = {}; w.name = os.path.basename(os.path.abspath(d)); w.m, w.mods, w.rust, w.sorts, w.tables, w.given, w.prims, w.funs, w.events, w.outs, w.shapes, w.alias, w.rules, w.questions = {}, {}, {}, Model(), {}, {}, {}, {}, {}, {}, {}, {}, [], {}
-        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None; w.shared = None
+        text = open(d+'/wiring.txt').read(); later = []; w.effects, w.pubs, w.shell = {}, [], None; w.known = {}; w.awaits = []; w.pure = False; w.objects, w.of, w.fields = {}, None, (); w.lends = []; w.under = {}; w.objof = {}; w.term_ = ''; w.tenv = {}; w.pubcon = {'Ok': ('Ok', None, 1), 'Err': ('Err', None, 1), 'Some': ('Some', None, 1), 'None': ('None', None, 0)}; w.macros = {}; w.waits = None; w.paths = {}; w.shown = []; w.ons = []; w.holds, w.ops, w.publics, w.traits, w.into, w.time = {}, {}, [], {}, None, None; w.shared = None
         while re.search(r'(?m)^include ', text): text = re.sub(r'(?m)^include (\S+)', lambda m: open(f'{d}/{m[1]}').read(), text)      # a part of the wiring in a file of its own; what it includes is read from this folder
         text = re.sub(r'%[^\n]*', '', text)
         for l in answered(re.sub(r'\n[ \t]+', ' ', text).split('\n')):
@@ -52,6 +52,8 @@ class Wire:
                 for x in ls: w.public(x.strip())
                 del w.publics[n:]; names = [re.match(r'\w+', x)[0] for x in ls]; w.lends.append(f'{q}::{{{", ".join(names)}}}'); w.shown = [x for x in w.shown if x not in names]
                 for x in names: w.rust.setdefault(x, (x, ''))
+                for x in re.sub(r'\n[ \t]+', ' ', re.sub(r'%[^\n]*', '', open(f'{d}/{o}/wiring.txt').read())).split('\n'):      # its traits too: known, written there
+                    if x.startswith('trait '): n_, *b_ = [y.strip() for y in x[6:].split(' | ')]; w.known[n_.split()[0]] = (n_.split()[1:], b_)
                 continue
             if k == 'on':                                       # on Type name(me, args) -> T = term: what a type is asked; on . name(..): asked of nobody; on Type const X: T = value
                 m = re.match(r'on (\S+) (?:const (\w+): (.*?) = (.*)|(\w+)\((.*?)\) -> (.*?) = (.*))$', l); w.ons.append(m.groups()); w.under[len(w.ons) - 1] = cfg; continue
@@ -756,7 +758,7 @@ impl Joined {{
         task_ = text.startswith('task ')                       # task f(args): started on the runtime, f's future owning its arguments; what it finds comes back as the program's events
         if task_: text = text[5:].rstrip('!') + '!'
         w.on = getattr(w, 'on', 0) + 1; L = f"'op{w.on}"
-        m = re.match(r'(.*?\)|take \w+(?:\[.*?\])?|own .*?)(\??)(!?)( or none)?( but \w+)?(?: caught (\w+))?(?: into (\w+(?:\[.*\])?)(, rest)?)?( once)?$', text); j = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x); pre = []; h = 0
+        m = re.match(r'(.*?\)|take \w+(?:\[.*?\])?|own .*?)(\??)(!?)( or none)?( but [\w:]+(?:\(_\))?)?(?: caught (\w+))?(?: into (\w+(?:\[.*\])?)(, rest)?)?( once)?$', text); j = lambda x: re.sub(r'\bself\.(w\.|(?:' + '|'.join(w.m) + r')\b)', r'self.j.\1', x); pre = []; h = 0
         call, ask, sure, none, but, caught, into, rest_, once = m.groups(); i = call.index('(') if '(' in call else 0; d = 0
         for i, c in enumerate(call if '(' in call and not call.startswith(('take ', 'own ')) else ''):                             # the bracket the arguments begin with, after a key's
             d += (c == '[') - (c == ']')
@@ -764,10 +766,10 @@ impl Joined {{
         f, a = call[:i], []
         def get(x, how):
             nonlocal h; n, k = w.held(x, env); ks, ty, init = w.holds[n]; h += 1; v = f'h_{h}'
-            if not ks and init: pre.append(f'let {v} = ' + (f'std::mem::take(&mut self.{n});' if how == 'take' else f'&mut self.{n};')); return v
+            if not ks and init: pre.append(f'let {v} = ' + (f'std::mem::take(&mut self.{n});' if how == 'take' else f'&self.{n};' if getattr(w, 'ro', False) else f'&mut self.{n};')); return v
             pre.append(f'let Some({v}) = self.{n}' + ((f'.remove(&{j(k)})' if how == 'take' else f'.get_mut(&{j(k)})') if ks else '.take()' if how == 'take' else '.as_mut()') + ' else { break ' + L + ' Default::default() };'); return v
         if f in w.holds: f = f'({get(f, "")})'
-        elif (n := re.match(r'(\w+(?:\[.*\])?)\.(\w+)$', f)) and w.held(n[1], env): f = f'{get(n[1], "")}.{rn(n[2])}'
+        elif (n := re.match(r'(\w+(?:\[.*\])?)\.([\w.]+)$', f)) and w.held(n[1], env): f = f'{get(n[1], "")}.' + '.'.join(rn(y) + '()' * (i < n[2].count('.')) for i, y in enumerate(n[2].split('.')))      # a part of what is held (its accessor), then its call
         for x in commas(call[i+1:-1]) if not call.startswith(('take ', 'own ')) else []:
             if x.startswith('made '):                           # what another call makes, given away
                 pr, b = w.op(x[5:], env, given, q, part=True); pr = [re.sub(r"'op\d+", L, y) for y in pr]; pre += [y.replace('let h_', f'let g{len(pre)}_h_').replace('let Some(h_', f'let Some(g{len(pre)}_h_') for y in pr]; a.append(re.sub(r'\bh_(\d+)', lambda m: next((z for z in re.findall(r'g\d+_h_\d+', ' '.join(pre)) if z.endswith(f'_h_{m[1]}')), m[0]), b)); continue
@@ -786,7 +788,8 @@ impl Joined {{
         if task_: body = f'tokio::spawn({body})' if into else f'{{ tokio::spawn({body}); }}'      # held, or let run to its end
         if call.startswith(('take ', 'own ')): sure = '!'
         if none: body += ask + '.into_iter()' + ('.collect::<Vec<_>>()' if not into or rest_ else '.next()'); sure = '!'
-        if but: body = f'match {body} {{ Err(e) if e.kind() == std::io::ErrorKind::{but[5:]} => Default::default(), x => x? }}'; sure = '!'
+        if but and '::' in but: body = f'match {body} {{ Err({but[5:]}) => Default::default(), x => x? }}'; sure = '!'      # but an error of the library: as if there were nothing
+        elif but: body = f'match {body} {{ Err(e) if e.kind() == std::io::ErrorKind::{but[5:]} => Default::default(), x => x? }}'; sure = '!'
         if part: return pre, body + ('' if sure else q)
         if caught: body = f'match {body} {{ Ok(x) => x, Err(e) => {{ self.{caught}.get_or_insert(e); Default::default() }} }}'
         elif not sure: body += q
@@ -815,7 +818,12 @@ impl Joined {{
             if 'blanket' in how: o.append(f'impl<T: {" + ".join(sup)}> {n} for T {{}}')
             if 'shared' in how: o.append(f'#[derive(Debug)]\npub struct Shared<T>(pub std::sync::Arc<std::sync::Mutex<T>>);\nimpl<T: {n}> {n} for Shared<T> {{ {chr(10).join(b)} }}')
         return o
-    def glue(w):
+    def glue(w):                                                # shell Name<'a,T:Bound> ...: a program over borrowed or generic parts, its parameters on the type and its impls
+        if '<' not in w.shell[0]: return w.glue_(w.shell[0])
+        base, gen = w.shell[0].split('<', 1); gen = '<' + gen.replace(',', ', '); use = re.sub(r':[^,>]+', '', gen); w.shell = (base,) + tuple(w.shell[1:])
+        text = w.glue_(base).replace(f'pub struct {base} {{', f'pub struct {base}{gen} {{')
+        return re.sub(rf'(?m)^impl (\S+ for )?{base} {{', lambda m: f'impl{gen} {m[1] or ""}{base}{use} {{', text)
+    def glue_(w, _):
         w.back = None; name, host, err, st = w.shell; w.W = 'self.w'; w.mo = None; given, sty = [x.strip() for x in st.split(':', 1)] if ':' in st else ('', ''); sty, _, w.dflt = sty.partition(' = '); more = [[y.strip() for y in x.split(':', 1)] for x in commas(st)] if ':' in st else []      # several: a: A, b: B
         w.handed = dict(more) if len(more) > 1 else {given: sty} if given else {}; given = '|'.join(w.handed); kt = lambda ps: w.ty(ps[0][1]) if len(ps) == 1 else f'({", ".join(w.ty(t) for _, t in ps)})'; acts = {}; G = ''.join(f', {a}: {b}' for a, b in w.handed.items()); g1 = ''.join(f'{a}, ' for a in w.handed)
         for n, (ps, a, how) in w.effects.items():
@@ -890,7 +898,7 @@ impl {name} {{
     }}''')
         for t in dict.fromkeys(p[4] for p in w.pubs if p[4]):
             v = t.split()[-1] if t.startswith('view ') else None         # impl view Name: what is asked of the machines as they are, lent
-            o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x, f=p[0]: x if v else (lambda y: y.replace(f'fn {rn(f)}(&self', f'fn {rn(f)}(&mut self', 1) if any(re.match(rf'mut {f}\(', s) for s in w.traits.get(t, ((), ()))[1]) else y)(x.replace('    pub fn', '    fn', 1)))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']      # a call the trait says may change: `&mut self`, whatever it does
+            o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x, f=p[0]: x if v else (lambda y: y if t not in w.traits and t not in w.known else y.replace(f'fn {rn(f)}(&self', f'fn {rn(f)}(&mut self', 1) if any(re.match(rf'mut {f}\(', s) for s in (w.traits.get(t) or w.known[t])[1]) else y.replace(f'fn {rn(f)}(&mut self', f'fn {rn(f)}(&self', 1))(x.replace('    pub fn', '    fn', 1)))(w.pub_in(t, p, given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']      # the receiver the trait says: `&mut self` for a call that may change, else `&self`
         for n, ps, ends, arms in w.awaits:                       # the loop: whatever arrives first is handed to the program, then `each`; none can come any more: `last`
             act = lambda x: re.sub(r'\bskip\b', 'continue', re.sub(r'\bstop\b', 'break', x))
             o += [f'impl {name} {{', f'    /// Waits on all of these at once, for ever: each arrival is handed to the program as it comes; no clock.', f'    pub async fn {n}(mut self{", " + ps if ps else ""}) {{', '        loop {', '            tokio::select! {']
@@ -913,7 +921,7 @@ impl {name} {{
         return '\n'.join(o) + '\n'
     def pub(w, n, ps, ret, body, given, sty, host, acts):      # a function of the program: each clause of it in turn
         held = '|'.join(w.holds) or '-'; j = lambda x: re.sub(rf'\bself\.(?!(?:{held}|pending)\b)', 'self.j.', x); env, pre, sig, go = set(), [], [], []
-        w.tenv = {}; res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = any(c.startswith(('call ', 'as ')) for c in body); static_ = False
+        w.tenv = {}; res = ret.startswith('Result<'); inner = ret[7:-1].rsplit(',', 1)[0] if res else ret; q = '?' if res else ''; done = make = None; world = 'World::default()'; cnt = []; mut = False; lent = set(); plain = not w.m or any(c.startswith(('call ', 'as ')) for c in body); static_ = False
         for p in commas(ps):
             if p in w.handed: sig.append(f'{p}: {w.handed[p]}'); env.add(p); continue
             x, t = [y.strip() for y in p.split(':', 1)]; x = rn(x); env.add(x); sig.append(f'{x}: {t}'); b = t.lstrip('&'); w.tenv[x] = ('List', None) if t.startswith('Vec<') else None
@@ -980,11 +988,15 @@ impl {name} {{
                 e2, p1, p2 = w.loops(w.mods_(t), env); go.append('let mut given_ = String::new(); ' + j(f'{p1} given_ += &format!("{m[1]}", {", ".join(w.val(y, e2) for y in a)}); {p2}')); done = True
             else: raise SyntaxError(f'{n}: {c}')
         if cnt: go.append(f'let given_ = vec![{", ".join(cnt)}];'); done = True
-        if make: go = [f'let mut made = Self {{ j: Joined::new({world}), ' + (f'host: {make}, ' if host != 'none' else '') + ''.join(f'{n}: {"BTreeMap::new()" if ks else n if i == "given" else i or "None"}, ' for n, (ks, t, i) in w.holds.items()) + ('back: std::sync::mpsc::channel(), jobs: None, ' if w.back else '') + 'soon: VecDeque::new(), out: VecDeque::new(), happened: false };'] + [re.sub(r'\bself\b', 'made', x) for x in go] + ['let given_ = made;']; done = True
+        if make: go = [f'let mut made = Self {{ j: Joined::new({world}), ' + (f'host: {make}, ' if host != 'none' else '') + ''.join(f'{n}: {"BTreeMap::new()" if ks else n if i == "given" else i or "None"}, ' for n, (ks, t, i) in w.holds.items()) + ('back: std::sync::mpsc::channel(), jobs: None, ' if w.back else '') + 'soon: VecDeque::new(), out: VecDeque::new(), happened: false };'] + [re.sub(r'\bself\b', 'made', x) for x in go] + ['let given_ = ' + ('std::boxed::Box::new(made);' if inner.startswith('Box<') else 'made;')]; done = True      # made whole, or boxed as the trait it is
         if any(c == 'own' for c in body): return f'    pub fn {rn(n)}(mut self, {", ".join(sig)}) -> {ret} {{\n        ' + '\n        '.join(pre + go + ['self']) + '\n    }'
         static = make or static_ or any(c.startswith('call') and 'self' not in c for c in body)
         end = 'Ok(given_)' if done and res else 'given_' if done else 'Ok(())' if res else ''
         return f'    pub fn {rn(n)}({", ".join(([] if static else ["&mut self" if mut else "&self"]) + sig)}){" -> " + ret if ret else ""} {{\n        ' + '\n        '.join(pre + go + ([end] if end else [])) + '\n    }'
+    def pub_in(w, t, p, *a):                                   # a call of a trait's: what is held only read, where the trait does not let it change
+        tr = w.traits.get(t) or w.known.get(t); w.ro = tr is not None and not any(re.match(rf'mut {p[0]}\(', s) for s in tr[1])
+        try: return w.pub(*p[:4], *a)
+        finally: w.ro = False
     def out_to(w, t, v):                                        # a value of the machines, as the program has it
         f = w.conv(t); return v if f is None else f'({f}({v}))'
     def conv(w, t):
