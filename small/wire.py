@@ -283,7 +283,9 @@ class Wire:
         e, hid, allowed = init, set(), None
         if (a := op(e, 'hide')): hid, e = set(names(a[0])), a[1]
         if (a := op(e, 'allow')): allowed, e = set(names(a[0])), a[1]
-        if not (a := op(e, 'comm')): raise SyntaxError(f'{path}: init is hide(H, allow(A, comm(C, P || ..)))')
+        ren = []                                                # rename({x -> y}, ..): the program tells y, the one machine (or family) that does x hears it
+        if (a := op(e, 'rename')): ren, e = names(a[0]), a[1]
+        if not (a := op(e, 'comm')): raise SyntaxError(f'{path}: init is hide(H, allow(A, [rename(R,] comm(C, P || ..)))')
         comms, par = names(a[0]), a[1]
         if allowed is None: raise SyntaxError(f'{path}: no allow: what may happen is not said')
         parts, d, j = [], 0, 0
@@ -309,9 +311,10 @@ class Wire:
                 seen.add(q); ws = set(re.findall(r'\b\w+\b', body[q])); ids |= ws; todo += [x for x in ws if x in body]
             return [x for x in m['gen'].m.acts if x in ids]
         acts = lambda n: w.m[n]['gen'].m.acts; said = set(); mine = {n: set(own(n)) for n in comp}      # what each process does (one module may hold several)
-        for c in comms:
-            m = re.fullmatch(r'\s*(\w+(?:\s*\|\s*\w+)+)\s*->\s*(\w+)\s*', c)
-            if not m: raise SyntaxError(f'{path}: {c}: not a | b -> c')
+        for c in comms + ren:
+            m = re.fullmatch(r'\s*(\w+(?:\s*\|\s*\w+)' + ('*' if c in ren else '+') + r')\s*->\s*(\w+)\s*', c)
+            if not m: raise SyntaxError(f'{path}: {c}: not a | b -> c' + (' (a rename: x -> y)' if c in ren else ''))
+            if c in ren and '|' in m[1]: raise SyntaxError(f'{path}: {c}: a rename renames one action')
             xs, res = [x.strip() for x in m[1].split('|')], m[2]; snd, rcv, used, also = None, [], set(), []
             for x in xs:
                 s_ = [n for n in comp if x in w.m[n]['says'] and n not in used]
