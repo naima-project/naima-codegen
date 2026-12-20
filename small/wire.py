@@ -324,21 +324,23 @@ class Wire:
                 else: raise SyntaxError(f'{path}: {c}: {x} is said or heard by {s_ + h_}, not one machine')
             if not rcv or snd is None and (res in hid or res not in w.events): raise SyntaxError(f'{path}: {c}: one machine says it, the others hear it; or the program tells it (an event of the wiring, allowed) and they all hear it')
             n, x = snd or rcv[0]; ty = w.m[n]['gen'].args(acts(n)[x])
-            def keyed(n2, x2):                                  # the member does x2 with its key first (its process's first parameters), or never
-                m = w.m[n2]; spec = re.sub(r'%[^\n]*', '', open(f'{w.md}/{m["mo"]}/spec.mcrl2').read())
-                hd = re.search(rf'\b{m["proc"]}\s*\(([^)]*)\)\s*=', spec); ps = [x.split(':')[0].strip() for x in hd[1].split(',')] if hd else []
-                firsts = set(re.findall(rf'\b{x2}\s*\(\s*(\w+)', spec)); kn = ps[:len(m['keys'])]
-                return None if len(ps) <= len(m['keys']) or not kn else kn[0] in firsts      # None: a process without its key, told by the data
-            def heard(n2, x2):                                  # a family's member hears what carries its key first: which one hears is in the data;
-                ks = w.m[n2]['keys']                            # an action the member never does with its key first is heard by every member made
-                if ks and keyed(n2, x2) is False: return [('id', f'k{i}_') for i in range(len(ks))]
+            def keyed(n2, x2):                                  # does the member hear x2 by its key: True if each time its process does x2
+                m = w.m[n2]; ps, ss = m['gen'].m.procs[m['proc']]  # its key parameters come first, False if some time not,
+                kn = [('id', p) for p, _ in ps[:len(m['keys'])]]; firsts = []      # None if it never does x2 there or has no key parameter
+                def walk(b):
+                    if isinstance(b, (list, tuple)):
+                        if len(b) > 2 and b[0] == 'act' and b[1] == x2 and isinstance(b[2], list): firsts.append(b[2][:len(kn)] == kn)
+                        for y in b: walk(y)
+                walk(ss); return None if len(ps) <= len(m['keys']) or not firsts else all(firsts)
+            def heard(n2, x2):                                  # a family's member hears what carries its key first: which one hears is in the data.
+                ks = w.m[n2]['keys']                            # An action of a member not done with its key first says no one member: refused,
+                if ks and keyed(n2, x2) is False: raise SyntaxError(f'{path}: {c}: {n2}.{x2} is not done with the key first: which member hears it is not in the data (a role says it to each, by its key)')
                 if ks and [same(k) for _, k in ks] != [same(k) for k in ty[:len(ks)]]: raise SyntaxError(f'{path}: {c}: {n2} is a family: which one hears is not in the data (its key first)')
                 return [('id', f'x{i}') for i in range(len(ks))]
-            every = lambda n2, x2: [] if not w.m[n2]['keys'] or heard(n2, x2)[0][1] != 'k0_' else [('for', ('id', 'k0_') if len(w.m[n2]['keys']) == 1 else ('pair', [('id', f'k{i}_') for i in range(len(w.m[n2]['keys']))]), ('id', n2))]
             for n2, x2 in rcv:
                 if same(w.m[n2]['gen'].args(acts(n2)[x2])) != same(ty): raise SyntaxError(f'{path}: {c}: {n}.{x} and {n2}.{x2} carry different data')
             if snd and any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
-            vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, heard(n2, x2), x2, vs), every(n2, x2)) for n2, x2 in rcv]
+            vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, heard(n2, x2), x2, vs), []) for n2, x2 in rcv]
             if snd is None:                                     # the program tells it, every one of them hears it
                 if res not in allowed: raise SyntaxError(f'{path}: {res} is the program\'s: allow it')
                 if len(w.events[res][0]) != len(ty): raise SyntaxError(f'{path}: {c}: the event {res} carries {len(w.events[res][0])} values, the actions {len(ty)}')
