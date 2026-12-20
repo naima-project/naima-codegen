@@ -838,7 +838,11 @@ def walk(d, world, name, start):
             go.append(f'for y0 in {g.own_(some[f"some_{a}"][0][2], {}, ("List", g.args(m.acts[a])[-1]))} {{ try_(Act::{rn(a)}({kv}y0.clone()), {str(a in fc[proc]).lower()}); }}')
         elif f'some_{a}' in some and len(ks) > 1:              # several values: each number among the world's some_<a>, the rest all
             sv = g.own_(some[f"some_{a}"][0][2], {}, ("List", NAT))
-            go.append(''.join(f'for {x} in {sv if k == NAT else f"all_{k}()"} {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}({", ".join(x + ".clone()" for x in xs)}), {str(a in fc[proc]).lower()});' + ' }' * len(xs))
+            def src(k, s_):                                   # a number or a list: among some_<a>; the rest: all
+                if k == NAT: return sv
+                if isinstance(s_, tuple) and s_[0] == 'List': return g.own_(some[f"some_{a}"][0][2], {}, ("List", s_))
+                return f"all_{k}()"
+            go.append(''.join(f'for {x} in {src(k, s_)} {{ ' for x, k, s_ in zip(xs, ks, g.args(m.acts[a]))) + f'try_(Act::{rn(a)}({", ".join(x + ".clone()" for x in xs)}), {str(a in fc[proc]).lower()});' + ' }' * len(xs))
         elif f'some_{a}' in some: go.append(f'for y0 in {g.own_(some[f"some_{a}"][0][2], {}, ("List", m.acts[a]))} {{ try_(Act::{rn(a)}(y0.clone()), {str(a in fc[proc]).lower()}); }}')      # too many to try: some
         else: go.append(''.join(f'for {x} in all_{k}() {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}' + (f'({", ".join(x + ".clone()" for x in xs)})' if xs else '') + f', {str(a in fc[proc]).lower()});' + ' }' * len(xs))
         sa.append(f'Act::{rn(a)}' + (f'({", ".join(xs)}) => format!("{a}({", ".join(["{}"] * len(xs))})", {", ".join(f"show_{k}({x})" for x, k in zip(xs, ks))})' if xs else f' => "{a}".to_string()'))
