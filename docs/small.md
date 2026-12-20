@@ -10,6 +10,9 @@ several processes in one file. Anything else is refused.
 
 `small/check_small.py <folder>...` walks the generated machine through every state of the folder's world, with everything
 that can happen to it, and compares it with the model's own transition system (strong bisimulation, `ltscompare`).
+A process whose state grows (a counter, a queue) is checked within a bound its world declares, `map bound_P: S -> Bool`
+with an equation over P's state: on both sides a state of P where it is false is reached and not left. The verdict line
+names the bound (`bounded: every state where ...`) or says `whole`.
 
 A sort the program names itself keeps its name (it may be any type that offers what a set does: a tree copied in one
 step, say). A map that changes a function, or a set, element after element along a list of everything is done in place, only
@@ -44,6 +47,14 @@ per key. The default of a value sort is the model's: `[]`, `{}`, `0`, or, for a 
 constant lambda giving it (`lambda d: Dev . fresh`, in an equation or in an open line of faces.txt), written as its
 `Default`; two different are refused. A step `P(next(s, i))` whose `next` is matched on constructors changes only the
 fields of `s` that differ, a map at the keys it is updated at, in place: the state is not made anew.
+
+A step costs what it changes (`small/stepin.py`): a field given again is not touched, `f(s) + E` and `f(s) - E` insert
+and remove E's elements, `f(s) <| e` pushes, `f(s)[k -> f(s)(k) + E]` adds at k, `if` does one side. A map that gives a
+new state from the one it is given (`next(s, x) = reask(ups(core(s, x)), core(s, x))`, `gain(s, b)`) has a version
+`f_in_place(.., &mut s, ..)`; one that goes through a list changing the state at each element is a loop. When the outputs
+speak of the next state as well (`out(s, x) = says(s, x) ++ asks(next(s, x), s)`), the parts that do not are said of the
+state before, the state is changed in place, and the others read it then, with only the fields of the state before they
+read copied first. Every value is read before anything changes, so the behaviour is the model's.
 
 A keyed machine (`m[k] = mo.P`) whose state is read where no machine is (`m[k].s`) needs a `Default` of each struct
 sort of its parameters: wire.py writes it from the model's `open P(...)` line, unless the wiring says `default T = ...`

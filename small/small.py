@@ -9,7 +9,7 @@ the program's: a trait. --walk also writes a program that walks every state of t
 and prints it as a transition system, to be compared with the model's own."""
 import re, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import queues, counts, inplace
+import queues, counts, inplace, stepin
 
 TOK = re.compile(r"\s*(?:%[^\n]*\n)?\s*((?:[A-Za-z_][A-Za-z_0-9']*)|\d+|\|>|<\||\+\+|->|<>|=>|==|!=|<=|>=|\|\||&&|\S)")
 class Toks:
@@ -285,7 +285,7 @@ class Gen:
             x = e[1]
             if x in v: return v[x][1] if g.copy(t) else f'{v[x][1]}.to_vec()' if g.islist(t) else f'{v[x][1]}.clone()'
             if x in g.con: return f'{g.con[x][0]}::{rn(x)}'
-            return f'w.{rn(x)}()' if x in g.w.maps and x not in g.m.maps else f'{rn(x)}(w)'
+            return f'w.{rn(x)}()' if x in g.w.maps and x not in g.m.maps or g.world(x) else f'{rn(x)}(w)'
         if k == 'set':
             if not e[1]: return 'Default::default()'
             return f'BTreeSet::from([{", ".join(g.own_(x, v, t[1]) for x in e[1])}])'
@@ -407,16 +407,20 @@ class Gen:
                 if y in (('set', []), ('list', [])): return f'{n}{g.iter(x, v)}.next().is_none()' if g.isset(t) else f'{n}{rcv(g.ref(x, v))}.is_empty()'
             if t == BOOL: return f'({g.yes(a, v)} {o} {g.yes(b, v)})'
             return f'({g.own_(a, v)} {o} {g.own_(b, v)})' if t == NAT else f'({g.ref(a, v, t)} {o} {g.ref(b, v, t)})'
+        if g.isset(t) and o == '<=' and (u := g.inline(b))[0] == 'op' and u[1] in '+-*':   # a union is not built to be looked in
+            x = g.new(); v2 = {**v, x: (t[1], f'*{x}' if g.copy(g.res(t[1])) else f'(*{x})', x)}
+            return f'{g.iter(a, v, t)}.all(|{x}| {g.yes(("op", "in", ("id", x), u), v2)})'
         if g.isset(t) and o == '<=': return f'{rcv(g.ref(a, v, t))}.is_subset({g.ref(b, v, t)})'
         return f'({g.own_(a, v)} {o} {g.own_(b, v)})' if t == NAT else f'({g.ref(a, v, t)} {o} {g.ref(b, v, t)})'
     def ref2(g, e, v):
         f, a = e[1], e[2]; s = g.of(a[0], v); s, c, i, _, n = [p for p in g.proj[f] if p[0] == s][0]
         ps = ', '.join('x' if j == i else '_' for j in range(len(g.con[c][1])))
         return f'(match {g.ref(a[0], v)} {{ {s}::{rn(c)}({ps}) => x{", _ => unreachable!()" if n > 1 else ""} }})'
-    def call0(g, x): return f'w.{rn(x)}()' if x not in g.m.maps else f'{rn(x)}(w)'
+    def call0(g, x): return f'w.{rn(x)}()' if x not in g.m.maps or g.world(x) else f'{rn(x)}(w)'
+    def world(g, x): return not g.own and x in g.m.maps and not g.m.eqns.get(x) and x in g.w.eqns   # declared by the model, its equation the world's
     def bind(g, n, t, v): t = g.res(t); return {**v, n: (t, f'*{rn(n)}' if g.copy(t) else rn(n), rn(n))}
     def ours(g, e, v): return e[0] == 'id' and len(v[e[1]]) > 3 and v[e[1]][3] in g.w.sorts
-    def plain(g, e, v): return e[0] == 'id' and e[1] in v or e[0] == 'app' and e[1] in v
+    def plain(g, e, v): return e[0] == 'id' and e[1] in v or e[0] == 'app' and (e[1] in v or e[1] in g.proj and len(e[2]) == 1 and g.plain(e[2][0], v))   # a field of a value at hand is at hand
     # where a variable's values come from: a set it must be in, or a function that must hold something for it
     def source(g, vs, cs, v):
         left = {n for n, _ in vs}
@@ -468,8 +472,9 @@ class Gen:
         return out
     def fns(g, mod, method):
         out = []
-        for f, t in mod.maps.items():
+        for f, t in ({**{f: g.w.maps[f] for f in mod.eqns if f not in mod.maps and f in g.w.maps}, **mod.maps} if method else mod.maps).items():   # the walk's world: a map the model declares and the world gives
             if f not in mod.eqns: continue
+            if not method and f in stepin.maps(g): out.append(stepin.fn(g, f))
             ats, rt = ([], t) if t[0] != 'fun' else (t[1], t[2]); q = mod.eqns[f]
             if not method and f not in g.asked and len(q) == 1 and q[0][1] is None and all(a[0] == 'id' for a in q[0][0]) and f not in free(q[0][2]): continue
             pt = lambda a: f'&[{g.ty(g.res(a)[1])}]' if g.islist(g.res(a)) else f'&{g.ty(a)}'
@@ -532,7 +537,7 @@ class Gen:
     # how a value of the process changes, as steps done in place: (worked out before, done after); None when it is made anew
     def change(g, k, e, v, guard, now, late):
         if k in getattr(g, 'qs', ()): return queues.change(g, k, e, v, guard, now, late)
-        tk = v[k][0]; p = f'self.{rn(k)}'; me = ('id', k)
+        tk = v[k][0]; p = v[k][1]; me = ('id', k)
         if e == me: return True
         if (c := inplace.change(g, k, e, v, guard, now, late)) is not None: return c
         def let(x): now.append(f'let n{len(now)} = {x};'); return f'n{len(now)-1}'
@@ -560,23 +565,10 @@ class Gen:
             v2 = g.bind(z, T, v); c = ' && '.join(g.yes(y, v2) for y in g.cs(c) if y is not u and y != u) or 'true'
             n = let(when(f'{{ let mut got = vec![]; for {z} in {it} {{ if {c} {{ for y in {g.iter(s, v2, g.res(tk[2]))} {{ got.push(({z}.clone(), y.clone())); }} }} }} got }}', 'vec![]'))
             late.append(f'for (x, y) in {n} {{ {p}.{"add(x, y)" if o == "+" else "cut(&x, &y)"}; }}'); return True
+        if (c := stepin.call(g, k, e, v, guard, now, late)) is not None: return c
         if (r := g.pick(e)) is not None: return g.change(k, r, v, guard, now, late)
-        # the struct made again from its own fields: only the fields that change are written, a map at the keys it is updated at
-        d = isinstance(tk, str) and (g.m.sorts.get(tk) or g.w.sorts.get(tk))
-        if e[0] == 'app' and d and d[0] == 'struct' and len(d[1]) == 1 and e[1] == d[1][0][0] and tk in g.m.sorts:
-            c, fs, _ = d[1][0]; at = lambda i: f'{{ let {tk}::{rn(c)}({", ".join("z_" if j == i else "_" for j in range(len(fs)))}) = &mut {p};'
-            for i, ((f, ft), x) in enumerate(zip(fs, e[2])):
-                x = g.norm(x); ups = []
-                while x[0] == 'upd': ups.insert(0, x); x = g.norm(x[1])
-                if x != ('app', f, [me]): ups = []; x = e[2][i]
-                elif not ups: continue
-                if ups:
-                    ft = g.res(ft)
-                    for u in ups:
-                        n = let(when(f'Some(({g.own_(u[2], v, ft[1][0])}, {g.own_(u[3], v, ft[2])}))', 'None')); late.append(f'if let Some((x, y)) = {n} {at(i)} z_.put(x, y); }}')
-                    continue
-                n = let(when(f'Some({g.own_(x, v, ft)})', 'None')); late.append(f'if let Some(y) = {n} {at(i)} *z_ = y; }}')
-            return True
+        # the struct made again from its own fields: each field changed where it is (stepin.py)
+        if (c := stepin.struct(g, k, e, v, guard, now, late)) is not None: return c
         return False
     # a map called on terms that say which of its equations holds (a constructor where it matches one): that equation's right side
     def pick(g, e):
@@ -639,6 +631,7 @@ class Gen:
     def after(g, b, v, ps, me):
         if b[0] == 'seq': return g.emit(b[1], v) + ' ' + g.after(b[2], v, ps, me)
         if b[0] == 'act' and b[1] == 'tau': return g.after(b[3], v, ps, me)
+        if b[0] == 'act' and b[1] in g.m.procs and (r := stepin.split(g, b, v, ps, me)) is not None: return r
         if b[0] == 'act' and b[1] in g.m.procs: return g.helper(b[1], [(None, x) for x in b[2]], v) + ' ' + g.after(b[3], v, ps, me)
         if b[0] == 'if': return f'if {g.yes(b[1], v)} {{ {g.after(b[2], v, ps, me)} }} else {{ {g.after(b[3], v, ps, me) if b[3] else "self._over = true;"} }}'
         if b[0] == 'act': return f'self._then.push_back({g.mk(b[1], b[2], v)}); {g.after(b[3], v, ps, me)}'
@@ -813,7 +806,7 @@ def walk(d, world, name, start):
         if n in done: return n
         done.add(n); R = g.ty(t)
         if t == BOOL: out.append(f'fn all_{n}() -> Vec<bool> {{ vec![false, true] }} fn show_{n}(x: &bool) -> String {{ x.to_string() }}')
-        elif t in (NAT, 'Pos'): out.append(f'fn all_{n}() -> Vec<u64> {{ (0..6).collect() }} fn show_{n}(x: &u64) -> String {{ x.to_string() }}')
+        elif t in (NAT, 'Pos', WIDE): out.append(f'fn all_{n}() -> Vec<{R}> {{ (0..6).collect() }} fn show_{n}(x: &{R}) -> String {{ x.to_string() }}')
         elif isinstance(t, str):
             cs = (m.sorts.get(t) or w.sorts[t])[1]; al, sh = [], []
             for c, fs, _ in cs:
@@ -828,6 +821,7 @@ def walk(d, world, name, start):
         else: raise TypeError(f'walk: {t}')
         return n
     proc, vals = start; t = Toks(vals + ')'); vs = seqto(t, ')'); pars = m.procs[proc][0]
+    cut = f'if !s.owes() && !w.bound_{proc}(&s.{rn(pars[0][0])}) {{ continue; }} ' if f'bound_{proc}' in w.maps else ''   # the world's bound: a state of the process outside it is not left (check_small.py)
     init = ', '.join(g.own_(e, {}, ty) for e, (_, ty) in zip(vs, pars)); go, sa = [], []
     seen, todo, words = set(), [proc], set()        # the process and every helper it calls (a Say that says its outputs): their actions are all tried
     while todo:
@@ -849,7 +843,7 @@ pub fn main() {{
     let w = World; let w = &w; let s0 = {proc}::new({init}); let mut ids = BTreeMap::new(); ids.insert(s0.clone(), 0usize);
     let mut todo = VecDeque::from([s0]); let mut lines = vec![];
     while let Some(s) = todo.pop_front() {{
-        let from = ids[&s]; let mut said = BTreeSet::new(); s.may(w, &mut |a| {{ said.insert(a); false }});
+        let from = ids[&s]; {cut}let mut said = BTreeSet::new(); s.may(w, &mut |a| {{ said.insert(a); false }});
         let mut can = BTreeSet::new();
         let mut try_ = |a: Act, says: bool| {{ let mut n = s.clone(); if n.step(w, &a) {{
             if says {{ can.insert(a.clone()); }}
