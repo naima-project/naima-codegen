@@ -839,7 +839,7 @@ def walk(d, world, name, start):
         elif f'some_{a}' in some and len(ks) > 1:              # several values: each number among the world's some_<a>, the rest all
             sv = g.own_(some[f"some_{a}"][0][2], {}, ("List", NAT))
             def src(k, s_):                                   # a number or a list: among some_<a>; the rest: all
-                if k == NAT: return sv
+                if s_ == NAT: return sv                        # the model's sort (k is the Rust type shown: u64)
                 if isinstance(s_, tuple) and s_[0] == 'List': return g.own_(some[f"some_{a}"][0][2], {}, ("List", s_))
                 return f"all_{k}()"
             go.append(''.join(f'for {x} in {src(k, s_)} {{ ' for x, k, s_ in zip(xs, ks, g.args(m.acts[a]))) + f'try_(Act::{rn(a)}({", ".join(x + ".clone()" for x in xs)}), {str(a in fc[proc]).lower()});' + ' }' * len(xs))
