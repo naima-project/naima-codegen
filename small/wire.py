@@ -122,6 +122,7 @@ class Wire:
         for l in later:
             try: (w.shape if l.startswith('shape') else w.question if l.startswith('question') else w.rule)(l)
             except Exception as e: raise SyntaxError(f'{e}\n  in: {l[:160]}') from None
+        if os.path.exists(f'{d}/compose.mcrl2'): w.compose(f'{d}/compose.mcrl2')
     def public(w, l):                                           # public Name[(fields)] [[more it derives]] [= A | B(T)]: a type the application sees, its values written as any other's
         m = re.match(r'(\w+)(?:\((.*?)\))?(?: \[(.*?)\])?(?: = (.*))?$', l); n, fs, ds, cs = m.groups(); ds = (ds or '').split(); by = ds[ds.index('by') + 1] if 'by' in ds else None; ds = ['Clone'] + ds[ds.index('by') + 2:] if by else ds; w.shown += [n] * ('Display' in ds); ds = ' '.join(x for x in ds if x != 'Display'); d = f'#[derive({", ".join(([] if by or ds.startswith("only") else ["Debug", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"]) + ds.replace("only", "").split())})]\n'; w.rust[n] = (n, '')
         if cs:
@@ -252,6 +253,66 @@ class Wire:
             ts.append((e, w.mods_(t)))
             if not t.got(';'): break
         return ts
+    def compose(w, path):
+        """The folder's roles together, in mCRL2: `init hide(H, allow(A, comm(C, P || Q || ...)))`. Each process of the
+        parallel is the machine of the wiring that runs it; each `a | b | .. -> r` of C is one machine's action heard by the
+        others, the same data in the same order: a route, written here and nowhere else. r in H stays inside; r in A only
+        is the program's as well, the event r of the wiring. Every action of every process is in C or in A."""
+        src = re.sub(r'%[^\n]*', '', open(path).read()); init = re.search(r'\binit\b(.*);', src, re.S)[1]
+        def args(s, i):                                         # the arguments of the call whose ( is at i, split at the top
+            out, d, j = [], 0, i + 1
+            for k in range(i, len(s)):
+                d += {'(': 1, '{': 1, '[': 1, ')': -1, '}': -1, ']': -1}.get(s[k], 0)
+                if d == 1 and s[k] == ',': out.append(s[j:k]); j = k + 1
+                if d == 0: out.append(s[j:k]); return [x.strip() for x in out]
+            raise SyntaxError(f'{path}: unclosed')
+        def op(s, name):
+            m = re.match(rf'\s*{name}\s*\(', s)
+            return args(s, m.end() - 1) if m else None
+        def names(s): return [x.strip() for x in s.strip().strip('{}').split(',') if x.strip()]
+        e, hid, allowed = init, set(), None
+        if (a := op(e, 'hide')): hid, e = set(names(a[0])), a[1]
+        if (a := op(e, 'allow')): allowed, e = set(names(a[0])), a[1]
+        if not (a := op(e, 'comm')): raise SyntaxError(f'{path}: init is hide(H, allow(A, comm(C, P || ..)))')
+        comms, par = names(a[0]), a[1]
+        if allowed is None: raise SyntaxError(f'{path}: no allow: what may happen is not said')
+        parts, d, j = [], 0, 0
+        for k, c in enumerate(par):
+            d += {'(': 1, '{': 1, '[': 1, ')': -1, '}': -1, ']': -1}.get(c, 0)
+            if d == 0 and par[k:k+2] == '||': parts.append(par[j:k]); j = k + 2
+        parts.append(par[j:]); comp = []
+        for x in parts:
+            P = re.match(r'\s*([A-Za-z_]\w*)', x)[1]; ns = [n for n, m in w.m.items() if m['proc'] == P]
+            if len(ns) != 1: raise SyntaxError(f'{path}: {P} is run by {len(ns)} machines of the wiring, not one')
+            comp.append(ns[0])
+        if left := [n for n in w.m if n not in comp]: raise SyntaxError(f'{path}: {left} not in the parallel')
+        acts = lambda n: w.m[n]['gen'].m.acts; said = set()
+        for c in comms:
+            m = re.fullmatch(r'\s*(\w+(?:\s*\|\s*\w+)+)\s*->\s*(\w+)\s*', c)
+            if not m: raise SyntaxError(f'{path}: {c}: not a | b -> c')
+            xs, res = [x.strip() for x in m[1].split('|')], m[2]; snd, rcv, used = None, [], set()
+            for x in xs:
+                s_ = [n for n in comp if x in w.m[n]['says'] and n not in used]
+                h_ = [n for n in comp if x in acts(n) and x not in w.m[n]['says'] and n not in used]
+                if snd is None and len(s_) == 1: snd = (s_[0], x); used.add(s_[0])
+                elif len(h_) == 1: rcv.append((h_[0], x)); used.add(h_[0])
+                else: raise SyntaxError(f'{path}: {c}: {x} is said or heard by {s_ + h_}, not one machine')
+            if snd is None or not rcv: raise SyntaxError(f'{path}: {c}: one machine says it, the others hear it')
+            n, x = snd; ty = w.m[n]['gen'].args(acts(n)[x])
+            for n2, x2 in rcv:
+                if w.m[n2]['gen'].args(acts(n2)[x2]) != ty: raise SyntaxError(f'{path}: {c}: {n}.{x} and {n2}.{x2} carry different data')
+                if w.m[n2]['keys']: raise SyntaxError(f'{path}: {c}: {n2} is a family: which one hears is not in the data')
+            if any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
+            vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, [], x2, vs), []) for n2, x2 in rcv]
+            if res not in hid:
+                if res not in allowed: raise SyntaxError(f'{path}: {res} is neither hidden nor allowed: it never happens')
+                if res not in w.events: raise SyntaxError(f'{path}: {res} is the program\'s: the wiring hears it as `event {res}`')
+                ts.append((('in', res, vs), []))
+            elif res not in allowed: raise SyntaxError(f'{path}: {res} is hidden but not allowed: it never happens')
+            w.rules.append((('ev', n, [('id', k) for k, _ in w.m[n]['keys']], x, vs), ts)); said |= {(n, x)} | set(rcv)
+        for n in comp:
+            for x in acts(n):
+                if (n, x) not in said and x not in allowed: raise SyntaxError(f'{path}: {n}.{x} is neither in comm nor allowed: it never happens')
     def path(w, mo, s): return f'super::{w.name}_{mo}::{s}' if mo else s
     def cons(w, c, at):                                         # whose constructor: of the module spoken to, of the wiring, or of the one that has it
         l = w.con.get(c, []); l = [x for x in l if x[0] == at] or [x for x in l if x[0] is None] or l
