@@ -36,6 +36,14 @@ for d in sys.argv[1:]:
     for proc, vals in opens:
         t = tempfile.mkdtemp(); spec = open(d+'/spec.mcrl2').read(); sorts = re.split(r'(?:^|\n)(?=act |proc |init )', open(d+'/world.mcrl2').read())[0]
         for a in re.findall(r'\bsome_(\w+)(?=[,:])', sorts): spec = re.sub(r'(sum (\w+): (?:List\(\w+\)|\w+) \. )(?=(?:\w+ -> )?' + a + r'\()', lambda x: f'{x[1]}({x[2]} in some_{a}) -> ', spec)
+        for a in re.findall(r'\bsome_(\w+)(?=[,:])', sorts):        # a sum over several: each number among some_<a>
+            def nats(x, a=a):
+                vs, pend = [], []
+                for part in x[2].split(','):
+                    n_, _, s_ = part.partition(':'); pend.append(n_.strip())
+                    if s_: vs += [v for v in pend if s_.strip() == 'Nat']; pend = []
+                return x[1] + (' && '.join(f'{v} in some_{a}' for v in vs).join('()') + ' -> ' if vs else '')
+            spec = re.sub(r'(sum ((?:\w+(?:: [\w()]+)?, )+\w+: [\w()]+) \. )(?=(?:\w+ -> )?' + a + r'\()', nats, spec)
         m, w = small.load(d); nat = re.findall(r'sum (\w+): Nat', spec)
         bound = re.search(r'\bbound_' + proc + r'\s*\((\w+)\)\s*=\s*([^;]*);', sorts)
         if bound: spec = cut(spec, proc, 'bound_' + proc)
