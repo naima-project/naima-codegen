@@ -808,7 +808,7 @@ impl Joined {{
                 try: o.append(f'impl Default for {ty} {{ fn default() -> Self {{ let w = &World::default(); {w.val(w.all(Toks(v)), set())} }} }}')
                 except (NameError, KeyError, SyntaxError, TypeError): pass      # not a term of the wiring: none written, as before
         return o
-    def lean(w, x): return x if re.search(r'\bw\.(?!default)', x) else x.replace('let w = &World::default(); ', '')
+    def lean(w, x): return x if re.search(r'\bw\.(?!default)|\bsuper::sync_\w+::\w+\(w\s*[,)]', x) else x.replace('let w = &World::default(); ', '')      # the world used: a method of it, or given to a model's function
     def objs(w):
         o = []
         for n, (g, fs, ds, ms) in w.objects.items():

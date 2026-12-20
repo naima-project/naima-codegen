@@ -20,6 +20,8 @@ COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bf
            (r'\bnth\(|\bfront\(|\brest\(|\blast_of\(|\bsome\(|\blowest\(', 'a value chosen')]
 ASSIGN = re.compile(r'(?:^|;|->)\s*(\w+)(?:\[[^\]]*\])?\s=\s(?!=)')
 STATE = set()                                                  # names of what the wiring holds: tables, variables, machines, held things
+MACHINES = set()                                               # the machines of the wiring: what a model is asked through
+WIRED = set()                                                  # the functions the wiring writes (fun, on)
 METHODS = set()                                                # the lines of `of` blocks: a type's methods, not routes
 IMPURE = set()                                                 # functions that read them, themselves or through another
 
@@ -27,7 +29,7 @@ def state(ls):
     """An atomic, stateless operation (it reads nothing the program holds) may stay by hand; one that reads state decides.
     Held: a table or machine (read as name[..] or name.), a variable set by a route (one set only as the program is made is
     configuration), a held thing; and a function that reads any of them."""
-    STATE.clear(); IMPURE.clear(); METHODS.clear(); body = {}; given = set(); keyed = set(); inof = False
+    STATE.clear(); IMPURE.clear(); METHODS.clear(); MACHINES.clear(); WIRED.clear(); body = {}; given = set(); keyed = set(); inof = False
     for l in ls:                                               # as the generator reads them (wire.py): from `of T` to `of .`, a line
         k = l.split()[0]                                       # `name(..) [-> T] = body` that is not of the wiring's own kinds
         if k == 'of': inof = l != 'of .'
@@ -36,9 +38,9 @@ def state(ls):
     for l in ls:
         if m := re.match(r'(?:table|hold) (\w+)', l): keyed.add(m[1])
         elif m := re.match(r'given (\w+)', l): given.add(m[1])
-        elif m := re.match(r'(\w+)(?:\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): keyed.add(m[1])
-        elif m := re.match(r'fun (\w+)', l): body[m[1]] = l.split('=', 1)[1] if '=' in l else ''
-        elif m := re.match(r'on \S* ?(\w+)\(', l): body[m[1]] = l.split(' = ', 1)[1] if ' = ' in l else ''
+        elif m := re.match(r'(\w+)(?:\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): keyed.add(m[1]); MACHINES.add(m[1])
+        elif m := re.match(r'fun (\w+)', l): body[m[1]] = l.split('=', 1)[1] if '=' in l else ''; WIRED.add(m[1])
+        elif m := re.match(r'on \S* ?(\w+)\(', l): body[m[1]] = l.split(' = ', 1)[1] if ' = ' in l else ''; WIRED.add(m[1])
     STATE.update(keyed); STATE.update(g for g in given if g != 'time' and re.search(rf'(?:^|[;>]|\bfor\b[^;]*?)\s*{g}(?:\[[^\]]*\])?\s=\s(?!=)', routes))
     def reads(t):
         return any(re.search(rf'\b{re.escape(n)}\s*[\[.]|\bin {re.escape(n)}\b|#{re.escape(n)}\b|\bfor \S+ in {re.escape(n)}\b', t) for n in keyed) or \
@@ -60,6 +62,15 @@ def computes(t):                                               # a term over con
     if not re.search(r'\b(?![A-Z_0-9]+\b)[a-z_]\w*\b(?!\()', re.sub(r'"[^"]*"|\b(?:own|move|copy|made|ask|crate|self|super|as)\b|::\w+', '', t)): return []
     return [why for p, why in COMPUTE if re.search(p, t)]
 
+def given_by_models(v):
+    """A default that chooses no value itself: each value in it a model's function asked through its machine
+    (`m.f(..)`), around them only the type's constructor and conversions the wiring does not write; no number, no
+    text, nothing worked out, no name of the wiring's (a `fun` constant is a value chosen in the wiring)."""
+    if not v or computes(v) or re.search(r'"|(?<![\w.])\d', v): return False
+    calls = re.findall(r'(?<![\w.:])([a-z_]\w*)\s*\(', v); asked = re.findall(r'\b([a-z_]\w*)\.([a-z_]\w*)\s*\(', v)
+    bare = re.findall(r'(?<![\w.:])([a-z_]\w*)\b(?!\s*[(.])', re.sub(r'\b(?:own|move|copy)\b|::\w+', '', v))
+    return bool(asked) and not bare and all(m in MACHINES for m, _ in asked) and not (set(calls) & WIRED)
+
 def judge(l):
     """Why this line is a rule outside the models, or None."""
     if l.startswith('under '): l = l.split(': ', 1)[1]
@@ -71,7 +82,7 @@ def judge(l):
     if k == 'question': return 'a question worked out in the wiring'
     if k == 'macro': return 'clauses named in the wiring'
     if k in ('object', 'of'): return 'a type with behaviour of its own' if k == 'object' else None
-    if k == 'default': return 'a value worked out in the wiring'
+    if k == 'default': return None if given_by_models(l.split(' = ', 1)[1] if ' = ' in l else '') else 'a value worked out in the wiring'
     if k == 'on':                                                # one call of another module, its arguments as they come, binds; anything more is a rule
         body = l.split(' = ', 1)[1] if ' = ' in l else ''
         name = re.match(r'on \S* ?(\w+)\(', l)
