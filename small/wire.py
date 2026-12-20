@@ -360,7 +360,7 @@ class Wire:
         if k == 'app':
             f, a = e[1], e[2]
             if f in w.pubcon: return w.made(f, [w.val(y, env) for y in a])
-            if f == 'text': return f'format!({a[0][1]}{"".join(", " + w.ref(y, env) for y in a[1:])})'
+            if f == 'text' and f not in w.prims and f not in w.funs: return f'format!({a[0][1]}{"".join(", " + w.ref(y, env) for y in a[1:])})'
             if f == 'if': return f'if {w.val(a[0], env)} {{ {w.val(a[1], env, at)} }} else {{ {w.val(a[2], env, at)} }}'
             if f in ('min', 'max'): return f'std::cmp::{f}({w.val(a[0], env)}, {w.val(a[1], env)})'
             if f == 'ahead': return f'{w.ref(a[0], env)}.iter().next().cloned().into_iter().collect::<Vec<_>>()'      # the first, if there is one
@@ -771,6 +771,7 @@ impl Joined {{
         for x in commas(call[i+1:-1]) if not call.startswith(('take ', 'own ')) else []:
             if x.startswith('made '):                           # what another call makes, given away
                 pr, b = w.op(x[5:], env, given, q, part=True); pr = [re.sub(r"'op\d+", L, y) for y in pr]; pre += [y.replace('let h_', f'let g{len(pre)}_h_').replace('let Some(h_', f'let Some(g{len(pre)}_h_') for y in pr]; a.append(re.sub(r'\bh_(\d+)', lambda m: next((z for z in re.findall(r'g\d+_h_\d+', ' '.join(pre)) if z.endswith(f'_h_{m[1]}')), m[0]), b)); continue
+            if (m2 := re.match(r'telling (\w+)\.(\w+)$', x)): a.append(f'{{ let t = self.{m2[1]}.clone(); move || t.{m2[2]}() }}'); continue      # called back: the held thing is told
             if (m2 := re.match(r'telling (\w+)\.(\w+) when (\w+)$', x)): a.append(f'{{ let t = self.{m2[1]}.clone(); move |e| if {m2[3]}(&e) {{ t.{m2[2]}(); }} }}'); continue      # called back: the held thing is told, if that function says so
             if x.startswith('ask '): a.append('&' + w.op(x[4:] + ('' if x.endswith('!') else '!'), env, given, q)); continue      # one call inside the other
             if x.startswith('take ') and w.held(x[5:], env): a.append(get(x[5:], 'take'))
@@ -889,7 +890,7 @@ impl {name} {{
     }}''')
         for t in dict.fromkeys(p[4] for p in w.pubs if p[4]):
             v = t.split()[-1] if t.startswith('view ') else None         # impl view Name: what is asked of the machines as they are, lent
-            o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x: x if v else x.replace('    pub fn', '    fn', 1))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']
+            o += [f'/// The machines as they are, lent.\n#[derive(Debug, Clone, Copy)]\npub struct {v}<\'a> {{ j: &\'a Joined }}\nimpl {v}<\'_> {{' if v else f'impl {t} for {name} {{'] + [(lambda x, f=p[0]: x if v else (lambda y: y.replace(f'fn {rn(f)}(&self', f'fn {rn(f)}(&mut self', 1) if any(re.match(rf'mut {f}\(', s) for s in w.traits.get(t, ((), ()))[1]) else y)(x.replace('    pub fn', '    fn', 1)))(w.pub(*p[:4], given, sty, host, acts)) for p in w.pubs if p[4] == t] + ['}']      # a call the trait says may change: `&mut self`, whatever it does
         for n, ps, ends, arms in w.awaits:                       # the loop: whatever arrives first is handed to the program, then `each`; none can come any more: `last`
             act = lambda x: re.sub(r'\bskip\b', 'continue', re.sub(r'\bstop\b', 'break', x))
             o += [f'impl {name} {{', f'    /// Waits on all of these at once, for ever: each arrival is handed to the program as it comes; no clock.', f'    pub async fn {n}(mut self{", " + ps if ps else ""}) {{', '        loop {', '            tokio::select! {']
