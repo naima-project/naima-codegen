@@ -821,7 +821,7 @@ def walk(d, world, name, start):
         else: raise TypeError(f'walk: {t}')
         return n
     proc, vals = start; t = Toks(vals + ')'); vs = seqto(t, ')'); pars = m.procs[proc][0]
-    cut = f'if !s.owes() && !w.bound_{proc}(&s.{rn(pars[0][0])}) {{ continue; }} ' if f'bound_{proc}' in w.maps else ''   # the world's bound: a state of the process outside it is not left (check_small.py)
+    cut = f'if !s.owes() && !w.bound_{proc}(&s.{rn(pars[-1][0])}) {{ continue; }} ' if f'bound_{proc}' in w.maps else ''      # the state: the last parameter (a family's member takes its key first)   # the world's bound: a state of the process outside it is not left (check_small.py)
     init = ', '.join(g.own_(e, {}, ty) for e, (_, ty) in zip(vs, pars)); go, sa = [], []
     seen, todo, words = set(), [proc], set()        # the process and every helper it calls (a Say that says its outputs): their actions are all tried
     while todo:
@@ -832,6 +832,10 @@ def walk(d, world, name, start):
     for a in sorted(mine):
         ks = [show(x) for x in g.args(m.acts[a])]; xs = [f'y{i}' for i in range(len(ks))]
         if f'some_{a}' in some and a in fc[proc]: go.append(f'for a in said.iter() {{ if matches!(a, Act::{rn(a)}(..)) {{ try_(a.clone(), true); }} }}')
+        elif f'some_{a}' in some and len(ks) > 1 and len(pars) >= len(ks) and [str(x) for _, x in pars[:len(ks) - 1]] == [str(x) for x in g.args(m.acts[a])[:len(ks) - 1]] and str(w.maps[f'some_{a}']) == str(('List', g.args(m.acts[a])[-1])):
+            # a family's member hears what carries its key first: its own key (the process's first parameters), then each of the world's some_<a>
+            kv = ''.join(f's.{rn(p)}.clone(), ' for p, _ in pars[:len(ks) - 1])
+            go.append(f'for y0 in {g.own_(some[f"some_{a}"][0][2], {}, ("List", g.args(m.acts[a])[-1]))} {{ try_(Act::{rn(a)}({kv}y0.clone()), {str(a in fc[proc]).lower()}); }}')
         elif f'some_{a}' in some and len(ks) > 1:              # several values: each number among the world's some_<a>, the rest all
             sv = g.own_(some[f"some_{a}"][0][2], {}, ("List", NAT))
             go.append(''.join(f'for {x} in {sv if k == NAT else f"all_{k}()"} {{ ' for x, k in zip(xs, ks)) + f'try_(Act::{rn(a)}({", ".join(x + ".clone()" for x in xs)}), {str(a in fc[proc]).lower()});' + ' }' * len(xs))

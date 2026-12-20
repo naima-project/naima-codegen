@@ -163,7 +163,11 @@ class Wire:
         t.want('='); mo = t.next(); t.want('.'); pr = t.next(); gv = t.got('given'); fresh = w.args(t) if gv and t.got('(') else None
         m, wd = w.load(mo); g = small.Gen(m, wd); g.asked = small.asks(f'{w.md}/{mo}/faces.txt'); fc = open(f'{w.md}/{mo}/faces.txt').read()
         vs = seqto(Toks(re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1] + ')'), ')')
-        new = None if gv else ', '.join(f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' and isinstance(ty, tuple) and (mo, ty[2]) in w.alias else w.ours(g.own_(e, {}, ty), m, mo) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        new = None if gv else (f'w.{rn(e[1])}()' if e[0] == 'id' and (e[1] in w.funs or e[1] in w.prims or e[1] in w.given) else 'Default::default()' if e in (('set', []), ('list', [])) or e[0] == 'lam' and isinstance(ty, tuple) and (mo, ty[2]) in w.alias else w.ours(g.own_(e, {}, ty), m, mo) for e, (_, ty) in zip(vs, m.procs[pr][0]))
+        if new is not None:                                     # a member whose process takes its key first is made with its key
+            new = list(new)
+            if ks and [str(ty) for _, ty in m.procs[pr][0][:len(ks)]] == [str(ty) for _, ty in ks]: new[:len(ks)] = ['k.clone()'] if len(ks) == 1 else [f'k.{i}.clone()' for i in range(len(ks))]
+            new = ', '.join(new)
         w.m[n] = dict(keys=ks, mo=mo, mod=f'{w.name}_{mo}', proc=pr, gen=g, new=new, opens=re.search(rf'^open {pr}\((.*)\)\s*$', fc, re.M)[1], fresh=fresh, says=small.faces(f'{w.md}/{mo}/faces.txt')[pr], pars=dict(m.procs[pr][0]))
     # ---- terms
     def args(w, t, end=')'):
@@ -287,9 +291,10 @@ class Wire:
             d += {'(': 1, '{': 1, '[': 1, ')': -1, '}': -1, ']': -1}.get(c, 0)
             if d == 0 and par[k:k+2] == '||': parts.append(par[j:k]); j = k + 2
         parts.append(par[j:]); comp = []
-        for x in parts:
-            P = re.match(r'\s*([A-Za-z_]\w*)', x)[1]; ns = [n for n, m in w.m.items() if m['proc'] == P]
+        for x in parts:                                         # P(..), or a family's member: sum k: K . P(k, ..), its key its first parameters
+            P = re.match(r'[\s(]*(?:sum\s+[^.]*\.\s*)?\(?\s*([A-Za-z_]\w*)', x)[1]; ns = [n for n, m in w.m.items() if m['proc'] == P]
             if len(ns) != 1: raise SyntaxError(f'{path}: {P} is run by {len(ns)} machines of the wiring, not one')
+            if ns[0] in comp: raise SyntaxError(f'{path}: {P} twice in the parallel: a family is written once')
             comp.append(ns[0])
         if left := [n for n in w.m if n not in comp]: raise SyntaxError(f'{path}: {left} not in the parallel')
         def own(n):                                             # the actions of the machine's process and those it goes on as
@@ -303,30 +308,41 @@ class Wire:
                 if q in seen or q not in body: continue
                 seen.add(q); ws = set(re.findall(r'\b\w+\b', body[q])); ids |= ws; todo += [x for x in ws if x in body]
             return [x for x in m['gen'].m.acts if x in ids]
-        acts = lambda n: w.m[n]['gen'].m.acts; said = set()
+        acts = lambda n: w.m[n]['gen'].m.acts; said = set(); mine = {n: set(own(n)) for n in comp}      # what each process does (one module may hold several)
         for c in comms:
             m = re.fullmatch(r'\s*(\w+(?:\s*\|\s*\w+)+)\s*->\s*(\w+)\s*', c)
             if not m: raise SyntaxError(f'{path}: {c}: not a | b -> c')
-            xs, res = [x.strip() for x in m[1].split('|')], m[2]; snd, rcv, used = None, [], set()
+            xs, res = [x.strip() for x in m[1].split('|')], m[2]; snd, rcv, used, also = None, [], set(), []
             for x in xs:
                 s_ = [n for n in comp if x in w.m[n]['says'] and n not in used]
-                h_ = [n for n in comp if x in acts(n) and x not in w.m[n]['says'] and n not in used]
-                if snd is None and len(s_) == 1: snd = (s_[0], x); used.add(s_[0])
+                h_ = [n for n in comp if x in mine[n] and x not in w.m[n]['says'] and n not in used]
+                if snd is None and s_ and not h_: snd = (s_[0], x); also = [(n2, x) for n2 in s_[1:]]; used |= set(s_)      # said by one, or by several (each heard alike)
                 elif len(h_) == 1: rcv.append((h_[0], x)); used.add(h_[0])
                 else: raise SyntaxError(f'{path}: {c}: {x} is said or heard by {s_ + h_}, not one machine')
-            if snd is None or not rcv: raise SyntaxError(f'{path}: {c}: one machine says it, the others hear it')
-            n, x = snd; ty = w.m[n]['gen'].args(acts(n)[x])
+            if not rcv or snd is None and (res in hid or res not in w.events): raise SyntaxError(f'{path}: {c}: one machine says it, the others hear it; or the program tells it (an event of the wiring, allowed) and they all hear it')
+            n, x = snd or rcv[0]; ty = w.m[n]['gen'].args(acts(n)[x])
+            def heard(n2, x2):                                  # a family's member hears what carries its key first: which one hears is in the data
+                ks = w.m[n2]['keys']
+                if ks and [same(k) for _, k in ks] != [same(k) for k in ty[:len(ks)]]: raise SyntaxError(f'{path}: {c}: {n2} is a family: which one hears is not in the data (its key first)')
+                return [('id', f'x{i}') for i in range(len(ks))]
             for n2, x2 in rcv:
                 if same(w.m[n2]['gen'].args(acts(n2)[x2])) != same(ty): raise SyntaxError(f'{path}: {c}: {n}.{x} and {n2}.{x2} carry different data')
-                if w.m[n2]['keys']: raise SyntaxError(f'{path}: {c}: {n2} is a family: which one hears is not in the data')
-            if any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
-            vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, [], x2, vs), []) for n2, x2 in rcv]
+            if snd and any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
+            vs = [('id', f'x{i}') for i in range(len(ty))]; ts = [(('ev', n2, heard(n2, x2), x2, vs), []) for n2, x2 in rcv]
+            if snd is None:                                     # the program tells it, every one of them hears it
+                if res not in allowed: raise SyntaxError(f'{path}: {res} is the program\'s: allow it')
+                if len(w.events[res][0]) != len(ty): raise SyntaxError(f'{path}: {c}: the event {res} carries {len(w.events[res][0])} values, the actions {len(ty)}')
+                if any(r_[0][0] == 'in' and r_[0][1] == res for r_ in w.rules): raise SyntaxError(f'{path}: {res} is routed here and in the wiring')
+                w.rules.append((('in', res, vs), ts)); said |= set(rcv); continue
             if res not in hid:
                 if res not in allowed: raise SyntaxError(f'{path}: {res} is neither hidden nor allowed: it never happens')
                 if res not in w.events: raise SyntaxError(f'{path}: {res} is the program\'s: the wiring hears it as `event {res}`')
                 ts.append((('in', res, vs), []))
             elif res not in allowed: raise SyntaxError(f'{path}: {res} is hidden but not allowed: it never happens')
-            w.rules.append((('ev', n, [('id', k) for k, _ in w.m[n]['keys']], x, vs), ts)); said |= {(n, x)} | set(rcv)
+            for n, x in [(n, x)] + also:
+                if any(r_[0][0] == 'ev' and r_[0][1] == n and r_[0][3] == x for r_ in w.rules): raise SyntaxError(f'{path}: {n}.{x} is routed here and in the wiring')
+                if same(w.m[n]['gen'].args(acts(n)[x])) != same(ty): raise SyntaxError(f'{path}: {c}: {n}.{x} carries other data')
+                w.rules.append((('ev', n, [('id', k) for k, _ in w.m[n]['keys']], x, vs), ts)); said |= {(n, x)} | set(rcv)
         for n in comp:
             for x in own(n):
                 if (n, x) not in said and x not in allowed: raise SyntaxError(f'{path}: {n}.{x} is neither in comm nor allowed: it never happens')
