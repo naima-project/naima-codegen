@@ -20,14 +20,19 @@ COMPUTE = [(r'\bwhen\b', 'a condition'), (r'\bif\(', 'a choice'), (r'\[[^\]]*\bf
            (r'\bnth\(|\bfront\(|\brest\(|\blast_of\(|\bsome\(|\blowest\(', 'a value chosen')]
 ASSIGN = re.compile(r'(?:^|;|->)\s*(\w+)(?:\[[^\]]*\])?\s=\s(?!=)')
 STATE = set()                                                  # names of what the wiring holds: tables, variables, machines, held things
+METHODS = set()                                                # the lines of `of` blocks: a type's methods, not routes
 IMPURE = set()                                                 # functions that read them, themselves or through another
 
 def state(ls):
     """An atomic, stateless operation (it reads nothing the program holds) may stay by hand; one that reads state decides.
     Held: a table or machine (read as name[..] or name.), a variable set by a route (one set only as the program is made is
     configuration), a held thing; and a function that reads any of them."""
-    STATE.clear(); IMPURE.clear(); body = {}; given = set(); keyed = set()
-    routes = ' '.join(l for l in ls if '->' in l and not l.startswith(('pub', 'fun', 'on ', 'effect', 'question')))
+    STATE.clear(); IMPURE.clear(); METHODS.clear(); body = {}; given = set(); keyed = set(); inof = False
+    for l in ls:                                               # as the generator reads them (wire.py): from `of T` to `of .`, a line
+        k = l.split()[0]                                       # `name(..) [-> T] = body` that is not of the wiring's own kinds
+        if k == 'of': inof = l != 'of .'
+        elif inof and k not in KEYS and re.match(r'(\w+)\((.*?)\)(?: -> (.*?))? = (.*)$', l): METHODS.add(l)
+    routes = ' '.join(l for l in ls if '->' in l and l not in METHODS and not l.startswith(('pub', 'fun', 'on ', 'effect', 'question')))
     for l in ls:
         if m := re.match(r'(?:table|hold) (\w+)', l): keyed.add(m[1])
         elif m := re.match(r'given (\w+)', l): given.add(m[1])
@@ -97,8 +102,8 @@ def judge(l):
         return 'a function that ' + '; '.join(bad) if bad else None
     if re.match(r'\w+(\[.*?\])? = [\w.]+( given(\(.*\))?)?$', l): return None      # a machine
     if k in ('shape', 'use'): return None if k == 'use' or not computes(l.split(':', 1)[1]) else 'a shape worked out in the wiring'
-    meth = re.match(r'\w+\((?:mut )?me\b.*?\)(?: -> .*?)? = (.*)$', l) or re.match(r'\w+\(.*?\) -> Self = (.*)$', l)
-    if meth: return 'a method that works something out' if computes(meth[1]) or ';' in meth[1] else None   # of a type (its `me`, or a `Self` made): `-> T =` is its answer's type, not a variable set
+    meth = re.match(r'\w+\(.*?\)(?: -> .*?)? = (.*)$', l) if l in METHODS else None
+    if meth: return 'a method that works something out' if computes(meth[1]) or ';' in meth[1] else None   # a line of an `of` block: `-> T =` is its answer's type, not a variable set
     if '->' in l or re.match(r'\w+(\(.*?\))? = \w+ ->', l):
         rhs = l.split('->', 1)[1]
         why = computes(l.replace('->', ' '))
