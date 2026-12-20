@@ -26,10 +26,11 @@ def canon(text):                                       # the elements of a set i
     return '\n'.join(one(l) for l in text.split('\n'))
 def cut(spec, proc, b):
     """The process's definition guarded by the world's bound: a state outside it is reached and not left."""
-    m = re.search(r'\b' + proc + r'\((\w+): \w+\)\s*=', spec); i = m.end(); j = i
+    m = re.search(r'\b' + proc + r'\(((?:[^()]|\([^()]*\))*:(?:[^()]|\([^()]*\))*)\)\s*=', spec); i = m.end(); j = i
+    state = re.findall(r'(\w+)\s*:', m[1])[-1]        # the state: the last parameter (a family's key comes first)
     while spec[j] != ';':
         j = spec.index('\n', j) if spec[j] == '%' else j + 1
-    return spec[:i] + f' {b}({m[1]}) -> (' + spec[i:j] + ')' + spec[j:]
+    return spec[:i] + f' {b}({state}) -> (' + spec[i:j] + ')' + spec[j:]
 bad = 0
 for d in sys.argv[1:]:
     d = os.path.abspath(d); opens = re.findall(r'^open (\w+)\((.*)\)\s*$', open(d+'/faces.txt').read(), re.M); n = '_'.join(d.split('/')[-2:])
