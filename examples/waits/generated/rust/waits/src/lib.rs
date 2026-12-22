@@ -319,29 +319,57 @@ impl<K: FunKey, V: Clone + PartialEq> GetSet<K, V> for Fun<K, V> {
     }
 }
 
-/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view.
+/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view. The
+/// first key written is held in place and the others in a map, so that an overlay with
+/// one write, the common one, allocates nothing.
 pub struct Ov<'a, K, V> {
     b: &'a dyn Get<K, V>,
+    one: Option<(K, V)>,
     m: BTreeMap<K, V>,
+}
+
+/// An overlay's writes, in key order.
+pub enum Writes<K, V> {
+    One(std::option::IntoIter<(K, V)>),
+    Many(std::collections::btree_map::IntoIter<K, V>),
+}
+
+impl<K, V> Iterator for Writes<K, V> {
+    type Item = (K, V);
+    fn next(&mut self) -> Option<(K, V)> {
+        match self {
+            Writes::One(x) => x.next(),
+            Writes::Many(x) => x.next(),
+        }
+    }
 }
 
 impl<'a, K: Ord, V: Clone> Ov<'a, K, V> {
     pub fn over(b: &'a dyn Get<K, V>) -> Self {
-        Ov { b, m: BTreeMap::new() }
+        Ov { b, one: None, m: BTreeMap::new() }
     }
-    pub fn writes(self) -> BTreeMap<K, V> {
-        self.m
+    pub fn writes(self) -> Writes<K, V> {
+        let Ov { one, mut m, .. } = self;
+        if m.is_empty() {
+            return Writes::One(one.into_iter());
+        }
+        if let Some((k, v)) = one {
+            m.insert(k, v);
+        }
+        Writes::Many(m.into_iter())
     }
 }
 
 impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
     fn get(&self, k: &K) -> V {
-        match self.m.get(k) {
-            Some(v) => v.clone(),
-            None => self.b.get(k),
-        }
+        self.get_ref(k).clone()
     }
     fn get_ref(&self, k: &K) -> &V {
+        if let Some((ok, ov)) = &self.one {
+            if ok == k {
+                return ov;
+            }
+        }
         match self.m.get(k) {
             Some(v) => v,
             None => self.b.get_ref(k),
@@ -351,14 +379,31 @@ impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
 
 impl<K: Ord, V: Clone> GetSet<K, V> for Ov<'_, K, V> {
     fn set(&mut self, k: K, v: V) {
-        self.m.insert(k, v);
+        match &mut self.one {
+            None => self.one = Some((k, v)),
+            Some((ok, ov)) if *ok == k => *ov = v,
+            Some(_) => {
+                self.m.insert(k, v);
+            }
+        }
     }
     fn as_get(&self) -> &dyn Get<K, V> {
         self
     }
     fn slot(&mut self, k: K) -> &mut V {
         let b = self.b;
-        self.m.entry(k).or_insert_with_key(|k| b.get(k))
+        let here = match &self.one {
+            None => true,
+            Some((ok, _)) => *ok == k,
+        };
+        if !here {
+            return self.m.entry(k).or_insert_with_key(|k| b.get(k));
+        }
+        let (_, v) = self.one.get_or_insert_with(|| {
+            let v = b.get(&k);
+            (k, v)
+        });
+        v
     }
 }
 
@@ -983,7 +1028,10 @@ pub struct S {
     pub missing: Fun<Task, i128>,
     pub made: Fun<Key, i128>,
     pub depth: i128,
-    pub dirty_Task: Vec<u32>,
+    pub dirty_p_rank: Vec<u32>,
+    pub dirty_p_st: Vec<u32>,
+    pub dirty_p_waiters: Vec<u32>,
+    pub dirty_ids: Vec<u32>,
     pub ix_telling: Ix<i128>,
     pub ix_droppable: Ix<i128>,
     pub ix_queue: Ix<Vec<i128>>,
@@ -1000,7 +1048,10 @@ fn initial(config: &Config) -> Result<S, StepError> {
         missing: Fun::new(0i128),
         made: Fun::new(0i128),
         depth: rt::fit(0i128, 0, 4294967295, "depth")?,
-        dirty_Task: Default::default(),
+        dirty_p_rank: Default::default(),
+        dirty_p_st: Default::default(),
+        dirty_p_waiters: Default::default(),
+        dirty_ids: Default::default(),
         ix_telling: Default::default(),
         ix_droppable: Default::default(),
         ix_queue: Default::default(),
@@ -1535,15 +1586,45 @@ fn ixrefresh_queue(s: &mut S, v: u32) -> Result<(), StepError> {
     }
 }
 
-/// The indexes refreshed at the ids the last summand wrote, in ascending order
-/// (docs/spec.md §3.8.3).
+/// The indexes refreshed at the ids where a parameter each reads was written, in
+/// ascending order (docs/spec.md §3.8.3).
 fn refresh(s: &mut S) -> Result<(), StepError> {
-    let d: BTreeSet<u32> = std::mem::take(&mut s.dirty_Task).into_iter().collect();
-    for v in d {
-        ixrefresh_telling(s, v)?;
-        ixrefresh_droppable(s, v)?;
-        ixrefresh_queue(s, v)?;
+    let mut d = std::mem::take(&mut s.dirty_ids);
+    d.clear();
+    d.extend_from_slice(&s.dirty_p_st);
+    d.extend_from_slice(&s.dirty_p_waiters);
+    if !d.is_empty() {
+        d.sort_unstable();
+        d.dedup();
+        for &v in &d {
+            ixrefresh_telling(s, v)?;
+        }
     }
+    d.clear();
+    d.extend_from_slice(&s.dirty_p_st);
+    d.extend_from_slice(&s.dirty_p_waiters);
+    if !d.is_empty() {
+        d.sort_unstable();
+        d.dedup();
+        for &v in &d {
+            ixrefresh_droppable(s, v)?;
+        }
+    }
+    d.clear();
+    d.extend_from_slice(&s.dirty_p_st);
+    d.extend_from_slice(&s.dirty_p_rank);
+    if !d.is_empty() {
+        d.sort_unstable();
+        d.dedup();
+        for &v in &d {
+            ixrefresh_queue(s, v)?;
+        }
+    }
+    s.dirty_p_rank.clear();
+    s.dirty_p_st.clear();
+    s.dirty_p_waiters.clear();
+    d.clear();
+    s.dirty_ids = d;
     Ok(())
 }
 
@@ -1594,11 +1675,11 @@ fn fire_s0(s: &mut S, env: (i128, )) -> Result<(), StepError> {
         s.label.set(k, rt::fit(v, 0, 4294967295, "label")?);
     }
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_rank {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_rank.push(k.0);
         s.rank.set(k, v);
     }
     for (k, v) in w_made {
@@ -1629,11 +1710,11 @@ fn fire_s1(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
     o_missing.set(v_x.clone(), rt::add(((&s.missing)).get(&v_x.clone()), 1i128)?);
     let w_missing = o_missing.writes();
     for op in a_waiters {
-        s.dirty_Task.push(op.id());
+        s.dirty_p_waiters.push(op.id());
         s.waiters.apply(op)?;
     }
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_missing {
@@ -1657,7 +1738,7 @@ fn fire_s2(s: &mut S, env: (Task, )) -> Result<(), StepError> {
     o_st.set(v_x.clone(), Phase::Done);
     let w_st = o_st.writes();
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     Ok(())
@@ -1680,7 +1761,7 @@ fn fire_s3(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
     o_st.set(v_y.clone(), Phase::Done);
     let w_st = o_st.writes();
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     Ok(())
@@ -1693,25 +1774,26 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Tell({ let w_3 = ixfirst_telling(s)?; s.waiters.head((w_3.clone()).0)? }, { let w_4 = ixfirst_telling(s)?; w_4.clone() });
+    let ixf_telling = ixfirst_telling(s)?;
+    let act = Action::Tell({ let w_3 = ixf_telling; s.waiters.head((w_3.clone()).0)? }, { let w_4 = ixf_telling; w_4.clone() });
     let mut o_st = Ov::over(&s.st);
-    if { let w_5 = ixfirst_telling(s)?; (((&s.missing)).get(&s.waiters.head((w_5.clone()).0)?) == 1i128) } {
-        o_st.set({ let w_6 = ixfirst_telling(s)?; s.waiters.head((w_6.clone()).0)? }, Phase::Queued);
+    if { let w_5 = ixf_telling; (((&s.missing)).get(&s.waiters.head((w_5.clone()).0)?) == 1i128) } {
+        o_st.set({ let w_6 = ixf_telling; s.waiters.head((w_6.clone()).0)? }, Phase::Queued);
     } else {
     }
     let w_st = o_st.writes();
     let mut a_waiters: Vec<AdjOp<Task>> = Vec::new();
-    a_waiters.push(AdjOp::Set(({ let w_7 = ixfirst_telling(s)?; w_7.clone() }).0, { let w_8 = ixfirst_telling(s)?; rt::tail(s.waiters.to_vec((w_8.clone()).0))? }));
+    a_waiters.push(AdjOp::Set(({ let w_7 = ixf_telling; w_7.clone() }).0, { let w_8 = ixf_telling; rt::tail(s.waiters.to_vec((w_8.clone()).0))? }));
     let mut o_missing = Ov::over(&s.missing);
-    o_missing.set({ let w_9 = ixfirst_telling(s)?; s.waiters.head((w_9.clone()).0)? }, { let w_10 = ixfirst_telling(s)?; rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((w_10.clone()).0)?), 1i128)?)? });
+    o_missing.set({ let w_9 = ixf_telling; s.waiters.head((w_9.clone()).0)? }, { let w_10 = ixf_telling; rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((w_10.clone()).0)?), 1i128)?)? });
     let w_missing = o_missing.writes();
-    let n_depth = { let w_11 = ixfirst_telling(s)?; (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((w_11.clone()).0)?, rt::tail(s.waiters.to_vec((w_11.clone()).0))?)).len())?) };
+    let n_depth = { let w_11 = ixf_telling; (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((w_11.clone()).0)?, rt::tail(s.waiters.to_vec((w_11.clone()).0))?)).len())?) };
     for op in a_waiters {
-        s.dirty_Task.push(op.id());
+        s.dirty_p_waiters.push(op.id());
         s.waiters.apply(op)?;
     }
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_missing {
@@ -1729,28 +1811,29 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Drop({ let w_13 = ixfirst_droppable(s)?; w_13.clone() });
+    let ixf_droppable = ixfirst_droppable(s)?;
+    let act = Action::Drop({ let w_13 = ixf_droppable; w_13.clone() });
     let mut o_label = Ov::over(&s.label);
-    o_label.set({ let w_14 = ixfirst_droppable(s)?; w_14.clone() }, 0i128);
+    o_label.set({ let w_14 = ixf_droppable; w_14.clone() }, 0i128);
     let w_label = o_label.writes();
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_15 = ixfirst_droppable(s)?; w_15.clone() }, Phase::Free);
+    o_st.set({ let w_15 = ixf_droppable; w_15.clone() }, Phase::Free);
     let w_st = o_st.writes();
     let mut o_rank = Ov::over(&s.rank);
-    o_rank.set({ let w_16 = ixfirst_droppable(s)?; w_16.clone() }, Vec::new());
+    o_rank.set({ let w_16 = ixf_droppable; w_16.clone() }, Vec::new());
     let w_rank = o_rank.writes();
     let mut o_made = Ov::over(&s.made);
-    o_made.set({ let w_17 = ixfirst_droppable(s)?; m_keyof(((&s.label)).get(&w_17.clone()))? }, 0i128);
+    o_made.set({ let w_17 = ixf_droppable; m_keyof(((&s.label)).get(&w_17.clone()))? }, 0i128);
     let w_made = o_made.writes();
     for (k, v) in w_label {
         s.label.set(k, rt::fit(v, 0, 4294967295, "label")?);
     }
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_rank {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_rank.push(k.0);
         s.rank.set(k, v);
     }
     for (k, v) in w_made {
@@ -1767,12 +1850,13 @@ fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     }
     #[cfg(feature = "firing")]
     FIRING.store(3, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Start({ let w_19 = ixfirst_queue(s)?; w_19.clone() });
+    let ixf_queue = ixfirst_queue(s)?;
+    let act = Action::Start({ let w_19 = ixf_queue; w_19.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_20 = ixfirst_queue(s)?; w_20.clone() }, Phase::Running);
+    o_st.set({ let w_20 = ixf_queue; w_20.clone() }, Phase::Running);
     let w_st = o_st.writes();
     for (k, v) in w_st {
-        s.dirty_Task.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     out.push(act);

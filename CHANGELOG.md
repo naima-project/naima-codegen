@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The generated Rust stepper costs less per step
+
+Measured on VoxLogicA-2's frame model (100,000 short jobs: a refresh of every index at every written id and an
+allocation per overlay were much of its cost). Four changes, each keeping the traces: a record of the earlier stepper
+replays through the new one entry for entry.
+
+- An index is refreshed only at the ids where a parameter it reads was written (an index within another also on the
+  outer's), in a reused buffer instead of a set per refresh.
+- An overlay holds its first write in place, so a summand writing one entry of a function allocates nothing.
+- An output reads its index's first member once per firing, when its guard requires that index not empty.
+- A function's entry lent to a map that borrows it is read in place instead of copied.
+
 ### A dropped instance's columns free their storage
 
 The generated Rust kept a function's entries at id keys in a vector grown to the largest id ever written, and a growing

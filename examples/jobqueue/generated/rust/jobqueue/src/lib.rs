@@ -319,29 +319,57 @@ impl<K: FunKey, V: Clone + PartialEq> GetSet<K, V> for Fun<K, V> {
     }
 }
 
-/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view.
+/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view. The
+/// first key written is held in place and the others in a map, so that an overlay with
+/// one write, the common one, allocates nothing.
 pub struct Ov<'a, K, V> {
     b: &'a dyn Get<K, V>,
+    one: Option<(K, V)>,
     m: BTreeMap<K, V>,
+}
+
+/// An overlay's writes, in key order.
+pub enum Writes<K, V> {
+    One(std::option::IntoIter<(K, V)>),
+    Many(std::collections::btree_map::IntoIter<K, V>),
+}
+
+impl<K, V> Iterator for Writes<K, V> {
+    type Item = (K, V);
+    fn next(&mut self) -> Option<(K, V)> {
+        match self {
+            Writes::One(x) => x.next(),
+            Writes::Many(x) => x.next(),
+        }
+    }
 }
 
 impl<'a, K: Ord, V: Clone> Ov<'a, K, V> {
     pub fn over(b: &'a dyn Get<K, V>) -> Self {
-        Ov { b, m: BTreeMap::new() }
+        Ov { b, one: None, m: BTreeMap::new() }
     }
-    pub fn writes(self) -> BTreeMap<K, V> {
-        self.m
+    pub fn writes(self) -> Writes<K, V> {
+        let Ov { one, mut m, .. } = self;
+        if m.is_empty() {
+            return Writes::One(one.into_iter());
+        }
+        if let Some((k, v)) = one {
+            m.insert(k, v);
+        }
+        Writes::Many(m.into_iter())
     }
 }
 
 impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
     fn get(&self, k: &K) -> V {
-        match self.m.get(k) {
-            Some(v) => v.clone(),
-            None => self.b.get(k),
-        }
+        self.get_ref(k).clone()
     }
     fn get_ref(&self, k: &K) -> &V {
+        if let Some((ok, ov)) = &self.one {
+            if ok == k {
+                return ov;
+            }
+        }
         match self.m.get(k) {
             Some(v) => v,
             None => self.b.get_ref(k),
@@ -351,14 +379,31 @@ impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
 
 impl<K: Ord, V: Clone> GetSet<K, V> for Ov<'_, K, V> {
     fn set(&mut self, k: K, v: V) {
-        self.m.insert(k, v);
+        match &mut self.one {
+            None => self.one = Some((k, v)),
+            Some((ok, ov)) if *ok == k => *ov = v,
+            Some(_) => {
+                self.m.insert(k, v);
+            }
+        }
     }
     fn as_get(&self) -> &dyn Get<K, V> {
         self
     }
     fn slot(&mut self, k: K) -> &mut V {
         let b = self.b;
-        self.m.entry(k).or_insert_with_key(|k| b.get(k))
+        let here = match &self.one {
+            None => true,
+            Some((ok, _)) => *ok == k,
+        };
+        if !here {
+            return self.m.entry(k).or_insert_with_key(|k| b.get(k));
+        }
+        let (_, v) = self.one.get_or_insert_with(|| {
+            let v = b.get(&k);
+            (k, v)
+        });
+        v
     }
 }
 
@@ -952,7 +997,9 @@ pub struct S {
     pub slots: i128,
     pub entered: Fun<JSt, i128>,
     pub byTries: Fun<i128, i128>,
-    pub dirty_Job: Vec<u32>,
+    pub dirty_p_st: Vec<u32>,
+    pub dirty_p_tries: Vec<u32>,
+    pub dirty_ids: Vec<u32>,
     pub ix_retryable: Ix<i128>,
     pub ix_spent: Ix<i128>,
 }
@@ -967,7 +1014,9 @@ fn initial(config: &Config) -> Result<S, StepError> {
         slots: rt::fit(m_gen_init_slots(config.w.clone())?, 0, 4294967295, "slots")?,
         entered: Fun::new(0i128),
         byTries: Fun::new(0i128),
-        dirty_Job: Default::default(),
+        dirty_p_st: Default::default(),
+        dirty_p_tries: Default::default(),
+        dirty_ids: Default::default(),
         ix_retryable: Default::default(),
         ix_spent: Default::default(),
     })
@@ -1418,14 +1467,34 @@ fn ixrefresh_spent(s: &mut S, v: u32) -> Result<(), StepError> {
     }
 }
 
-/// The indexes refreshed at the ids the last summand wrote, in ascending order
-/// (docs/spec.md §3.8.3).
+/// The indexes refreshed at the ids where a parameter each reads was written, in
+/// ascending order (docs/spec.md §3.8.3).
 fn refresh(s: &mut S) -> Result<(), StepError> {
-    let d: BTreeSet<u32> = std::mem::take(&mut s.dirty_Job).into_iter().collect();
-    for v in d {
-        ixrefresh_retryable(s, v)?;
-        ixrefresh_spent(s, v)?;
+    let mut d = std::mem::take(&mut s.dirty_ids);
+    d.clear();
+    d.extend_from_slice(&s.dirty_p_st);
+    d.extend_from_slice(&s.dirty_p_tries);
+    if !d.is_empty() {
+        d.sort_unstable();
+        d.dedup();
+        for &v in &d {
+            ixrefresh_retryable(s, v)?;
+        }
     }
+    d.clear();
+    d.extend_from_slice(&s.dirty_p_st);
+    d.extend_from_slice(&s.dirty_p_tries);
+    if !d.is_empty() {
+        d.sort_unstable();
+        d.dedup();
+        for &v in &d {
+            ixrefresh_spent(s, v)?;
+        }
+    }
+    s.dirty_p_st.clear();
+    s.dirty_p_tries.clear();
+    d.clear();
+    s.dirty_ids = d;
     Ok(())
 }
 
@@ -1463,7 +1532,7 @@ fn fire_s0(s: &mut S, env: (Job, )) -> Result<(), StepError> {
     let w_entered = o_entered.writes();
     let r_Q_0 = rt::insert(BTreeSet::new(), v_j.clone());
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_entered {
@@ -1498,7 +1567,7 @@ fn fire_s1(s: &mut S, env: (Job, )) -> Result<(), StepError> {
     o_entered.set(JSt::DONE, rt::add(((&s.entered)).get(&JSt::DONE), 1i128)?);
     let w_entered = o_entered.writes();
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_entered {
@@ -1527,7 +1596,7 @@ fn fire_s2(s: &mut S, env: (Job, )) -> Result<(), StepError> {
     o_entered.set(JSt::FAILED, rt::add(((&s.entered)).get(&JSt::FAILED), 1i128)?);
     let w_entered = o_entered.writes();
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_entered {
@@ -1544,15 +1613,16 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::GiveUp({ let w_2 = ixfirst_spent(s)?; w_2.clone() });
+    let ixf_spent = ixfirst_spent(s)?;
+    let act = Action::GiveUp({ let w_2 = ixf_spent; w_2.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_3 = ixfirst_spent(s)?; w_3.clone() }, JSt::GAVEUP);
+    o_st.set({ let w_3 = ixf_spent; w_3.clone() }, JSt::GAVEUP);
     let w_st = o_st.writes();
     let mut o_entered = Ov::over(&s.entered);
     o_entered.set(JSt::GAVEUP, rt::add(((&s.entered)).get(&JSt::GAVEUP), 1i128)?);
     let w_entered = o_entered.writes();
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_entered {
@@ -1569,16 +1639,17 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Retry({ let w_5 = ixfirst_retryable(s)?; w_5.clone() });
+    let ixf_retryable = ixfirst_retryable(s)?;
+    let act = Action::Retry({ let w_5 = ixf_retryable; w_5.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_6 = ixfirst_retryable(s)?; w_6.clone() }, JSt::QUEUED);
+    o_st.set({ let w_6 = ixf_retryable; w_6.clone() }, JSt::QUEUED);
     let w_st = o_st.writes();
     let mut o_entered = Ov::over(&s.entered);
     o_entered.set(JSt::QUEUED, rt::add(((&s.entered)).get(&JSt::QUEUED), 1i128)?);
     let w_entered = o_entered.writes();
-    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_7 = ixfirst_retryable(s)?; w_7.clone() });
+    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_7 = ixf_retryable; w_7.clone() });
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_entered {
@@ -1617,11 +1688,11 @@ fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     let w_byTries = o_byTries.writes();
     let r_Q_0 = rt::insert(BTreeSet::new(), { let w_15 = rt::least(&s.Q)?; w_15.clone() });
     for (k, v) in w_st {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_st.push(k.0);
         s.st.set(k, v);
     }
     for (k, v) in w_tries {
-        s.dirty_Job.push(k.0);
+        s.dirty_p_tries.push(k.0);
         s.tries.set(k, rt::fit(v, 0, 255, "tries")?);
     }
     for (k, v) in w_entered {
