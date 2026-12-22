@@ -1867,6 +1867,14 @@ class Emitter:
                 return ("rem", rd, a.args[1])
         return None
 
+    def _fun_read(self, a) -> bool:
+        """Whether a is F(y) with F a function parameter (not a per-id growing list or
+        a queue) and its value no function: an entry that can be read in place."""
+        return isinstance(a, App) and isinstance(a.head, Var) and len(a.args) == 1 \
+            and a.head.name in dict(self.lps.params) and is_fun(self.lps, dict(self.lps.params)[a.head.name]) \
+            and a.head.name not in self.adjs and a.head.name not in self.deques \
+            and not is_fun(self.lps, self._sort_of(a))
+
     def view_ref(self, e, scope) -> str:
         code, kind = self.view(e, scope)
         return code if kind == "ref" else "&%s" % code
@@ -1892,6 +1900,9 @@ class Emitter:
                     args.append("&mut %s" % self.view_ov(a, scope))
                 else:
                     args.append(self.view_ref(a, scope))
+            elif j in self.borrows.get(name, ()) and self._fun_read(a):
+                # a function's entry lent to the map: read in place, not copied
+                args.append("(%s).get_ref(&%s)" % (self.view_ref(a.head, scope), self.expr(a.args[0], scope)))
             elif j in self.borrows.get(name, ()):
                 code = self.expr(a, scope)
                 b = _borrowed(code)
