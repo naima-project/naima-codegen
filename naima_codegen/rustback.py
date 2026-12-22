@@ -1046,6 +1046,26 @@ def _borrowed(code: str) -> str:
     return m.group(1) if m else code
 
 
+def _top_conjunct(code: str, c: str) -> bool:
+    """Whether the Rust condition code is c, or c && ... at the top (its outer
+    parentheses aside)."""
+    x = code.strip()
+    while x.startswith("(") and x.endswith(")"):
+        depth, quoted = 0, False
+        for i, ch in enumerate(x):
+            if ch == '"' and x[i - 1:i] != "\\":
+                quoted = not quoted
+            if not quoted:
+                depth += {"(": 1, ")": -1}.get(ch, 0)
+            if depth == 0 and i < len(x) - 1:
+                break
+        else:
+            x = x[1:-1].strip()
+            continue
+        break
+    return x == c or x.startswith(c + " && ")
+
+
 def camel(label: str) -> str:
     return "".join(p[:1].upper() + p[1:] for p in label[2:].split("_") if p)
 
@@ -2806,8 +2826,9 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
     for j, k in enumerate(st.outputs):
         s = lps.summands[k]
         a = next(a for a in outputs if a.label == s.label and len(a.sorts) == len(s.args))
+        guard = em.expr(s.cond, pscope)
         out += ["// %s" % s.name, "fn out%d(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {" % j,
-                "    if !(%s) {" % em.expr(s.cond, pscope), "        return Ok(false);", "    }",
+                "    if !(%s) {" % guard, "        return Ok(false);", "    }",
                 # The firing hook (§3.11.6): one relaxed store, compiled only with the feature.
                 "    #[cfg(feature = \"firing\")]",
                 "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
@@ -2815,6 +2836,18 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         args = [em.expr(x, pscope) for x in s.args]
         body = ["    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else "")]
         body += _fire_body(em, m, s, dict(pscope), fps, st.watched)
+        # The first member of an index of one class is read once per firing: the indexes
+        # change only in refresh, after the summand, so every read of it in the body has
+        # the value it had when the guard held. Only when the guard requires the index not
+        # empty (a conjunct of it at the top), so that the read is defined wherever it
+        # stood (a read under a condition of its own is left there).
+        for ix in st.indexes:
+            call = "ixfirst_%s(s)?" % ix.name
+            if "cls" in ix.eqs or not any(call in x for x in body) \
+                    or not _top_conjunct(guard, "ixsome_%s(s)?" % ix.name):
+                continue
+            out.append("    let ixf_%s = %s;" % (ix.name, call))
+            body = [x.replace(call, "ixf_%s" % ix.name) for x in body]
         out += body
         out += ["    out.push(act);", "    Ok(true)", "}", ""]
         outs.append("out%d" % j)
