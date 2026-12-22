@@ -2450,14 +2450,14 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
     for n in adjs:
         lines.append("    for op in a_%s {" % ident(n))
         if watched and n in watched:
-            lines.append("        s.dirty_%s.push(op.id());" % watched[n])
+            lines.append("        s.dirty_p_%s.push(op.id());" % ident(n))
         lines += ["        s.%s.apply(op)?;" % ident(n), "    }"]
     for n in commits:
         r = width_range(model, n)
         v = "v" if r is None else 'rt::fit(v, %d, %d, "%s")?' % (r[0], r[1], n)
         lines += ["    for (k, v) in w_%s {" % ident(n)]
         if watched and n in watched:
-            lines.append("        s.dirty_%s.push(k.0);" % watched[n])
+            lines.append("        s.dirty_p_%s.push(k.0);" % ident(n))
         lines += ["        s.%s.set(k, %s);" % (ident(n), v), "    }"]
     for n, t in writes:
         if isinstance(t, tuple) and t[0] == "set":
@@ -2476,7 +2476,7 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
                     lines.append(ind + "    let k = x.clone();")
                     lines.append(ind + "    if s.%s.remove(&x) {" % ident(n))
                 if watched and n in watched:
-                    lines.append(ind + "        s.dirty_%s.push(k.0);" % watched[n])
+                    lines.append(ind + "        s.dirty_p_%s.push(k.0);" % ident(n))
                 else:
                     lines.append(ind + "        let _ = k;")
                 lines += [ind + "    }", ind + "}"]
@@ -2493,7 +2493,7 @@ def _fire_body(em: Emitter, model, s, scope: dict, fps: set, watched: dict | Non
         r = width_range(model, n)
         if watched and n in watched:
             lines += ["    for x in s.%s.symmetric_difference(&%s) {" % (ident(n), t),
-                      "        s.dirty_%s.push(x.0);" % watched[n], "    }"]
+                      "        s.dirty_p_%s.push(x.0);" % ident(n), "    }"]
         lines.append("    s.%s = %s;" % (ident(n), t if r is None else 'rt::fit(%s, %d, %d, "%s")?' % (t, r[0], r[1], n)))
     # A list entry changed in place (§3.10.7), last: every value that reads the old entry
     # has been computed, and the key function is not written by the summand.
@@ -2638,8 +2638,7 @@ _ORDERS = {"least": 0, "key": 1, "newest": 2, "oldest": 3, "within": 4}
 
 
 def _stepper_fields(st) -> list:
-    sorts = sorted({ix.sort for ix in st.indexes} | set(st.watched.values()))
-    return [("dirty_%s" % x, "Vec<u32>") for x in sorts] + [("ix_%s" % ix.name, "Ix<%s>" % _ix_key_type(st, ix))
+    return [("dirty_p_%s" % ident(p), "Vec<u32>") for p in sorted(st.watched)] + [("dirty_ids", "Vec<u32>")] + [("ix_%s" % ix.name, "Ix<%s>" % _ix_key_type(st, ix))
                                                              for ix in st.indexes]
 
 
@@ -2713,16 +2712,33 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
                 "        let (c, k) = (%s, %s);" % (cls, key),
                 "        s.ix_%s.refresh(v, c, k)" % ix.name,
                 "    } else {", "        s.ix_%s.remove(v);" % ix.name, "        Ok(())", "    }", "}", ""]
-    sorts = sorted({ix.sort for ix in st.indexes} | set(st.watched.values()))
-    out += ["/// The indexes refreshed at the ids the last summand wrote, in ascending order",
-            "/// (docs/spec.md §3.8.3).",
-            "fn refresh(s: &mut S) -> Result<(), StepError> {"]
-    for srt in sorts:
-        out += ["    let d: BTreeSet<u32> = std::mem::take(&mut s.dirty_%s).into_iter().collect();" % srt,
-                "    for v in d {"]
-        out += ["        ixrefresh_%s(s, v)?;" % ix.name for ix in st.indexes if ix.sort == srt]
-        out += ["    }"]
-    out += ["    Ok(())", "}", ""]
+    # Each index is refreshed at the ids where a parameter it reads was written, and only
+    # there: its member, class and key read those parameters at the id alone (§3.8.3), so
+    # elsewhere they are unchanged. An index within another also reads the outer's key.
+    # The indexes are refreshed in their order, each at its ids in ascending order, so an
+    # outer index is current before the index within it and the stamps are those of the
+    # walk by id (docs/spec.md §3.8.3).
+    reads = {}
+    for ix in st.indexes:
+        r = list(ix.watched)
+        if ix.within:
+            assert ix.within in reads, "an index within one declared after it: %s" % ix.name
+            r += [p for p in reads[ix.within] if p not in r]
+        reads[ix.name] = r
+    out += ["/// The indexes refreshed at the ids where a parameter each reads was written, in",
+            "/// ascending order (docs/spec.md §3.8.3).",
+            "fn refresh(s: &mut S) -> Result<(), StepError> {",
+            "    let mut d = std::mem::take(&mut s.dirty_ids);"]
+    for ix in st.indexes:
+        ps = [p for p in reads[ix.name] if st.watched.get(p) == ix.sort]
+        if not ps:
+            continue
+        out += ["    d.clear();"]
+        out += ["    d.extend_from_slice(&s.dirty_p_%s);" % ident(p) for p in ps]
+        out += ["    if !d.is_empty() {", "        d.sort_unstable();", "        d.dedup();",
+                "        for &v in &d {", "            ixrefresh_%s(s, v)?;" % ix.name, "        }", "    }"]
+    out += ["    s.dirty_p_%s.clear();" % ident(p) for p in sorted(st.watched)]
+    out += ["    d.clear();", "    s.dirty_ids = d;", "    Ok(())", "}", ""]
     out += ["fn stepper_init(s: &mut S) -> Result<(), StepError> {"]
     for ix in st.indexes:
         out.append("    s.ix_%s = Ix::new(%d, %d);" % (ix.name, _ORDERS[ix.order], max(1, len(ix.classes))))
