@@ -39,7 +39,7 @@ _KEYWORDS = {"as", "break", "const", "continue", "crate", "else", "enum", "exter
 # Type names the generated crate or the prelude uses.
 _TAKEN = {"Err", "Ok", "Option", "Some", "None", "Result", "Vec", "String", "Box", "Fun", "FunKey", "Ov", "Get", "GetSet",
           "StepError", "Reject", "Config", "State", "Event", "Action", "Entry", "Acceptor", "S", "BTreeMap",
-          "BTreeSet", "M2"}
+          "BTreeSet", "M2", "Writes"}
 
 RUNTIME = r'''
 #![forbid(unsafe_code)]
@@ -354,29 +354,57 @@ impl<K: FunKey, V: Clone + PartialEq> GetSet<K, V> for Fun<K, V> {
     }
 }
 
-/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view.
+/// An overlay (docs/spec.md §3.4.8): the entries written over an unchanged view. The
+/// first key written is held in place and the others in a map, so that an overlay with
+/// one write, the common one, allocates nothing.
 pub struct Ov<'a, K, V> {
     b: &'a dyn Get<K, V>,
+    one: Option<(K, V)>,
     m: BTreeMap<K, V>,
+}
+
+/// An overlay's writes, in key order.
+pub enum Writes<K, V> {
+    One(std::option::IntoIter<(K, V)>),
+    Many(std::collections::btree_map::IntoIter<K, V>),
+}
+
+impl<K, V> Iterator for Writes<K, V> {
+    type Item = (K, V);
+    fn next(&mut self) -> Option<(K, V)> {
+        match self {
+            Writes::One(x) => x.next(),
+            Writes::Many(x) => x.next(),
+        }
+    }
 }
 
 impl<'a, K: Ord, V: Clone> Ov<'a, K, V> {
     pub fn over(b: &'a dyn Get<K, V>) -> Self {
-        Ov { b, m: BTreeMap::new() }
+        Ov { b, one: None, m: BTreeMap::new() }
     }
-    pub fn writes(self) -> BTreeMap<K, V> {
-        self.m
+    pub fn writes(self) -> Writes<K, V> {
+        let Ov { one, mut m, .. } = self;
+        if m.is_empty() {
+            return Writes::One(one.into_iter());
+        }
+        if let Some((k, v)) = one {
+            m.insert(k, v);
+        }
+        Writes::Many(m.into_iter())
     }
 }
 
 impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
     fn get(&self, k: &K) -> V {
-        match self.m.get(k) {
-            Some(v) => v.clone(),
-            None => self.b.get(k),
-        }
+        self.get_ref(k).clone()
     }
     fn get_ref(&self, k: &K) -> &V {
+        if let Some((ok, ov)) = &self.one {
+            if ok == k {
+                return ov;
+            }
+        }
         match self.m.get(k) {
             Some(v) => v,
             None => self.b.get_ref(k),
@@ -386,14 +414,31 @@ impl<K: Ord, V: Clone> Get<K, V> for Ov<'_, K, V> {
 
 impl<K: Ord, V: Clone> GetSet<K, V> for Ov<'_, K, V> {
     fn set(&mut self, k: K, v: V) {
-        self.m.insert(k, v);
+        match &mut self.one {
+            None => self.one = Some((k, v)),
+            Some((ok, ov)) if *ok == k => *ov = v,
+            Some(_) => {
+                self.m.insert(k, v);
+            }
+        }
     }
     fn as_get(&self) -> &dyn Get<K, V> {
         self
     }
     fn slot(&mut self, k: K) -> &mut V {
         let b = self.b;
-        self.m.entry(k).or_insert_with_key(|k| b.get(k))
+        let here = match &self.one {
+            None => true,
+            Some((ok, _)) => *ok == k,
+        };
+        if !here {
+            return self.m.entry(k).or_insert_with_key(|k| b.get(k));
+        }
+        let (_, v) = self.one.get_or_insert_with(|| {
+            let v = b.get(&k);
+            (k, v)
+        });
+        v
     }
 }
 
@@ -2768,8 +2813,9 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
                 "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
         labels.append(s.name)
         args = [em.expr(x, pscope) for x in s.args]
-        out.append("    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else ""))
-        out += _fire_body(em, m, s, dict(pscope), fps, st.watched)
+        body = ["    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else "")]
+        body += _fire_body(em, m, s, dict(pscope), fps, st.watched)
+        out += body
         out += ["    out.push(act);", "    Ok(true)", "}", ""]
         outs.append("out%d" % j)
     out += ["const OUTS: [fn(&mut S, &mut Vec<Action>) -> Result<bool, StepError>; %d] = [%s];" % (len(outs), ", ".join(outs)), ""]
