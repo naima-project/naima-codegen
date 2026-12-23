@@ -418,6 +418,41 @@ class SelectedOnce(unittest.TestCase):
         self.assertEqual(start.count("rt::least(&s.Q)"), 1, start)
         self.assertGreater(start.count("sel_0()?"), 1, start)
 
+    @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
+    def test_a_list_read_in_several_places_is_lent(self):
+        """A list a map gives, read by a walk and by its length in one summand: the Rust compiles, with the list
+        computed once and lent to both."""
+        import tomllib
+
+        from naima_codegen import outputs
+        from naima_codegen.project import load
+        from test_codegen_python import _cargo
+
+        d = Path(tempfile.mkdtemp(prefix="naima-codegen-lent-"))
+        try:
+            shutil.copytree(ROOT / "examples" / "waits" / "model", d / "model")
+            shutil.copyfile(ROOT / "examples" / "waits" / "codegen.toml", d / "codegen.toml")
+            package = tomllib.loads((d / "codegen.toml").read_text())["project"]["rust_crate"]
+            c = d / "model" / "core.mcrl2"
+            text = c.read_text()
+            for old, new in (("var  k, t: Nat;\n", "     total: List(Nat) -> Nat;\nvar  k, t: Nat;\n     ns: List(Nat);\n"),
+                             ("eqn  keyof(k)", "eqn  total([]) = 0;\n     total(k |> ns) = k + total(ns);\n     keyof(k)"),
+                             ("rank = rank[x -> []], label", "rank = rank[x -> []], depth = max(depth, total(rankof(label(x), "
+                              "tx(x))) + #rankof(label(x), tx(x))), label")):
+                self.assertEqual(text.count(old), 1, old)
+                text = text.replace(old, new)
+            c.write_text(text)
+            lib = outputs.build(load(d), run(d), PIN)["rust/%s/src/lib.rs" % package]
+            lib = lib if isinstance(lib, str) else lib.decode()
+            drop = next(b for b in re.split(r"(?m)^fn out\d+\(", lib)[1:] if "Action::Drop(" in b).split("\n}\n", 1)[0]
+            self.assertEqual(drop.count("m_rankof("), 1, drop)
+            self.assertRegex(drop, r"m_total\(&\(\*sel_\d+\(\)\?\)\)")
+            (d / "crate").mkdir()
+            r = _cargo(d / "crate", lib)
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
     def test_a_variable_bound_again_is_another_term(self):
         from naima_codegen.expr import App, Op, Var, Whr
         from naima_codegen.rustback import Selections

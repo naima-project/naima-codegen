@@ -1062,9 +1062,13 @@ def type_name(sort_name: str) -> str:
 
 
 def _borrowed(code: str) -> str:
-    """A parameter or variable read without its clone, where a reference serves."""
-    m = re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*|sel_[0-9]+\(\)\?)\.clone\(\)", code)
-    return m.group(1) if m else code
+    """A parameter or variable, or a term computed once (`Selections`), read without its clone, where a reference
+    serves."""
+    m = re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)", code)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"(sel_[0-9]+\(\)\?)\.clone\(\)", code)
+    return "(*%s)" % m.group(1) if m else code
 
 
 class Selections:
