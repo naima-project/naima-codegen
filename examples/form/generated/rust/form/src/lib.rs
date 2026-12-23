@@ -664,6 +664,7 @@ mod rt {
         pub const fn new() -> Once<X> {
             Once(core::cell::OnceCell::new())
         }
+        #[inline(always)]
         pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
             if let Some(x) = self.0.get() {
                 return Ok(x);

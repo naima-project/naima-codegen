@@ -664,6 +664,7 @@ mod rt {
         pub const fn new() -> Once<X> {
             Once(core::cell::OnceCell::new())
         }
+        #[inline(always)]
         pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
             if let Some(x) = self.0.get() {
                 return Ok(x);
@@ -1791,24 +1792,24 @@ fn fire_s3(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     let c_sel_0 = rt::Once::new();
     let sel_0 = || c_sel_0.get(|| Ok(ixfirst_telling(s)?));
-    if !((ixsome_telling(s)? && {  ((((&s.st)).get(&sel_0()?.clone()) == Phase::Done) && !s.waiters.is_empty((sel_0()?.clone()).0)) })) {
+    if !((ixsome_telling(s)? && ((((&s.st)).get(&sel_0()?.clone()) == Phase::Done) && !s.waiters.is_empty((sel_0()?.clone()).0)))) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Tell({  s.waiters.head((sel_0()?.clone()).0)? }, {  sel_0()?.clone() });
+    let act = Action::Tell(s.waiters.head((sel_0()?.clone()).0)?, sel_0()?.clone());
     let mut o_st = Ov::over(&s.st);
-    if {  (((&s.missing)).get(&s.waiters.head((sel_0()?.clone()).0)?) == 1i128) } {
-        o_st.set({  s.waiters.head((sel_0()?.clone()).0)? }, Phase::Queued);
+    if (((&s.missing)).get(&s.waiters.head((sel_0()?.clone()).0)?) == 1i128) {
+        o_st.set(s.waiters.head((sel_0()?.clone()).0)?, Phase::Queued);
     } else {
     }
     let w_st = o_st.writes();
     let mut a_waiters: Vec<AdjOp<Task>> = Vec::new();
-    a_waiters.push(AdjOp::Set(({  sel_0()?.clone() }).0, {  rt::tail(s.waiters.to_vec((sel_0()?.clone()).0))? }));
+    a_waiters.push(AdjOp::Set((sel_0()?.clone()).0, rt::tail(s.waiters.to_vec((sel_0()?.clone()).0))?));
     let mut o_missing = Ov::over(&s.missing);
-    o_missing.set({  s.waiters.head((sel_0()?.clone()).0)? }, {  rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((sel_0()?.clone()).0)?), 1i128)?)? });
+    o_missing.set(s.waiters.head((sel_0()?.clone()).0)?, rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((sel_0()?.clone()).0)?), 1i128)?)?);
     let w_missing = o_missing.writes();
-    let n_depth = {  (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((sel_0()?.clone()).0)?, rt::tail(s.waiters.to_vec((sel_0()?.clone()).0))?)).len())?) };
+    let n_depth = (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((sel_0()?.clone()).0)?, rt::tail(s.waiters.to_vec((sel_0()?.clone()).0))?)).len())?);
     for op in a_waiters {
         s.dirty_p_waiters.push(op.id());
         s.waiters.apply(op)?;
@@ -1829,23 +1830,23 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     let c_sel_0 = rt::Once::new();
     let sel_0 = || c_sel_0.get(|| Ok(ixfirst_droppable(s)?));
-    if !((ixsome_droppable(s)? && {  ((((&s.st)).get(&sel_0()?.clone()) == Phase::Done) && s.waiters.is_empty((sel_0()?.clone()).0)) })) {
+    if !((ixsome_droppable(s)? && ((((&s.st)).get(&sel_0()?.clone()) == Phase::Done) && s.waiters.is_empty((sel_0()?.clone()).0)))) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Drop({  sel_0()?.clone() });
+    let act = Action::Drop(sel_0()?.clone());
     let mut o_label = Ov::over(&s.label);
-    o_label.set({  sel_0()?.clone() }, 0i128);
+    o_label.set(sel_0()?.clone(), 0i128);
     let w_label = o_label.writes();
     let mut o_st = Ov::over(&s.st);
-    o_st.set({  sel_0()?.clone() }, Phase::Free);
+    o_st.set(sel_0()?.clone(), Phase::Free);
     let w_st = o_st.writes();
     let mut o_rank = Ov::over(&s.rank);
-    o_rank.set({  sel_0()?.clone() }, Vec::new());
+    o_rank.set(sel_0()?.clone(), Vec::new());
     let w_rank = o_rank.writes();
     let mut o_made = Ov::over(&s.made);
-    o_made.set({  m_keyof(((&s.label)).get(&sel_0()?.clone()))? }, 0i128);
+    o_made.set(m_keyof(((&s.label)).get(&sel_0()?.clone()))?, 0i128);
     let w_made = o_made.writes();
     for (k, v) in w_label {
         s.label.set(k, rt::fit(v, 0, 4294967295, "label")?);
@@ -1869,14 +1870,14 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
     let c_sel_0 = rt::Once::new();
     let sel_0 = || c_sel_0.get(|| Ok(ixfirst_queue(s)?));
-    if !((ixsome_queue(s)? && {  (((&s.st)).get(&sel_0()?.clone()) == Phase::Queued) })) {
+    if !((ixsome_queue(s)? && (((&s.st)).get(&sel_0()?.clone()) == Phase::Queued))) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(3, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Start({  sel_0()?.clone() });
+    let act = Action::Start(sel_0()?.clone());
     let mut o_st = Ov::over(&s.st);
-    o_st.set({  sel_0()?.clone() }, Phase::Running);
+    o_st.set(sel_0()?.clone(), Phase::Running);
     let w_st = o_st.writes();
     for (k, v) in w_st {
         s.dirty_p_st.push(k.0);

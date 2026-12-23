@@ -699,6 +699,7 @@ mod rt {
         pub const fn new() -> Once<X> {
             Once(core::cell::OnceCell::new())
         }
+        #[inline(always)]
         pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
             if let Some(x) = self.0.get() {
                 return Ok(x);
@@ -1062,7 +1063,7 @@ def type_name(sort_name: str) -> str:
 
 def _borrowed(code: str) -> str:
     """A parameter or variable read without its clone, where a reference serves."""
-    m = re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*)\.clone\(\)", code)
+    m = re.fullmatch(r"((?:s\.)?[A-Za-z_][A-Za-z0-9_]*|sel_[0-9]+\(\)\?)\.clone\(\)", code)
     return m.group(1) if m else code
 
 
@@ -1429,7 +1430,8 @@ class Emitter:
                     nm = self.fresh("w_")
                     lets.append("let %s = %s;" % (nm, self.expr(d, scope)))
                     inner[v.name] = (nm, "val")
-                out.append("{ %s %s }" % (" ".join(lets), self.expr(x.body, inner)))
+                body = self.expr(x.body, inner)
+                out.append("{ %s %s }" % (" ".join(lets), body) if lets else body)
                 continue
             if self.sel is not None:
                 sel = self.sel.read(x, scope)
