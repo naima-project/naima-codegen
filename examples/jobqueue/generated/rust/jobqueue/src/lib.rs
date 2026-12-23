@@ -657,6 +657,22 @@ mod rt {
     pub fn nat2pos(a: i128) -> Result<i128, StepError> {
         if a <= 0 { Err(StepError::Undefined("Nat2Pos")) } else { Ok(a) }
     }
+    /// A value computed at its first read.
+    pub struct Once<X>(core::cell::OnceCell<X>);
+
+    impl<X> Once<X> {
+        pub const fn new() -> Once<X> {
+            Once(core::cell::OnceCell::new())
+        }
+        pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
+            if let Some(x) = self.0.get() {
+                return Ok(x);
+            }
+            let x = f()?;
+            Ok(self.0.get_or_init(|| x))
+        }
+    }
+
     pub fn id(a: i128) -> Result<u32, StepError> {
         u32::try_from(a).map_err(|_| StepError::Overflow("id"))
     }
@@ -1608,15 +1624,16 @@ fn fire_s2(s: &mut S, env: (Job, )) -> Result<(), StepError> {
 
 // c_give_up
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_spent(s)? && { let w_1 = ixfirst_spent(s)?; ((((&s.st)).get(&w_1.clone()) == JSt::FAILED) && m_spent(((&s.tries)).get(&w_1.clone()))?) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(ixfirst_spent(s)?));
+    if !((ixsome_spent(s)? && { let w_1 = sel_0()?.clone(); ((((&s.st)).get(&w_1.clone()) == JSt::FAILED) && m_spent(((&s.tries)).get(&w_1.clone()))?) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let ixf_spent = ixfirst_spent(s)?;
-    let act = Action::GiveUp({ let w_2 = ixf_spent; w_2.clone() });
+    let act = Action::GiveUp({ let w_2 = sel_0()?.clone(); w_2.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_3 = ixf_spent; w_3.clone() }, JSt::GAVEUP);
+    o_st.set({ let w_3 = sel_0()?.clone(); w_3.clone() }, JSt::GAVEUP);
     let w_st = o_st.writes();
     let mut o_entered = Ov::over(&s.entered);
     o_entered.set(JSt::GAVEUP, rt::add(((&s.entered)).get(&JSt::GAVEUP), 1i128)?);
@@ -1634,20 +1651,21 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_retry
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_retryable(s)? && { let w_4 = ixfirst_retryable(s)?; ((((&s.st)).get(&w_4.clone()) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&w_4.clone()))?)) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(ixfirst_retryable(s)?));
+    if !((ixsome_retryable(s)? && { let w_4 = sel_0()?.clone(); ((((&s.st)).get(&w_4.clone()) == JSt::FAILED) && (!m_spent(((&s.tries)).get(&w_4.clone()))?)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
-    let ixf_retryable = ixfirst_retryable(s)?;
-    let act = Action::Retry({ let w_5 = ixf_retryable; w_5.clone() });
+    let act = Action::Retry({ let w_5 = sel_0()?.clone(); w_5.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_6 = ixf_retryable; w_6.clone() }, JSt::QUEUED);
+    o_st.set({ let w_6 = sel_0()?.clone(); w_6.clone() }, JSt::QUEUED);
     let w_st = o_st.writes();
     let mut o_entered = Ov::over(&s.entered);
     o_entered.set(JSt::QUEUED, rt::add(((&s.entered)).get(&JSt::QUEUED), 1i128)?);
     let w_entered = o_entered.writes();
-    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_7 = ixf_retryable; w_7.clone() });
+    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_7 = sel_0()?.clone(); w_7.clone() });
     for (k, v) in w_st {
         s.dirty_p_st.push(k.0);
         s.st.set(k, v);
@@ -1667,26 +1685,28 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_start
 fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((!(s.Q).is_empty() && { let w_8 = rt::least(&s.Q)?; ((s.Q).contains(&w_8.clone()) && (s.slots.clone() > 0i128)) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(rt::least(&s.Q)?));
+    if !((!(s.Q).is_empty() && { let w_8 = sel_0()?.clone(); ((s.Q).contains(&w_8.clone()) && (s.slots.clone() > 0i128)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(3, core::sync::atomic::Ordering::Relaxed);
-    let act = Action::Start({ let w_9 = rt::least(&s.Q)?; w_9.clone() });
+    let act = Action::Start({ let w_9 = sel_0()?.clone(); w_9.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_10 = rt::least(&s.Q)?; w_10.clone() }, JSt::RUNNING);
+    o_st.set({ let w_10 = sel_0()?.clone(); w_10.clone() }, JSt::RUNNING);
     let w_st = o_st.writes();
     let mut o_tries = Ov::over(&s.tries);
-    o_tries.set({ let w_11 = rt::least(&s.Q)?; w_11.clone() }, { let w_12 = rt::least(&s.Q)?; rt::add(((&s.tries)).get(&w_12.clone()), 1i128)? });
+    o_tries.set({ let w_11 = sel_0()?.clone(); w_11.clone() }, { let w_12 = sel_0()?.clone(); rt::add(((&s.tries)).get(&w_12.clone()), 1i128)? });
     let w_tries = o_tries.writes();
     let n_slots = rt::int2nat(rt::sub(s.slots.clone(), 1i128)?)?;
     let mut o_entered = Ov::over(&s.entered);
     o_entered.set(JSt::RUNNING, rt::add(((&s.entered)).get(&JSt::RUNNING), 1i128)?);
     let w_entered = o_entered.writes();
     let mut o_byTries = Ov::over(&s.byTries);
-    o_byTries.set({ let w_13 = rt::least(&s.Q)?; rt::add(((&s.tries)).get(&w_13.clone()), 1i128)? }, { let w_14 = rt::least(&s.Q)?; rt::add(((&s.byTries)).get(&rt::add(((&s.tries)).get(&w_14.clone()), 1i128)?), 1i128)? });
+    o_byTries.set({ let w_13 = sel_0()?.clone(); rt::add(((&s.tries)).get(&w_13.clone()), 1i128)? }, { let w_14 = sel_0()?.clone(); rt::add(((&s.byTries)).get(&rt::add(((&s.tries)).get(&w_14.clone()), 1i128)?), 1i128)? });
     let w_byTries = o_byTries.writes();
-    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_15 = rt::least(&s.Q)?; w_15.clone() });
+    let r_Q_0 = rt::insert(BTreeSet::new(), { let w_15 = sel_0()?.clone(); w_15.clone() });
     for (k, v) in w_st {
         s.dirty_p_st.push(k.0);
         s.st.set(k, v);

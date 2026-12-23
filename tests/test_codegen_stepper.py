@@ -407,6 +407,35 @@ def _run_rust_sequences(model, types, m, seqs, package=PACKAGE, crate=GEN / "rus
         shutil.rmtree(d, ignore_errors=True)
 
 
+class SelectedOnce(unittest.TestCase):
+    """A selected variable's term is computed at most once per call of its summand's Rust: the example's Start
+    takes the least of Q, whose term is written once in its function, in the declaration the reads share."""
+
+    def test_a_selection_read_twice_is_written_once(self):
+        lib = (GEN / "rust" / PACKAGE / "src" / "lib.rs").read_text()
+        bodies = [b.split("\n}\n", 1)[0] for b in re.split(r"(?m)^fn out\d+\(", lib)[1:]]
+        start = next(b for b in bodies if "Action::Start(" in b)
+        self.assertEqual(start.count("rt::least(&s.Q)"), 1, start)
+        self.assertGreater(start.count("sel_0()?"), 1, start)
+
+    def test_a_variable_bound_again_is_another_term(self):
+        from naima_codegen.expr import App, Op, Var, Whr
+        from naima_codegen.rustback import Selections
+
+        class Em:
+            def expr(self, e, scope):
+                return "f(%s)" % scope["x"][0]
+
+        call = lambda: App(Op("f", None), (Var("x", None),))
+        y = Var("y", None)
+        e = App(Op("g", None), (Whr(y, ((y, call()),)), Whr(y, ((y, call()),))))
+        top = {"x": ("s.x", "val")}
+        sel = Selections(Em(), [e], top)
+        self.assertEqual(sel.read(call(), top), "sel_0()?.clone()")
+        self.assertIsNone(sel.read(call(), {"x": ("k", "val")}))
+        self.assertEqual(len(sel.lines), 2)
+
+
 @unittest.skipIf(shutil.which("cargo") is None, "needs cargo")
 class FiringHook(unittest.TestCase):
     """The firing hook (§3.11.6) of the example's generated crate: the labels in

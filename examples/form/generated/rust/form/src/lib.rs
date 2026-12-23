@@ -657,6 +657,22 @@ mod rt {
     pub fn nat2pos(a: i128) -> Result<i128, StepError> {
         if a <= 0 { Err(StepError::Undefined("Nat2Pos")) } else { Ok(a) }
     }
+    /// A value computed at its first read.
+    pub struct Once<X>(core::cell::OnceCell<X>);
+
+    impl<X> Once<X> {
+        pub const fn new() -> Once<X> {
+            Once(core::cell::OnceCell::new())
+        }
+        pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
+            if let Some(x) = self.0.get() {
+                return Ok(x);
+            }
+            let x = f()?;
+            Ok(self.0.get_or_init(|| x))
+        }
+    }
+
     pub fn id(a: i128) -> Result<u32, StepError> {
         u32::try_from(a).map_err(|_| StepError::Overflow("id"))
     }

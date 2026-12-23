@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from .expr import App, Bind, Num, Op, Var, Whr, show, walk
+from .expr import App, Bind, Num, Op, Var, Whr, free_vars, show, walk
 from .frontend import INIT_PREFIX
 from .functions import is_fun, mentions
 from .sortedlists import Sorted
@@ -692,6 +692,22 @@ mod rt {
     pub fn nat2pos(a: i128) -> Result<i128, StepError> {
         if a <= 0 { Err(StepError::Undefined("Nat2Pos")) } else { Ok(a) }
     }
+    /// A value computed at its first read.
+    pub struct Once<X>(core::cell::OnceCell<X>);
+
+    impl<X> Once<X> {
+        pub const fn new() -> Once<X> {
+            Once(core::cell::OnceCell::new())
+        }
+        pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
+            if let Some(x) = self.0.get() {
+                return Ok(x);
+            }
+            let x = f()?;
+            Ok(self.0.get_or_init(|| x))
+        }
+    }
+
     pub fn id(a: i128) -> Result<u32, StepError> {
         u32::try_from(a).map_err(|_| StepError::Overflow("id"))
     }
@@ -1046,6 +1062,51 @@ def _borrowed(code: str) -> str:
     return m.group(1) if m else code
 
 
+class Selections:
+    """The selections of one generated function of a summand: the terms its selected variables are bound to
+    (`whr`), each read more than once, computed at most once per call. The state changes only after the last
+    read (§3.8.4: new values first, then the writes), so every read has the value of the first. A term is
+    computed where it is first read, never before: one under a condition of its own stays under it."""
+
+    def __init__(self, em, exprs, scope: dict):
+        self.em, self.scope = em, scope
+        self.code: dict = {}   # shown term -> its name
+        self.lines: list = []  # the declarations, a term after those it reads
+        self.shown: dict = {}  # id -> (term, shown), the terms kept so that an id is not used again
+        seen: dict = {}
+        defs = set()
+        for e in exprs:
+            for x in walk(e):
+                if isinstance(x, App):
+                    k = self._show(x)
+                    seen[k] = seen.get(k, 0) + 1
+                elif isinstance(x, Whr):
+                    defs |= {self._show(d) for _, d in x.defs if isinstance(d, App)}
+        self.terms = {k for k in defs if seen.get(k, 0) > 1}
+
+    def _show(self, x) -> str:
+        got = self.shown.get(id(x))
+        if got is None:
+            got = self.shown[id(x)] = (x, show(x))
+        return got[1]
+
+    def read(self, x, scope: dict):
+        """The Rust that reads term x, None when it is not a selection or one of its variables is another here."""
+        if not self.terms:
+            return None
+        k = self._show(x)
+        if k not in self.terms or any(scope.get(v) != self.scope.get(v) for v in free_vars(x)):
+            return None
+        if k not in self.code:
+            self.terms.discard(k)  # its own term is written out
+            code = self.em.expr(x, self.scope)
+            self.terms.add(k)
+            n = self.code[k] = "sel_%d" % len(self.code)
+            self.lines += ["    let c_%s = rt::Once::new();" % n,
+                           "    let %s = || c_%s.get(|| Ok(%s));" % (n, n, code)]
+        return "%s()?.clone()" % self.code[k]
+
+
 def _top_conjunct(code: str, c: str) -> bool:
     """Whether the Rust condition code is c, or c && ... at the top (its outer
     parentheses aside)."""
@@ -1086,6 +1147,8 @@ class Emitter:
         self.n = 0
         # occurrences of a variable whose value is moved, not cloned: {id(Var): code} (see takes)
         self.moves = {}
+        # the selections of the summand being emitted (`selections`), None outside one
+        self.sel = None
         # set and list arguments passed by reference: {map: positions} (see borrowable)
         self.borrows = {}
         # applications whose operands after the moved one are evaluated first: {id(App): moved position}
@@ -1344,6 +1407,11 @@ class Emitter:
                     inner[v.name] = (nm, "val")
                 out.append("{ %s %s }" % (" ".join(lets), self.expr(x.body, inner)))
                 continue
+            if self.sel is not None:
+                sel = self.sel.read(x, scope)
+                if sel is not None:
+                    out.append(sel)
+                    continue
             h = x.head
             hn = h.name if isinstance(h, Op) else None
             adj = self.adj_read(x, scope)
@@ -2405,6 +2473,8 @@ def _emit_summand(em: Emitter, model, s, k, fps: set, watched: dict | None = Non
     lines = ["// %s" % s.name, "fn match%s(s: &S%s) -> Result<Option<%s>, StepError> {" % (k, args, env_t)]
     scope = dict(pscope)
     sv = {n: "v_" + ident(n) for n, _ in s.sumvars}
+    top = dict(pscope)
+    top.update({n: (sv[n], "val") for n, _ in s.sumvars})
     for b in plan.binds:
         acc = "a%d" % b.arg
         for c, j in b.steps:
@@ -2429,7 +2499,11 @@ def _emit_summand(em: Emitter, model, s, k, fps: set, watched: dict | None = Non
         lines.append("    if *a%d != %s {" % (j, em.expr(a, scope)))
         lines.append("        return Ok(None);")
         lines.append("    }")
-    lines.append("    if !(%s) {" % em.expr(s.cond, scope))
+    em.sel = Selections(em, [s.cond], top)
+    cond = em.expr(s.cond, scope)
+    lines += em.sel.lines
+    em.sel = None
+    lines.append("    if !(%s) {" % cond)
     lines.append("        return Ok(None);")
     lines.append("    }")
     lines.append("    Ok(Some((%s)))" % "".join("%s, " % sv[n] for n, _ in s.sumvars))
@@ -2439,7 +2513,10 @@ def _emit_summand(em: Emitter, model, s, k, fps: set, watched: dict | None = Non
     lines.append("    let (%s) = env;" % "".join("%s, " % sv[n] for n, _ in s.sumvars))
     scope = dict(pscope)
     scope.update({n: (sv[n], "val") for n, _ in s.sumvars})
-    lines += _fire_body(em, model, s, scope, fps, watched)
+    em.sel = Selections(em, [e for _, e in s.assigns], scope)
+    body = _fire_body(em, model, s, scope, fps, watched)
+    lines += em.sel.lines + body
+    em.sel = None
     lines += ["    Ok(())", "}", ""]
     return lines
 
@@ -2837,9 +2914,11 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
     for j, k in enumerate(st.outputs):
         s = lps.summands[k]
         a = next(a for a in outputs if a.label == s.label and len(a.sorts) == len(s.args))
+        em.sel = Selections(em, [s.cond, *s.args, *(e for _, e in s.assigns)], pscope)
         guard = em.expr(s.cond, pscope)
-        out += ["// %s" % s.name, "fn out%d(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {" % j,
-                "    if !(%s) {" % guard, "        return Ok(false);", "    }",
+        out += ["// %s" % s.name, "fn out%d(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {" % j]
+        decl = len(out)
+        out += ["    if !(%s) {" % guard, "        return Ok(false);", "    }",
                 # The firing hook (§3.11.6): one relaxed store, compiled only with the feature.
                 "    #[cfg(feature = \"firing\")]",
                 "    FIRING.store(%d, core::sync::atomic::Ordering::Relaxed);" % (j + 1)]
@@ -2847,6 +2926,8 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
         args = [em.expr(x, pscope) for x in s.args]
         body = ["    let act = Action::%s%s;" % (camel(a.label), "(%s)" % ", ".join(args) if args else "")]
         body += _fire_body(em, m, s, dict(pscope), fps, st.watched)
+        out[decl:decl] = em.sel.lines
+        em.sel = None
         # The first member of an index of one class is read once per firing: the indexes
         # change only in refresh, after the summand, so every read of it in the body has
         # the value it had when the guard held. Only when the guard requires the index not

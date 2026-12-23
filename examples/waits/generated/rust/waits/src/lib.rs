@@ -657,6 +657,22 @@ mod rt {
     pub fn nat2pos(a: i128) -> Result<i128, StepError> {
         if a <= 0 { Err(StepError::Undefined("Nat2Pos")) } else { Ok(a) }
     }
+    /// A value computed at its first read.
+    pub struct Once<X>(core::cell::OnceCell<X>);
+
+    impl<X> Once<X> {
+        pub const fn new() -> Once<X> {
+            Once(core::cell::OnceCell::new())
+        }
+        pub fn get(&self, f: impl FnOnce() -> Result<X, StepError>) -> Result<&X, StepError> {
+            if let Some(x) = self.0.get() {
+                return Ok(x);
+            }
+            let x = f()?;
+            Ok(self.0.get_or_init(|| x))
+        }
+    }
+
     pub fn id(a: i128) -> Result<u32, StepError> {
         u32::try_from(a).map_err(|_| StepError::Overflow("id"))
     }
@@ -1769,25 +1785,26 @@ fn fire_s3(s: &mut S, env: (Task, Task, )) -> Result<(), StepError> {
 
 // c_tell
 fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_telling(s)? && { let w_2 = ixfirst_telling(s)?; ((((&s.st)).get(&w_2.clone()) == Phase::Done) && !s.waiters.is_empty((w_2.clone()).0)) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(ixfirst_telling(s)?));
+    if !((ixsome_telling(s)? && { let w_2 = sel_0()?.clone(); ((((&s.st)).get(&w_2.clone()) == Phase::Done) && !s.waiters.is_empty((w_2.clone()).0)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(1, core::sync::atomic::Ordering::Relaxed);
-    let ixf_telling = ixfirst_telling(s)?;
-    let act = Action::Tell({ let w_3 = ixf_telling; s.waiters.head((w_3.clone()).0)? }, { let w_4 = ixf_telling; w_4.clone() });
+    let act = Action::Tell({ let w_3 = sel_0()?.clone(); s.waiters.head((w_3.clone()).0)? }, { let w_4 = sel_0()?.clone(); w_4.clone() });
     let mut o_st = Ov::over(&s.st);
-    if { let w_5 = ixf_telling; (((&s.missing)).get(&s.waiters.head((w_5.clone()).0)?) == 1i128) } {
-        o_st.set({ let w_6 = ixf_telling; s.waiters.head((w_6.clone()).0)? }, Phase::Queued);
+    if { let w_5 = sel_0()?.clone(); (((&s.missing)).get(&s.waiters.head((w_5.clone()).0)?) == 1i128) } {
+        o_st.set({ let w_6 = sel_0()?.clone(); s.waiters.head((w_6.clone()).0)? }, Phase::Queued);
     } else {
     }
     let w_st = o_st.writes();
     let mut a_waiters: Vec<AdjOp<Task>> = Vec::new();
-    a_waiters.push(AdjOp::Set(({ let w_7 = ixf_telling; w_7.clone() }).0, { let w_8 = ixf_telling; rt::tail(s.waiters.to_vec((w_8.clone()).0))? }));
+    a_waiters.push(AdjOp::Set(({ let w_7 = sel_0()?.clone(); w_7.clone() }).0, { let w_8 = sel_0()?.clone(); rt::tail(s.waiters.to_vec((w_8.clone()).0))? }));
     let mut o_missing = Ov::over(&s.missing);
-    o_missing.set({ let w_9 = ixf_telling; s.waiters.head((w_9.clone()).0)? }, { let w_10 = ixf_telling; rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((w_10.clone()).0)?), 1i128)?)? });
+    o_missing.set({ let w_9 = sel_0()?.clone(); s.waiters.head((w_9.clone()).0)? }, { let w_10 = sel_0()?.clone(); rt::int2nat(rt::sub(((&s.missing)).get(&s.waiters.head((w_10.clone()).0)?), 1i128)?)? });
     let w_missing = o_missing.writes();
-    let n_depth = { let w_11 = ixf_telling; (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((w_11.clone()).0)?, rt::tail(s.waiters.to_vec((w_11.clone()).0))?)).len())?) };
+    let n_depth = { let w_11 = sel_0()?.clone(); (s.depth.clone()).max(rt::count((rt::cons(s.waiters.head((w_11.clone()).0)?, rt::tail(s.waiters.to_vec((w_11.clone()).0))?)).len())?) };
     for op in a_waiters {
         s.dirty_p_waiters.push(op.id());
         s.waiters.apply(op)?;
@@ -1806,24 +1823,25 @@ fn out0(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_drop
 fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_droppable(s)? && { let w_12 = ixfirst_droppable(s)?; ((((&s.st)).get(&w_12.clone()) == Phase::Done) && s.waiters.is_empty((w_12.clone()).0)) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(ixfirst_droppable(s)?));
+    if !((ixsome_droppable(s)? && { let w_12 = sel_0()?.clone(); ((((&s.st)).get(&w_12.clone()) == Phase::Done) && s.waiters.is_empty((w_12.clone()).0)) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(2, core::sync::atomic::Ordering::Relaxed);
-    let ixf_droppable = ixfirst_droppable(s)?;
-    let act = Action::Drop({ let w_13 = ixf_droppable; w_13.clone() });
+    let act = Action::Drop({ let w_13 = sel_0()?.clone(); w_13.clone() });
     let mut o_label = Ov::over(&s.label);
-    o_label.set({ let w_14 = ixf_droppable; w_14.clone() }, 0i128);
+    o_label.set({ let w_14 = sel_0()?.clone(); w_14.clone() }, 0i128);
     let w_label = o_label.writes();
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_15 = ixf_droppable; w_15.clone() }, Phase::Free);
+    o_st.set({ let w_15 = sel_0()?.clone(); w_15.clone() }, Phase::Free);
     let w_st = o_st.writes();
     let mut o_rank = Ov::over(&s.rank);
-    o_rank.set({ let w_16 = ixf_droppable; w_16.clone() }, Vec::new());
+    o_rank.set({ let w_16 = sel_0()?.clone(); w_16.clone() }, Vec::new());
     let w_rank = o_rank.writes();
     let mut o_made = Ov::over(&s.made);
-    o_made.set({ let w_17 = ixf_droppable; m_keyof(((&s.label)).get(&w_17.clone()))? }, 0i128);
+    o_made.set({ let w_17 = sel_0()?.clone(); m_keyof(((&s.label)).get(&w_17.clone()))? }, 0i128);
     let w_made = o_made.writes();
     for (k, v) in w_label {
         s.label.set(k, rt::fit(v, 0, 4294967295, "label")?);
@@ -1845,15 +1863,16 @@ fn out1(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
 
 // c_start
 fn out2(s: &mut S, out: &mut Vec<Action>) -> Result<bool, StepError> {
-    if !((ixsome_queue(s)? && { let w_18 = ixfirst_queue(s)?; (((&s.st)).get(&w_18.clone()) == Phase::Queued) })) {
+    let c_sel_0 = rt::Once::new();
+    let sel_0 = || c_sel_0.get(|| Ok(ixfirst_queue(s)?));
+    if !((ixsome_queue(s)? && { let w_18 = sel_0()?.clone(); (((&s.st)).get(&w_18.clone()) == Phase::Queued) })) {
         return Ok(false);
     }
     #[cfg(feature = "firing")]
     FIRING.store(3, core::sync::atomic::Ordering::Relaxed);
-    let ixf_queue = ixfirst_queue(s)?;
-    let act = Action::Start({ let w_19 = ixf_queue; w_19.clone() });
+    let act = Action::Start({ let w_19 = sel_0()?.clone(); w_19.clone() });
     let mut o_st = Ov::over(&s.st);
-    o_st.set({ let w_20 = ixf_queue; w_20.clone() }, Phase::Running);
+    o_st.set({ let w_20 = sel_0()?.clone(); w_20.clone() }, Phase::Running);
     let w_st = o_st.writes();
     for (k, v) in w_st {
         s.dirty_p_st.push(k.0);
