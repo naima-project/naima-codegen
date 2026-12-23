@@ -722,6 +722,10 @@ mod rt {
         let i = usize::try_from(i).map_err(|_| StepError::Undefined("."))?;
         l.into_iter().nth(i).ok_or(StepError::Undefined("."))
     }
+    pub fn at_ref<X: Clone>(l: &[X], i: i128) -> Result<X, StepError> {
+        let i = usize::try_from(i).map_err(|_| StepError::Undefined("."))?;
+        l.get(i).cloned().ok_or(StepError::Undefined("."))
+    }
     pub fn nth<X: Clone>(l: &[X], i: usize) -> Result<X, StepError> {
         l.get(i).cloned().ok_or(StepError::Undefined("walk"))
     }

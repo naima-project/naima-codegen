@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from .expr import App, Bind, Num, Op, Var, Whr, free_vars, show, walk
+from .expr import App, Bind, Num, Op, Var, Whr, free_vars, rebuild, show, walk
 from .frontend import INIT_PREFIX
 from .functions import is_fun, mentions
 from .sortedlists import Sorted
@@ -757,6 +757,10 @@ mod rt {
         let i = usize::try_from(i).map_err(|_| StepError::Undefined("."))?;
         l.into_iter().nth(i).ok_or(StepError::Undefined("."))
     }
+    pub fn at_ref<X: Clone>(l: &[X], i: i128) -> Result<X, StepError> {
+        let i = usize::try_from(i).map_err(|_| StepError::Undefined("."))?;
+        l.get(i).cloned().ok_or(StepError::Undefined("."))
+    }
     pub fn nth<X: Clone>(l: &[X], i: usize) -> Result<X, StepError> {
         l.get(i).cloned().ok_or(StepError::Undefined("walk"))
     }
@@ -1063,48 +1067,64 @@ def _borrowed(code: str) -> str:
 
 
 class Selections:
-    """The selections of one generated function of a summand: the terms its selected variables are bound to
-    (`whr`), each read more than once, computed at most once per call. The state changes only after the last
-    read (§3.8.4: new values first, then the writes), so every read has the value of the first. A term is
-    computed where it is first read, never before: one under a condition of its own stays under it."""
+    """The terms one generated function of a summand computes at most once per call: those its selected variables
+    are bound to (`whr`), and each call of a model map written more than once, which may read those variables. The
+    state changes only after the last read (§3.8.4: new values first, then the writes), so every read has the
+    value of the first. A term is computed where it is first read, never before: one under a condition of its own
+    stays under it."""
 
     def __init__(self, em, exprs, scope: dict):
         self.em, self.scope = em, scope
         self.code: dict = {}   # shown term -> its name
         self.lines: list = []  # the declarations, a term after those it reads
         self.shown: dict = {}  # id -> (term, shown), the terms kept so that an id is not used again
+        self.vars: dict = {}   # a selected variable -> its shown term; None: bound to several
         seen: dict = {}
-        defs = set()
-        for e in exprs:
-            for x in walk(e):
-                if isinstance(x, App):
-                    k = self._show(x)
-                    seen[k] = seen.get(k, 0) + 1
-                elif isinstance(x, Whr):
-                    defs |= {self._show(d) for _, d in x.defs if isinstance(d, App)}
-        self.terms = {k for k in defs if seen.get(k, 0) > 1}
+        nodes = [x for e in exprs for x in walk(e)]
+        defs: dict = {}
+        for x in nodes:
+            if isinstance(x, Whr):
+                for v, d in x.defs:
+                    k = show(d) if isinstance(d, App) else None
+                    defs[v.name] = (d, k) if defs.get(v.name, (d, k))[1] == k else (d, None)
+        self.vars = {v: k for v, (d, k) in defs.items()}
+        self.vars = {v: None if k is None else self._show(defs[v][0]) for v, k in self.vars.items()}
+        for x in nodes:
+            if isinstance(x, App) and isinstance(x.head, Op) and em.is_map(x.head.name):
+                k = self._show(x)
+                seen[k] = seen.get(k, 0) + 1
+        self.terms = {k for k, n in seen.items() if n > 1} | {k for k in self.vars.values() if k is not None}
 
     def _show(self, x) -> str:
+        """Term x, shown. A variable with one term all over the function names it, so a `whr` that only binds such
+        variables is left out; under a binder nothing is, for its variables may be read by the term."""
         got = self.shown.get(id(x))
         if got is None:
-            got = self.shown[id(x)] = (x, show(x))
+            y = x if any(isinstance(z, Bind) for z in walk(x)) else rebuild(x, lambda z: z.body if isinstance(
+                z, Whr) and all(self.vars.get(v.name) is not None for v, _ in z.defs) else z)
+            got = self.shown[id(x)] = (x, show(y))
         return got[1]
 
+    def _here(self, v: str, scope: dict) -> bool:
+        """Whether variable v is, in this scope, what it is all over the function."""
+        k = self.vars.get(v)
+        if k is None:
+            return v not in self.vars and scope.get(v) == self.scope.get(v)
+        return k in self.code and scope.get(v) == ("%s()?" % self.code[k], "val")
+
     def read(self, x, scope: dict):
-        """The Rust that reads term x, None when it is not a selection or one of its variables is another here."""
-        if not self.terms:
-            return None
-        k = self._show(x)
-        if k not in self.terms or any(scope.get(v) != self.scope.get(v) for v in free_vars(x)):
+        """The Rust place of term x's value, None when it is not computed once or a variable is another here."""
+        k = self._show(x) if self.terms else None
+        if k not in self.terms or not all(self._here(v, scope) for v in free_vars(x)):
             return None
         if k not in self.code:
             self.terms.discard(k)  # its own term is written out
-            code = self.em.expr(x, self.scope)
+            code = self.em.expr(x, scope)
             self.terms.add(k)
             n = self.code[k] = "sel_%d" % len(self.code)
             self.lines += ["    let c_%s = rt::Once::new();" % n,
                            "    let %s = || c_%s.get(|| Ok(%s));" % (n, n, code)]
-        return "%s()?.clone()" % self.code[k]
+        return "%s()?" % self.code[k]
 
 
 def _top_conjunct(code: str, c: str) -> bool:
@@ -1402,6 +1422,10 @@ class Emitter:
                 inner = dict(scope)
                 lets = []
                 for v, d in x.defs:
+                    sel = self.sel.read(d, scope) if self.sel is not None and isinstance(d, App) else None
+                    if sel is not None:
+                        inner[v.name] = (sel, "val")
+                        continue
                     nm = self.fresh("w_")
                     lets.append("let %s = %s;" % (nm, self.expr(d, scope)))
                     inner[v.name] = (nm, "val")
@@ -1410,7 +1434,7 @@ class Emitter:
             if self.sel is not None:
                 sel = self.sel.read(x, scope)
                 if sel is not None:
-                    out.append(sel)
+                    out.append("%s.clone()" % sel)
                     continue
             h = x.head
             hn = h.name if isinstance(h, Op) else None
@@ -1420,11 +1444,13 @@ class Emitter:
                 continue
             if is_fun(self.lps, self._sort_of(x)):
                 raise g10("expression %s" % show(x)[:80], "a function where a value is expected")
-            if hn == "head" and len(x.args) == 1 and not isinstance(x.args[0], Var) \
-                    and not isinstance(x.args[0].head, Op) and not is_fun(self.lps, self._sort_of(x.args[0])):
-                # the head of a read F(y): the list read in place, one element cloned
-                f = self.view_ref(x.args[0].head, scope)
-                out.append("rt::head_ref((%s).get_ref(&%s))?" % (f, self.expr(x.args[0].args[0], scope)))
+            if hn in ("head", ".", "#") and isinstance(x.args[0], App) \
+                    and not isinstance(x.args[0].head, Op) and not is_fun(self.lps, self._sort_of(x.args[0])) \
+                    and self.adj_read(x.args[0], scope) is None:
+                # the head, an element or the length of a read F(y): the list read in place, one element cloned
+                f = "(%s).get_ref(&%s)" % (self.view_ref(x.args[0].head, scope), self.expr(x.args[0].args[0], scope))
+                out.append("rt::head_ref(%s)?" % f if hn == "head" else "rt::count(%s.len())?" % f if hn == "#"
+                           else "rt::at_ref(%s, %s)?" % (f, self.expr(x.args[1], scope)))
                 continue
             if hn in ("==", "!=") and len(x.args) == 2 and self._empty_read(x) is not None:
                 # F(y), tail(F(y)) or r(F(y), u) == [] (§3.10.7): the entry read in place, not copied
@@ -1454,7 +1480,7 @@ class Emitter:
                     and self._var(x.args[0].name, scope, e)[0] == "s.%s" % ident(x.args[0].name):
                 out.append("rt::dq_head(&s.%s)?" % ident(x.args[0].name))
                 continue
-            if hn in self.fun_maps or hn in self.walks or hn in self.model_maps():
+            if hn is not None and self.is_map(hn):
                 if id(x) in self.hoists:
                     out.append("{ %s }" % (self.call(x, scope) + "?"))
                 else:
@@ -1578,6 +1604,10 @@ class Emitter:
         if name not in scope:
             raise g10("expression %s" % show(e)[:80], "variable %s is not in scope" % name)
         return scope[name]
+
+    def is_map(self, name: str) -> bool:
+        """Whether an operator is a map the model defines, a call in the generated code."""
+        return name in self.fun_maps or name in self.walks or name in self.model_maps()
 
     def _const(self, x: Op) -> str:
         n = x.name
@@ -1705,7 +1735,8 @@ class Emitter:
         if hn == "#":
             return "rt::count((%s).len())?" % _borrowed(a[0])
         if hn == ".":
-            return "rt::at(%s, %s)?" % (a[0], a[1])
+            b = _borrowed(a[0])
+            return "rt::at(%s, %s)?" % (a[0], a[1]) if b == a[0] else "rt::at_ref(&%s, %s)?" % (b, a[1])
         if hn == "in":
             return "(%s).contains(&%s)" % (_borrowed(a[1]), a[0])
         if hn in ("@fset_cons", "@fset_insert"):

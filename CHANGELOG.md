@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-### The generated Rust stepper computes a selection once per firing
+### The generated Rust stepper computes a term once per firing
 
 The refined Core binds a selected variable once per expression, but a summand has many: its guard, its action's
-arguments and each parameter it assigns, so the selector's term was computed for each of them. VoxLogicA-2's frame model
-picks the kernel to launch by a search over the placed ones, written some 30 times in that summand's function. The Rust
-of a summand now computes such a term at most once per call, where it is first read. The traces are the same: the state
-is written only after the last read.
+arguments and each parameter it assigns, so the selector's term was computed for each of them, and so was any map the
+summand calls with the same arguments in several places. VoxLogicA-2's frame model picks the kernel to launch by a
+search over the placed ones, written some 30 times in that summand's function. The Rust of a summand now computes such
+a term at most once per call, where it is first read. The traces are the same: the state is written only after the last
+read. The head, an element or the length of a list read from a function no longer copies the list.
 
 ### The generated Rust stepper costs less per step
 

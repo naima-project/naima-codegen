@@ -423,6 +423,9 @@ class SelectedOnce(unittest.TestCase):
         from naima_codegen.rustback import Selections
 
         class Em:
+            def is_map(self, name):
+                return False
+
             def expr(self, e, scope):
                 return "f(%s)" % scope["x"][0]
 
@@ -431,7 +434,7 @@ class SelectedOnce(unittest.TestCase):
         e = App(Op("g", None), (Whr(y, ((y, call()),)), Whr(y, ((y, call()),))))
         top = {"x": ("s.x", "val")}
         sel = Selections(Em(), [e], top)
-        self.assertEqual(sel.read(call(), top), "sel_0()?.clone()")
+        self.assertEqual(sel.read(call(), top), "sel_0()?")
         self.assertIsNone(sel.read(call(), {"x": ("k", "val")}))
         self.assertEqual(len(sel.lines), 2)
 
