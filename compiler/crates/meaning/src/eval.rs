@@ -2,6 +2,7 @@
 use crate::run::{tuples, Run};
 use crate::value::*;
 use core_lang::tree::*;
+use core_lang::walk::{built, is_opened};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use text::source::Span;
@@ -169,6 +170,9 @@ impl Run<'_> {
             let first = self.holds(&v[0], env)?;
             return if first == (op == Op::Or) { Ok(Value::Bool(first)) } else { self.eval(&v[1], env) };
         }
+        if op == Op::Equal && v.iter().any(is_opened) {
+            return self.equal(&v[0], &v[1], env, e.span).map(Value::Bool);
+        }
         let mut v = self.each(v, env)?.into_iter();
         let (Some(a), b) = (v.next(), v.next()) else { return wrong(e.span) };
         match (op, a, b) {
@@ -184,6 +188,26 @@ impl Run<'_> {
             (op, Value::Set(a), b) if op != Op::First => on_sets(e.span, op, a, b),
             (op, a, b) => on_lists(e.span, op, a, b),
         }
+    }
+
+    /// Two terms, the constructors before their parts.
+    fn equal(&self, a: &E, b: &E, env: &Env, span: Span) -> Ran<bool> {
+        match (built(a), built(b)) {
+            (Some((j, v)), Some((k, w))) => Ok(j == k && all(v.iter().zip(&w), |(a, b)| self.equal(a, b, env, span))?),
+            (None, Some(_)) => self.is_built(&self.eval(a, env)?, b, env, span),
+            (Some(_), None) => self.is_built(&self.eval(b, env)?, a, env, span),
+            (None, None) => self.same(&self.eval(a, env)?, &self.eval(b, env)?, span),
+        }
+    }
+    fn is_built(&self, a: &Value, e: &E, env: &Env, span: Span) -> Ran<bool> {
+        let Some((k, v)) = built(e) else { return self.same(a, &self.eval(e, env)?, span) };
+        let (j, of) = match a {
+            Value::Con(_, j, of) => (*j, of.to_vec()),
+            Value::List(l) if l.is_empty() => (0, vec![]),
+            Value::List(l) => (1, vec![l[0].clone(), Value::List(l[1..].to_vec())]),
+            _ => return wrong(span),
+        };
+        Ok(j == k && all(of.iter().zip(&v), |(a, e)| self.is_built(a, e, env, span))?)
     }
 
     fn any(&self, v: &[Value], is: impl Fn(&Value) -> Ran<bool>) -> Ran<bool> {
@@ -215,6 +239,16 @@ impl Run<'_> {
             None => fault(e.span, "a number of more than 128 bits"),
         }
     }
+}
+
+/// Whether it holds of each, and no further than the first of which it does not.
+fn all<T>(v: impl IntoIterator<Item = T>, is: impl Fn(T) -> Ran<bool>) -> Ran<bool> {
+    for x in v {
+        if !is(x)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn on_sets(span: Span, op: Op, a: BTreeSet<Value>, b: Option<Value>) -> Ran<Value> {

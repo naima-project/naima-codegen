@@ -1,0 +1,15 @@
+% The same offer has now a few values and now all but a few, and who hears it knows one value, or some, or a condition of its
+% own: whichever is asked first, no value that both allow is left out.
+act  say, hear, heard, ask, give, asked: Nat; turn, flip, third, all3: Nat;
+map  none, two: Nat -> Nat;
+var  k: Nat;
+eqn  none(k) = 0;  two(k) = if(k == 2 || k == 5, 0, 1);
+proc S(f, g: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> say(k) . S(f, g) + turn(0) . S(g, f) + flip(5) . S(f[5 -> 1], g[5 -> 1]);
+     One(k: Nat) = hear(k) . One(k);
+     Some = sum k: Nat . (k < 4) -> hear(k) . Some;
+     Those(l: List(Nat)) = sum k: Nat . (k in l) -> hear(k) . Those(l);
+     Q(f, g: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> ask(k) . Q(g, f);
+     R(f, g: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> give(k) . R(g, f);
+     N = sum k: Nat . (k < 7) -> third(k) . N;
+init allow({turn, flip, heard, asked, all3}, comm({say | hear -> heard, ask | give | third -> all3},
+     S(none, two) || One(5) || One(9) || Some || Those([2, 5, 8]) || Q(none, two) || R(two, none) || N));

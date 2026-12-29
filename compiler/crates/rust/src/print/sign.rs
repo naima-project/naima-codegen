@@ -3,7 +3,7 @@ use super::body::Body;
 use super::list_of;
 use super::sort::copied;
 use core_lang::tree::{Low as Range, *};
-use core_lang::walk::uncast;
+use core_lang::walk::{built, free, is_opened, uncast};
 
 /// The element, of a set written with one.
 pub fn one_in(e: &E) -> Option<&E> {
@@ -93,6 +93,10 @@ impl Body<'_, '_> {
 
     /// Two maps are asked at every key; all else is compared as Rust does.
     fn equal(&mut self, v: &[E], at: usize) -> String {
+        if v.iter().any(is_opened) {
+            let read = v.iter().flat_map(free).collect::<Vec<_>>();
+            return self.before(read, |b| b.opened(&v[0], &v[1], at));
+        }
         if self.m.has_map(&v[0].sort) {
             let t = format!("rt::Val::same({}, {at})", self.both(v));
             return self.tried(t);
@@ -109,8 +113,50 @@ impl Body<'_, '_> {
         }
         format!("({} == {})", self.seen(&v[0]), self.seen(&v[1]))
     }
-    /// Compared with what a constructor makes of values that have a name: part by part, and nothing is made. Only where no part
-    /// can stop, for the parts are not read when the constructor is another.
+    /// Two terms of which one is written with a constructor, of parts that can stop: the constructor first, and then the parts.
+    fn opened(&mut self, a: &E, b: &E, at: usize) -> String {
+        match (built(a), built(b)) {
+            (Some((j, _)), Some((k, _))) if j != k => "false".into(),
+            (Some((_, v)), Some((_, w))) => {
+                let each: Vec<String> = v.iter().zip(&w).map(|(a, b)| self.opened(a, b, at)).collect();
+                if each.is_empty() { "true".into() } else { format!("({})", each.join(" && ")) }
+            }
+            (None, Some(_)) => {
+                let a = self.seen(a);
+                self.is_built(&a, b, at)
+            }
+            (Some(_), None) => self.opened(b, a, at),
+            (None, None) => self.equal(&[a.clone(), b.clone()], at),
+        }
+    }
+    /// `a` is a reference, of a list perhaps to a part of one.
+    fn is_built(&mut self, a: &str, e: &E, at: usize) -> String {
+        let Some((k, v)) = built(e) else {
+            if copied(&e.sort) {
+                return format!("*{a} == {}", self.own(e));
+            }
+            if !self.m.has_map(&e.sort) {
+                return format!("{a} == {}", self.seen(e));
+            }
+            let a = if matches!(e.sort, Sort::List(_)) { format!("&({a}).to_vec()") } else { a.to_string() };
+            let t = format!("rt::Val::same({a}, {}, {at})", self.lend(e));
+            return self.tried(t);
+        };
+        let names: Vec<String> = v.iter().map(|_| self.unused("y")).collect();
+        let (a, made) = match &e.kind {
+            Kind::Con(s, k, _) => (a.to_string(), format!("{}{}", self.m.constructor(*s, *k), list_of(&names))),
+            _ if k == 0 => return format!("({a}).is_empty()"),
+            _ => (format!("&({a})[..]"), format!("[{}, {} @ ..]", names[0], names[1])),
+        };
+        let one = |(j, (n, x)): (usize, (&String, &E))| {
+            let is_boxed = matches!(&e.kind, Kind::Con(s, k, _) if self.m.is_boxed(*s, *k, j));
+            self.is_built(&if is_boxed { format!("&**{n}") } else { n.clone() }, x, at)
+        };
+        let same: Vec<String> = names.iter().zip(&v).enumerate().map(one).collect();
+        if same.is_empty() { format!("matches!({a}, {made})") } else { format!("matches!({a}, {made} if {})", same.join(" && ")) }
+    }
+
+    /// Compared with what a constructor makes of values that have a name: part by part, and nothing is made.
     fn is_made_so(&mut self, a: &E, b: &E) -> Option<String> {
         let Kind::Con(s, k, v) = &uncast(b).kind else { return None };
         // A pattern does not look into a `Box`.

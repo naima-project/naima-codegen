@@ -5,9 +5,11 @@ import importlib.util
 import io
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -34,6 +36,18 @@ def check(*argv, path=None):
     env = {**os.environ, **({"PATH": f"{path}{os.pathsep}{os.environ['PATH']}"} if path else {})}
     return subprocess.run([sys.executable, "-B", "-m", "naima_codegen", "check-program", *map(str, argv)],
                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=900, env=env)
+
+
+def until(holds, seconds):
+    end = time.monotonic() + seconds
+    while not holds():
+        assert time.monotonic() < end, "it took too long"
+        time.sleep(0.05)
+
+
+def is_running(pid):
+    said = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(said) and not said.startswith("Z")
 
 
 def script():
@@ -147,6 +161,29 @@ class Program(unittest.TestCase):
                 self.assertEqual(code, 2, said.getvalue())
                 self.assertRegex(said.getvalue(), r"^a\.mcrl2: (failed|invalid|inconclusive)\n")
                 self.assertNotIn("different", said.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "the tools are replaced by shell scripts")
+    def test_who_is_interrupted_leaves_nothing_running(self):
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(number), tempfile.TemporaryDirectory() as folder:
+                at = Path(folder)
+                (at / "a.mcrl2").write_text(A, encoding="utf-8")
+                (at / "tmp").mkdir()
+                (at / "mcrl22lps").write_text(f"#!/bin/sh\nsleep 300 &\necho $$ $! > {at}/new\nmv {at}/new {at}/pids\nwait\n", encoding="utf-8")
+                (at / "mcrl22lps").chmod(0o755)
+                env = {**os.environ, "PATH": f"{at}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(at / "tmp")}
+                it = subprocess.Popen([sys.executable, "-B", ROOT / "compiler/scripts/program_against_mcrl2.py", "--file", at / "a.mcrl2"],
+                                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    until(lambda: (at / "pids").exists(), 300)
+                    it.send_signal(number)
+                    self.assertEqual(it.wait(30), 128 + number)
+                finally:
+                    it.kill()
+                    it.wait()
+                pids = [int(p) for p in (at / "pids").read_text().split()]
+                until(lambda: not any(map(is_running, pids)), 30)
+                self.assertEqual(list((at / "tmp").iterdir()), [])
 
 
 if __name__ == "__main__":

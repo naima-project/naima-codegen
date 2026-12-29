@@ -4,7 +4,7 @@
 use super::Module;
 use crate::low::{has_many, Do, Low};
 use core_lang::tree::{Low as Range, *};
-use core_lang::walk::{calls, free, uncast};
+use core_lang::walk::{calls, free, is_opened, uncast};
 use std::collections::{BTreeMap, BTreeSet};
 use steps::{values, Item};
 
@@ -490,6 +490,8 @@ impl<'m, 'c> Settler<'m, 'c> {
         match &e.kind {
             Kind::List(v) | Kind::Set(v) | Kind::Con(_, _, v) | Kind::Call(_, v) => v.iter().for_each(|e| self.worked_out(e, known)),
             Kind::Op(Op::And | Op::Or, v) => self.worked_out(&v[0], known),
+            // The parts were read only if the constructor was the same.
+            Kind::Op(Op::Equal, v) => v.iter().filter(|e| !is_opened(e)).for_each(|e| self.worked_out(e, known)),
             Kind::Op(_, v) => v.iter().for_each(|e| self.worked_out(e, known)),
             Kind::Field(_, a, _) | Kind::Made(_, a, _) | Kind::Cast(a) | Kind::If(a, _, _) | Kind::Let(_, a, _) => self.worked_out(a, known),
             Kind::At(f, v) => [std::slice::from_ref(f), v].concat().iter().for_each(|e| self.worked_out(e, known)),

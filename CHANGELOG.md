@@ -17,6 +17,13 @@ The compiler puts its files in place all or none: where one cannot be put there,
 --program --text` gives the text that is compiled, with its includes. `scripts/stable.py` checks the very binary and runtime that it
 delivers, also when they were delivered before.
 
+A value is compared with a term that is written with a constructor by the constructor first: `w == moved(place(w))` is false of a
+`w` of another shape, as in mCRL2, and stopped the program with `Field`. An offer whose condition holds of all values but a few
+(`sum k: Nat . (f(k) == 0) -> say(k)`, with `f` 0 of what is not a key) is asked after the partner who tells the value, and stopped
+the program with `Endless`, also when there was nobody to meet. A round of the common loop that finds more values than it takes at once
+goes on with them in the next also when another kind of step came after them; it could leave them out for good. An interrupted
+comparison with mCRL2 ends the tools that it started.
+
 ### A compiler of whole mCRL2 programs, beside the generator
 
 `compiler/` is a tool of its own, in Rust, with no dependency on the generator, which is unchanged: no file outside `compiler/`

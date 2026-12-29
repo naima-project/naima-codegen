@@ -115,6 +115,16 @@ A step is refused at compile time, never left out, where
 * a process is made of itself with no action on the way;
 * the joint actions that the operators permit are too many to be told one by one (a million, counted while they are worked out).
 
+Of `sum k: Nat . (f(k) == 0) -> say(k)`, where `f` is a map, the keys of `f` are gone through; but where `f` is 0 also of what is
+not a key, every other `k` is meant too, and that is known only when it runs. There the partner who tells `k` is asked first, and
+the condition only judges what it tells: no value that both allow is left out, and with nobody to meet there is no step and no
+fault (`tests/program/sum_told_or_counted.mcrl2`, `tests/needs/told_by_partner.mcrl2`). A step that nobody tells and that has a
+value without end stops the program there with `Endless`, for its steps have no end.
+
+Two values made by different constructors differ, whatever their fields are. So `w == moved(place(w))` is false of a `w` that has no
+`place`, and `place(w)` is not worked out. This holds of `==` and `!=` with a term written with a constructor; `<`, `<=` and `in` a
+list work out both sides first, and stop the program with `Field`.
+
 One defect is open: a silent step that has no share in a label is never offered together with another step, only by itself,
 before or after it. mCRL2 offers the two together also, so a program that hides is not always strongly bisimilar to its model.
 The smallest that show it: `init hide({b}, a || b)`, where `a` can also lead to the end at once, and `init hide({a, b}, a || b)`, where

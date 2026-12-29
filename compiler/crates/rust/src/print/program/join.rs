@@ -4,6 +4,7 @@
 //! A stage says which word it looks for and what is known by then; who can say it are its alternatives. Two ways that lead
 //! to the same question share the stage that asks it, so the text grows with the offers and not with their products.
 use super::soup::{Offer, Part, Soup};
+use super::sure::{is_near, unsure, Sure, Takes};
 use super::want::{differ, Bag, Budget, Shape, Wants};
 use super::Check;
 use core_lang::tree::*;
@@ -41,6 +42,8 @@ pub struct Asked {
     keyed: bool,
     /// Whether the same participants can be found in several orders.
     pub twice: bool,
+    /// Whether a value can turn out, when it runs, to be anything, and nobody asked here tells it.
+    unsure: bool,
 }
 
 pub struct Stage {
@@ -84,6 +87,8 @@ pub enum Who {
         /// Whether one that takes part already could be met again.
         again: bool,
         part: Turn,
+        /// Only where this is false, or only where it is not: see `sure`.
+        far: Option<(bool, E)>,
     },
     /// Its request; the variables here of the values that it is given; and for each value of its label the variable that it
     /// tells, where it does.
@@ -160,6 +165,7 @@ pub struct Joins<'s> {
     labels: BTreeMap<Id, BTreeSet<Bag>>,
     /// The optimisations that are left out.
     pub without: BTreeSet<String>,
+    sure: Sure,
 }
 
 /// A question: what is still to be found, and what is known.
@@ -187,13 +193,14 @@ struct State {
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Cand {
-    Leaf(Id, usize),
+    /// An offer; or only where its values are few, or are not: `Sure::fars`.
+    Leaf(Id, usize, Option<(bool, usize)>),
     Scope(Id, Bag),
 }
 impl Cand {
     fn part(&self) -> Part {
         match self {
-            Cand::Leaf(l, _) => Part::Leaf(*l),
+            Cand::Leaf(l, ..) => Part::Leaf(*l),
             Cand::Scope(n, _) => Part::Scope(*n),
         }
     }
@@ -237,7 +244,7 @@ impl<'s> Joins<'s> {
         let circles = (0..soup.scopes.len()).filter(|k| holds(*k).contains(k)).collect();
         Joins {
             wants: Wants::new(soup), core, soup, budget: Budget(1_000_000), asked: vec![], ids: BTreeMap::new(), failed: BTreeMap::new(), open: BTreeSet::new(), stages: vec![], memo: BTreeMap::new(),
-            indexes: vec![], vars: BTreeMap::new(), circles, homes, labels: BTreeMap::new(), without: BTreeSet::new(),
+            indexes: vec![], vars: BTreeMap::new(), circles, homes, labels: BTreeMap::new(), without: BTreeSet::new(), sure: Sure::default(),
         }
     }
 
@@ -278,13 +285,15 @@ impl<'s> Joins<'s> {
         }
         let k = self.asked.len();
         self.ids.insert(r.clone(), k);
-        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false });
+        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false });
         let all: Vec<Slot> = r.label.iter().enumerate().flat_map(|(t, a)| (0..self.sorts(*a).len()).map(move |j| (t, j))).collect();
         self.asked[k].label = all.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].known = r.known.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].later = r.later.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.open.insert(k);
+        let takes = self.sure.takes;
         let done = self.work_out(k, &r);
+        self.sure.takes = takes;
         self.open.remove(&k);
         if let Err(m) = &done {
             self.ids.remove(&r);
@@ -334,11 +343,13 @@ impl<'s> Joins<'s> {
     fn silent(&mut self, k: usize, s: State) -> Check<Option<usize>> {
         let scope = &self.soup.scopes[self.asked[k].request.scope];
         let mut found = vec![];
+        // Nobody else is there to tell a value.
+        self.sure.takes = Takes::Always;
         for p in &scope.parts {
             match *p {
                 Part::Leaf(l) => {
                     for (j, _) in self.soup.leaves[l].offers.iter().enumerate().filter(|(_, o)| o.says.is_empty()) {
-                        let r = self.leaf(l, j, &[], s.clone(), true, Turn::Whole, false)?;
+                        let r = self.leaf(l, j, &[], s.clone(), true, Turn::Whole, false, None)?;
                         found.push(r.ok_or_else(|| self.endless(l, j))?);
                     }
                 }
@@ -398,7 +409,20 @@ impl<'s> Joins<'s> {
         Ok(())
     }
 
+    /// First as if every value that may turn out to be anything were one that a partner has to tell; and where none does, so.
     fn make(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<usize>> {
+        let (takes, met) = (std::mem::take(&mut self.sure.takes), std::mem::take(&mut self.sure.met));
+        let mut made = self.make_now(k, shape, s.clone(), first);
+        if self.sure.met && made.as_ref().is_err_and(|m| m.what.starts_with(ENDLESS)) {
+            self.sure.takes = Takes::Last;
+            made = self.make_now(k, shape, s, first);
+            self.asked[k].unsure |= made.is_ok();
+        }
+        (self.sure.takes, self.sure.met) = (takes, met);
+        made
+    }
+
+    fn make_now(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<usize>> {
         if self.is_to_ask(k, &s) {
             if let Some(ready) = self.asker(k, &s) {
                 return self.alternatives(k, shape, &s, vec![ready], None, false);
@@ -409,7 +433,7 @@ impl<'s> Joins<'s> {
             let mut next = s.clone();
             next.half.remove(n);
             let ready = match half {
-                Half::Leaf(l, j, share) => self.leaf(*l, *j, share, next, false, Turn::Last(n), false)?,
+                Half::Leaf(l, j, share) => self.leaf(*l, *j, share, next, false, Turn::Last(n), false, None)?,
                 Half::Scope(asks, _, lacks) if lacks.iter().all(|x| s.known.contains(x)) => {
                     let given = lacks.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
                     Some(Ready { who: Who::Told { which: n, asks: *asks, given }, tells: vec![], next, beyond: vec![], needs: 0, cost: 0, keyed: true })
@@ -446,8 +470,15 @@ impl<'s> Joins<'s> {
             if s.todo.iter().any(|v| *v < w && s.words[*v].0 == s.words[w].0 && !s.only.contains_key(v) && !s.only.contains_key(&w) && s.less.get(v) == s.less.get(&w) && self.are_alike(s, *v, w)) {
                 continue;
             }
-            let (mut ready, mut later) = (vec![], BTreeSet::new());
+            let (mut ready, mut later, mut halves) = (vec![], BTreeSet::new(), 0);
             for c in self.candidates(k, shape, s, w)? {
+                // Where its values are few they are gone through; where they are not, somebody has to tell the one that is meant.
+                if let Some((few, r, many)) = self.in_halves(k, shape, s, w, &c, first)? {
+                    ready.push((few, r));
+                    later.insert(many);
+                    halves += 1;
+                    continue;
+                }
                 match self.try_(k, shape, s, w, &c, first, chooses)? {
                     Ok(v) => ready.extend(v.into_iter().map(|r| (c.clone(), r))),
                     Err(m) => {
@@ -462,7 +493,7 @@ impl<'s> Joins<'s> {
             if ready.is_empty() {
                 continue;
             }
-            let cost = ready.iter().map(|r| r.1.cost).sum::<usize>() + later.len() * 1000;
+            let cost = ready.iter().map(|r| r.1.cost).sum::<usize>() + (later.len() - halves) * 1000 + halves * 10;
             choices.push((cost, w, ready, later));
         }
         // The cheapest first; but it can end where each waits for a value of the other, and another word does not.
@@ -474,6 +505,31 @@ impl<'s> Joins<'s> {
             }
         }
         Err(late.expect("a word that nobody can say yet"))
+    }
+
+    /// An offer of which it is known only when it runs whether its values are few: that where they are, and what stands for it
+    /// where they are not. Not of words that can change places, of which who comes first is counted.
+    fn in_halves(&mut self, k: usize, shape: &Shape, s: &State, w: usize, c: &Cand, first: bool) -> Check<Option<(Cand, Ready, Cand)>> {
+        let Cand::Leaf(l, j, None) = *c else { return Ok(None) };
+        if self.sure.takes != Takes::Never || s.less.contains_key(&w) || s.todo.iter().any(|v| *v != w && s.words[*v].0 == s.words[w].0) {
+            return Ok(None);
+        }
+        let acts: Bag = self.soup.leaves[l].offers[j].says.iter().map(|x| x.0).collect();
+        let Ok([(share, next)]) = <[_; 1]>::try_from(self.shares(k, shape, s, w, &acts)) else { return Ok(None) };
+        self.sure.takes = Takes::Always;
+        let whole = self.leaf(l, j, &share, next.clone(), first, Turn::Whole, false, None);
+        self.sure.takes = Takes::Never;
+        let Some(Ready { who: Who::Leaf { finds, .. }, .. }) = whole? else { return Ok(None) };
+        // What says so must be known before any of its values is.
+        let of = &self.soup.leaves[l];
+        let mut has: BTreeSet<Id> = of.places[of.offers[j].at].iter().copied().collect();
+        for x in s.known.clone() {
+            has.insert(self.slot_var(&s.tuples, x));
+        }
+        let Some(n) = self.sure.far(&finds, &has) else { return Ok(None) };
+        let few = Some((false, n));
+        let Some(r) = self.leaf(l, j, &share, next, first, Turn::Whole, false, few)? else { return Ok(None) };
+        Ok(Some((Cand::Leaf(l, j, few), r, Cand::Leaf(l, j, Some((true, n))))))
     }
 
     /// The stage that looks for this word: those who can say it now, and then the `later`.
@@ -586,7 +642,7 @@ impl<'s> Joins<'s> {
 
     /// How many of this kind have to say these words, for nobody else can.
     fn follow(&mut self, k: usize, shape: &Shape, s: &State, words: &[usize], c: &Cand) -> Check<usize> {
-        let Cand::Leaf(l, j) = c else { return Ok(0) };
+        let Cand::Leaf(l, j, _) = c else { return Ok(0) };
         let mut n = 0;
         for v in words.iter().filter(|v| s.todo.contains(v)) {
             n += self.candidates(k, shape, s, *v)?.iter().all(|d| d == c) as usize;
@@ -627,7 +683,7 @@ impl<'s> Joins<'s> {
         let mut out = vec![];
         for p in self.wants.who(scope, act).to_vec().into_iter().filter(|p| !s.gone.contains(p)) {
             match p {
-                Part::Leaf(l) => out.extend(self.wants.offers[l][&act].iter().map(|j| Cand::Leaf(l, *j))),
+                Part::Leaf(l) => out.extend(self.wants.offers[l][&act].iter().map(|j| Cand::Leaf(l, *j, None))),
                 Part::Scope(n) => out.extend(self.bags(shape, s, n, act)?.into_iter().map(|b| Cand::Scope(n, b))),
             }
         }
@@ -665,7 +721,7 @@ impl<'s> Joins<'s> {
     #[allow(clippy::too_many_arguments)]
     fn try_(&mut self, k: usize, shape: &Shape, s: &State, w: usize, c: &Cand, first: bool, chooses: bool) -> Check<Result<Vec<Ready>, Message>> {
         let acts: Bag = match c {
-            Cand::Leaf(l, j) => self.soup.leaves[*l].offers[*j].says.iter().map(|x| x.0).collect(),
+            Cand::Leaf(l, j, _) => self.soup.leaves[*l].offers[*j].says.iter().map(|x| x.0).collect(),
             Cand::Scope(_, bag) => bag.clone(),
         };
         let mut out = vec![];
@@ -677,10 +733,10 @@ impl<'s> Joins<'s> {
             let beyond: Vec<usize> = less().filter_map(|l| l.after.get(c)).copied().collect::<BTreeSet<_>>().into_iter().collect();
             let given = |r: Ready| Ready { beyond: beyond.clone(), ..r };
             match c {
-                Cand::Leaf(l, j) => {
-                    let mut found = self.leaf(*l, *j, &share, next.clone(), first, Turn::Whole, false)?;
+                Cand::Leaf(l, j, far) => {
+                    let mut found = self.leaf(*l, *j, &share, next.clone(), first, Turn::Whole, false, *far)?;
                     if found.is_none() && !self.without.contains("parts") {
-                        found = self.leaf(*l, *j, &share, next, first, Turn::First, chooses)?;
+                        found = self.leaf(*l, *j, &share, next, first, Turn::First, chooses, *far)?;
                     }
                     match found {
                         Some(r) => out.push(given(r)),
@@ -722,7 +778,11 @@ impl<'s> Joins<'s> {
         let mut vars = o.open.clone();
         loop {
             that.retain(|g| free(g).iter().all(|i| vars.contains(i) || !o.open.contains(i)));
-            let no = plan::endless(&plan::search(self.core, &vars, &that));
+            let finds = plan::search(self.core, &vars, &that);
+            let mut no = plan::endless(&finds);
+            if self.sure.takes != Takes::Always {
+                no.extend(unsure(&finds).into_iter().map(|x| x.0));
+            }
             if no.is_empty() {
                 return vars;
             }
@@ -731,7 +791,8 @@ impl<'s> Joins<'s> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn leaf(&mut self, l: Id, j: usize, share: &[usize], mut next: State, first: bool, turn: Turn, chooses: bool) -> Check<Option<Ready>> {
+    fn leaf(&mut self, l: Id, j: usize, share: &[usize], mut next: State, first: bool, turn: Turn, chooses: bool, far: Option<(bool, usize)>) -> Check<Option<Ready>> {
+        let bare = std::mem::take(&mut self.sure.bare);
         let chosen = if chooses { self.chosen(l, j, share, &next) } else { vec![] };
         let leaf = &self.soup.leaves[l];
         let o: &Offer = &leaf.offers[j];
@@ -764,8 +825,15 @@ impl<'s> Joins<'s> {
             }
         }
         let open = if turn == Turn::First { chosen.clone() } else { o.open.clone() };
-        let finds = plan::search(self.core, &open, &guards);
-        if !plan::endless(&finds).is_empty() || turn == Turn::First && tells.is_empty() {
+        let mut finds = plan::search(self.core, &open, &guards);
+        if matches!(far, Some((false, _))) {
+            finds.iter_mut().for_each(is_near);
+        } else if !unsure(&finds).is_empty() && (self.sure.takes == Takes::Never || self.sure.takes == Takes::Last && !next.todo.is_empty()) {
+            self.sure.met = true;
+            self.sure.bare = self.sure.takes == Takes::Last && turn == Turn::Whole;
+            return Ok(None);
+        }
+        if !plan::endless(&finds).is_empty() || turn == Turn::First && tells.is_empty() && !bare {
             return Ok(None);
         }
         if turn == Turn::First {
@@ -790,7 +858,7 @@ impl<'s> Joins<'s> {
         }
         let tells = tells.into_iter().map(|(s, e)| (self.slot_var(&next.tuples, s), e)).collect();
         let cost = if let Some(n) = leaf.most.filter(|_| few) { if is_met { 1 } else { n.max(1) } } else if keyed { 2 } else { 50 } + if turn == Turn::First { 4 } else { 0 } + if chosen.is_empty() { 0 } else { 40 };
-        Ok(Some(Ready { who: Who::Leaf { leaf: l, offer: j, open, finds, index, again: !first && leaf.most != Some(1), part: turn }, tells, next, beyond: vec![], needs: 0, cost, keyed }))
+        Ok(Some(Ready { who: Who::Leaf { leaf: l, offer: j, open, finds, index, again: !first && leaf.most != Some(1), part: turn, far: far.map(|(is, n)| (is, self.sure.fars[n].clone())) }, tells, next, beyond: vec![], needs: 0, cost, keyed }))
     }
 
     /// Where it lacks a value to say all, it is asked for as much as it can say without.
@@ -836,6 +904,10 @@ impl<'s> Joins<'s> {
         }
         if self.is_dead(asks) {
             return Ok(None);
+        }
+        if self.asked[asks].unsure && self.sure.takes == Takes::Never {
+            self.sure.met = true;
+            return Err(Message::refused(self.soup.scopes[n].span, format!("{ENDLESS}what stands under this operator"), "a partner that tells the value"));
         }
         let keyed = self.asked[asks].keyed;
         next.known.extend(slots.iter().filter(|x| !later.contains(&x.0)).map(|x| x.1));

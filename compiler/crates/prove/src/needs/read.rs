@@ -1,6 +1,6 @@
 //! A term read as the interpreter does, from the left, with what holds at each place: what every operation in it needs.
 use super::*;
-use core_lang::walk::{finite, inside};
+use core_lang::walk::{built, is_opened, finite, inside};
 use std::collections::HashMap;
 
 impl Needs<'_> {
@@ -26,11 +26,51 @@ impl Needs<'_> {
             }
             Kind::Some(v, b) | Kind::Map(v, b) => self.read_for_every(v, b, env, way),
             Kind::Such(i, b) => self.read_for_every(&[*i], b, env, way),
+            Kind::Op(Op::Equal, v) if v.iter().any(is_opened) => self.read_equal(&v[0], &v[1], env, way),
             _ => {
                 inside(e).into_iter().for_each(|e| self.read(e, env, way));
                 let v = self.t.of_parts(e, env);
                 self.read_itself(e, v, way);
             }
+        }
+        way.when.truncate(deep);
+    }
+
+    /// The parts of what is written with a constructor are read only where the other side has that constructor.
+    fn read_equal(&mut self, a: &E, b: &E, env: &Env, way: &mut Way) {
+        match (built(a), built(b)) {
+            (Some((j, v)), Some((k, w))) => {
+                if j == k {
+                    v.iter().zip(&w).for_each(|(a, b)| self.read_equal(a, b, env, way));
+                }
+            }
+            (None, None) => [a, b].into_iter().for_each(|e| self.read(e, env, way)),
+            (x, _) => {
+                let (a, e) = if x.is_none() { (a, b) } else { (b, a) };
+                self.read(a, env, way);
+                let a = self.t.of(a, env);
+                self.read_built(a, e, env, way);
+            }
+        }
+    }
+    fn read_built(&mut self, a: Term, e: &E, env: &Env, way: &mut Way) {
+        let Some((k, v)) = built(e) else { return self.read(e, env, way) };
+        let deep = way.when.len();
+        let list = matches!(e.sort, Sort::List(_));
+        way.when.push(if list {
+            let nil = self.t.nil(&e.sort);
+            let none = self.t.equal(a, nil);
+            if k == 0 { none } else { self.t.not(none) }
+        } else {
+            self.t.made_by(vec![k], a)
+        });
+        for (j, e) in v.iter().enumerate() {
+            let part = match (list, j) {
+                (true, 0) => self.t.app(Form::Op(Op::Head), vec![a], e.sort.clone()),
+                (true, _) => self.t.app(Form::Op(Op::Tail), vec![a], e.sort.clone()),
+                (false, j) => self.t.app(Form::Field(vec![(k, j)]), vec![a], e.sort.clone()),
+            };
+            self.read_built(part, e, env, way);
         }
         way.when.truncate(deep);
     }
