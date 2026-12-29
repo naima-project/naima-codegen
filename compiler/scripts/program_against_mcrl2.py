@@ -1213,7 +1213,9 @@ def check_mutants(names, bound, tmp):
                 case.weak = case.name in KNOWN
             folder = tmp / f"w{worker}_{len(out)}"
             compare(target / "debug/compiler", cases, bound, folder, library, max(1, JOBS // WORKERS))
-            out.append((name, [c.name for c in cases if c.verdict in ("different", "failed")], ""))
+            wrong = [c.name for c in cases if c.verdict in ("different", "failed")]
+            # The compiler as it is refuses none of these, so a refusal tells the mutant too; and it is told apart.
+            out.append((name, wrong or [f"{c.name}: refused" for c in cases if c.verdict == "refused"], ""))
         return out
 
     with ThreadPoolExecutor(WORKERS) as pool:

@@ -349,7 +349,8 @@ impl<'s> Joins<'s> {
         let acts: BTreeSet<Id> = s.words.iter().map(|w| w.0).collect();
         self.asked[k].twice |= acts.len() < s.words.len();
         let mut made = self.stage(k, shape, s.clone(), true);
-        if made.as_ref().is_err_and(is_endless) {
+        // Without the parts not every order is looked for, so that nobody tells the value is not known.
+        if made.as_ref().is_err_and(is_endless) && !self.without.contains("parts") {
             self.sure.dares = true;
             let dared = self.stage(k, shape, s, true);
             self.sure.dares = false;
