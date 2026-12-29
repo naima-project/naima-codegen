@@ -9,26 +9,29 @@ checked too, and with it the difference between an end and a deadlock.
     program_against_mcrl2.py [NAME ...]           the models in tests/program
     program_against_mcrl2.py --random N --seed S  random models, a difference is shrunk
     program_against_mcrl2.py --mutants            a broken compiler must be noticed
-    program_against_mcrl2.py --file FILE [--spec SPEC]  a model from anywhere, with its includes; exits 0 when the steps are
-                                                  the same, 1 when they are not, 2 when this cannot be told
+    program_against_mcrl2.py --file FILE [--spec SPEC] [--source-root DIR]
+                                                  a model from anywhere, read with its includes by the compiler; exits 0
+                                                  when the steps are the same (with --weak, or weakly the same), 1 when
+                                                  they are different, 2 when this cannot be told, whatever the reason
 
 `NAME.mcrl2` is what is compiled. Where mCRL2 cannot linearise it (a process that
 creates others), `NAME.spec.mcrl2` says the same with all members there from the
 start, and that is what lps2lts gets.
 
-A model whose first line is `% weak` is compared up to silent steps: a visible step
-must be answered at once by the same label, followed by any number of silent ones,
-and a silent step by any number of silent ones. So the labels enabled in matching
-states are the same, while a program need not offer a step together with an
-independent silent one.
+The same steps means strong bisimilarity, and nothing less is taken for it. A program does not offer a step together with
+an independent silent one, so some that hide are different in that sense: it is a defect that is open, and the kept models
+that show it (the smallest are silent_joint_visible and silent_joint_silent) are compared like the others and told as
+known defects. `--weak` asks another question, whose good answer is "weakly same" and never "same": a visible step must be
+answered at once by the same label, followed by any number of silent ones, and a silent step by any number of silent
+ones. So the labels enabled in matching states are the same. The known defects are asked that too, beside, not instead.
 
-The same comparison is taken for a model that is not the same step for step, has a
-parallel composition and can be silent (`hide` or `tau`): a step in which a silent
-part is independent of another part need not be offered. It is counted apart.
+mCRL2 is asked once. Only where it does not give the steps of the program is it asked in other ways, to know whose the
+difference is: where one of them does give them, mCRL2 disagrees with itself, and the verdict is "disputed", which is no
+success. "different" is said only of steps that were compared; what a tool did not do is "failed" or "inconclusive".
 
 At every state the steps met by a round of `rt::steps` are those of the search too.
 
-A bound that is reached is "inconclusive" and fails like a difference does.
+A bound that is reached is "inconclusive" and fails like a difference does. So does a dispute.
 """
 import argparse
 import os
@@ -49,8 +52,12 @@ JOBS = min(8, os.cpu_count() or 1)
 # Models that the compiler of today refuses, with words of the diagnostic.
 EXPECTED_REFUSED = {}
 # Disagreements and faults of the compiler of today, each kept as a small model.
-KNOWN = {
-}
+JOINT = "a silent step is never offered together with an independent one, and mCRL2 offers it"
+KNOWN = {name: JOINT for name in """allow_of_hide comm_of_hide family_composite family_silent hide_of_comm silent_beside_visible
+silent_joint_silent silent_joint_visible silent_pairs""".split()}
+# Models of which mCRL2 gives other steps when it is asked in another way, with words of what is said then. They are kept
+# for that, and counted as disputed: no success, and no failure of the program either.
+DISPUTED = {"alphabet_reduction": "with -z"}
 
 # ---------------------------------------------------------------- labels
 
@@ -326,6 +333,8 @@ fn text<A: Debug>(label: &[A]) -> String {
 
 # The optimisations that are left out.
 WITHOUT = []
+# Whether it was asked to take a model that is the same only up to independent silent steps.
+WEAK = False
 
 
 def main_rs(folders):
@@ -363,21 +372,27 @@ fn main() {
 # ---------------------------------------------------------------- comparing
 
 class Case:
-    def __init__(self, name, model, spec=None, mirrored=None):
+    def __init__(self, name, model, spec=None, mirrored=None, weak=False, file=None, root=None):
         self.name, self.model, self.spec = name, model, spec or model
+        # Where `model` is, when it is a file of somebody: the compiler reads it there, from this root.
+        self.file, self.root = file, root
         # The same as `spec` with the operands of each parallel composition the other way round.
         self.mirrored = mirrored
         # Of a random model: its tree, from which the steps can be worked out by the definition of the operators.
         self.tree = None
-        self.weak = model.startswith("% weak")
-        # Where silent steps can be independent of others, the program need not take them together.
-        text = re.sub(r"%.*", "", self.spec)
-        self.may_be_weak = "||" in text and bool(re.search(r"\b(hide|tau)\b", text))
-        self.loosely = self.unreduced = False
+        # Whether it may also be the same only up to independent silent steps: when it was asked, never because it is so.
+        self.weak = weak
         self.verdict, self.detail, self.states = None, "", 0
 
     def say(self, verdict, detail=""):
         self.verdict, self.detail = verdict, detail.strip()
+
+
+GOOD = ("same", "weakly same")
+
+
+class Unusable(Exception):
+    """A tool that is not there or does not work: nothing is known of any model."""
 
 
 def run(command, seconds, **kw):
@@ -390,14 +405,15 @@ def run(command, seconds, **kw):
 def tool(name):
     found = shutil.which(name) or shutil.which(name, path=str(Path.home() / ".local/bin"))
     if not found:
-        sys.exit(f"{name} is not installed")
+        raise Unusable(f"{name} is not installed")
     return found
 
 
 def build():
     for folder in [ROOT, ROOT / "rt"]:
-        subprocess.run(["cargo", "build", "--offline", "--quiet", "--target-dir", str(folder / "target")],
-                       cwd=folder, check=True)
+        made = subprocess.run(["cargo", "build", "--offline", "--quiet", "--target-dir", str(folder / "target")], cwd=folder)
+        if made.returncode:
+            raise Unusable(f"cargo could not build {folder.name}")
     return ROOT / "target/debug/compiler"
 
 
@@ -421,7 +437,8 @@ def compare(compiler, cases, bound, tmp, library=None, jobs=JOBS):
         case.folder = folder
         (folder / "main.mcrl2").write_text(case.model)
         (folder / "spec.mcrl2").write_text(case.spec)
-        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)), "main.mcrl2", "."], 60, cwd=folder)
+        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)),
+                      *(["--source-root", case.root, case.file, folder] if case.file else ["main.mcrl2", "."])], 60, cwd=folder)
         if result is None:
             case.say("failed", "the compiler did not finish")
         elif result.returncode == 0:
@@ -482,7 +499,9 @@ def compare(compiler, cases, bound, tmp, library=None, jobs=JOBS):
             walked = run([case.binary, case.folder.name, bound], 60)
             if walked is None or walked.returncode == 3:
                 walked = run([case.binary, case.folder.name, bound, "pools"], 60)
-            if walked is None or walked.returncode == 3:
+            if walked is None:
+                return case.say("inconclusive", "the program was not walked whole in 60 seconds")
+            if walked.returncode == 3:
                 return case.say("inconclusive", "bound reached by the program")
             if walked.returncode:
                 return case.say("failed", walked.stderr[-600:])
@@ -495,35 +514,40 @@ def compare(compiler, cases, bound, tmp, library=None, jobs=JOBS):
         def settle(case, found):
             # mcrl22lps can lose steps: its alphabet reduction (-z), its elimination of deadlocks (-g), and its linearisation of
             # communications in nested parallel compositions. Where another way of asking it for the same model agrees with the
-            # program, the difference is its own.
+            # program, it is not known whose the difference is: this makes no program right.
             first = case.detail
             others = [(["-z"], case.spec), (["-z", "-g"], case.spec)]
             if case.mirrored:
                 others += [([], case.mirrored), (["-z", "-g"], case.mirrored)]
+            silent = 0
+
+            def agrees(how):
+                nonlocal silent
+                if not case.verdict:
+                    judge(case, found)
+                silent += case.verdict not in (*GOOD, "different")
+                if case.verdict in GOOD:
+                    case.say("disputed", f"mCRL2 as it is gives other steps than the program ({first}), and the same ones {how}")
+                    return True
+
             for options, text in others:
                 case.verdict = None
                 reference(case, options, text)
-                if not case.verdict:
-                    judge(case, found)
-                if case.verdict == "same":
-                    case.unreduced = True
+                if agrees("with " + " ".join(options) if options else "with the operands the other way round"):
                     return
             if case.tree and (found_by_hand := by_definition(case, reference, bound)):
                 case.verdict, case.reference = None, found_by_hand
-                judge(case, found)
-                if case.verdict == "same":
-                    case.unreduced = True
+                if agrees("when its operators are applied to its processes by their definition"):
                     return
-            case.say("different", first + "; and so in every other way of asking")
+            case.say("different", first + "; no other way of asking gives the steps of the program"
+                     + (f" ({silent} gave no answer)" if silent else ""))
 
         def judge(case, found):
-            strong = [("found", "expected", found, case.reference, "bisim")]
-            weak = [("found", "expected", found, case.reference, "weak-bisim"),
-                    ("found_delay", "expected_delay", saturate(*found), saturate(*case.reference), "bisim")]
-            verdict = related(case, weak if case.weak else strong)
-            if verdict[0] == "different" and case.may_be_weak and not case.weak:
-                case.loosely = True
-                verdict = related(case, weak)
+            verdict = related(case, [("found", "expected", found, case.reference, "bisim")])
+            if verdict[0] == "different" and case.weak:
+                verdict = related(case, [("found", "expected", found, case.reference, "weak-bisim"),
+                                         ("found_delay", "expected_delay", saturate(*found), saturate(*case.reference), "bisim")])
+                verdict = ("weakly same" if verdict[0] == "same" else verdict[0], verdict[1])
             case.say(*verdict)
 
         def related(case, pairs):
@@ -555,35 +579,37 @@ def kept(names=()):
         if path.name.endswith(".spec.mcrl2") or (names and path.stem not in names):
             continue
         spec = path.with_suffix("").with_suffix(".spec.mcrl2")
-        cases.append(Case(path.stem, path.read_text(), spec.read_text() if spec.exists() else None))
+        model = path.read_text()
+        cases.append(Case(path.stem, model, spec.read_text() if spec.exists() else None, weak=WEAK))
     return cases
 
 
-def whole(path, met=None):
-    """A model with the files that it includes, each at the first place that asks for it, as the compiler reads them."""
-    met = set() if met is None else met
-    met.add(path.resolve())
-    out = []
-    for line in path.read_text().splitlines():
-        words = line.split()
-        if words[:1] != ["%include"] or len(words) < 2:
-            out.append(line)
-        elif (path.parent / words[1]).resolve() not in met:
-            out.append(whole(path.parent / words[1], met))
-    return "\n".join(out) + "\n"
+def whole(compiler, path, root):
+    """The text of a model as the compiler has it: what it says, and None when it does not take the files."""
+    made = run([compiler, "rust", "--program", "--text", "--source-root", root, path], 60)
+    if made is None:
+        raise Unusable("the compiler did not finish reading")
+    if made.returncode == 0:
+        return made.stdout, None
+    return None, made.stdout + made.stderr
 
 
-def check_file(compiler, path, spec, bound, tmp):
-    case = Case(path.stem, whole(path), whole(spec) if spec else None)
-    compare(compiler, [case], bound, tmp)
-    print(f"{path.name}: {case.verdict}" + (f", {case.states} states" + notes([case]) if case.verdict == "same" else f"\n{case.detail[:2000]}"))
-    return 0 if case.verdict == "same" else 1 if case.verdict in ("different", "failed") else 2
-
-
-def notes(cases):
-    same = [c for c in cases if c.verdict == "same"]
-    return (f" ({sum(c.loosely for c in same)} of those the same only up to independent silent steps, "
-            f"{sum(c.unreduced for c in same)} only where mCRL2 was asked another way)")
+def check_file(path, spec, root, bound, tmp):
+    case = Case(path.stem, "")
+    try:
+        compiler = build()
+        texts = [whole(compiler, p, root or p.resolve().parent) for p in (path, spec) if p]
+        if refused := next((said for text, said in texts if text is None), None):
+            case.say("refused", refused)
+        else:
+            case = Case(path.stem, texts[0][0], texts[-1][0], weak=WEAK, file=path.resolve(), root=(root or path.resolve().parent).resolve())
+            compare(compiler, [case], bound, tmp)
+    except (Unusable, OSError, ValueError, LookupError) as e:
+        case.say("failed", f"{type(e).__name__}: {e}")
+    if case.verdict == "different" and not WEAK and re.search(r"\b(hide|tau)\b", case.model + case.spec):
+        case.detail += "\nThis is step for step. --weak asks the other question: whether they are the same up to independent silent steps."
+    print(f"{path.name}: {case.verdict}" + (f", {case.states} states" if case.verdict in GOOD else f"\n{case.detail[:2000]}"))
+    return 0 if case.verdict in GOOD else 1 if case.verdict == "different" else 2
 
 
 def check_kept(compiler, names, bound, demand_all, tmp):
@@ -595,17 +621,29 @@ def check_kept(compiler, names, bound, demand_all, tmp):
         if not demand_all and verdict == "refused" and case.name in EXPECTED_REFUSED \
                 and EXPECTED_REFUSED[case.name] in case.detail:
             verdict = "refused as expected"
-        elif not demand_all and verdict in ("different", "failed") and case.name in KNOWN:
-            verdict = "known defect"
+        elif not demand_all and verdict == "different" and case.name in KNOWN:
+            verdict = "different, a known defect"
+            print(f"{case.name}: {verdict}: {KNOWN[case.name]}")
+        elif not demand_all and verdict == "disputed" and DISPUTED.get(case.name, "\n") in case.detail:
+            verdict = "disputed as expected"
         elif verdict == "refused" and WITHOUT and not demand_all:
             verdict = "refused without " + ", ".join(WITHOUT)
-        elif verdict != "same":
+        elif verdict not in GOOD:
             bad += 1
             print(f"{case.name}: {verdict}\n    {case.detail[:900]}")
-        elif case.name in EXPECTED_REFUSED or case.name in KNOWN:
+        elif case.name in EXPECTED_REFUSED or case.name in KNOWN or case.name in DISPUTED:
             print(f"{case.name}: agrees now, take it out of the table")
         tally[verdict] = tally.get(verdict, 0) + 1
-    print(f"{len(cases)} models: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())) + notes(cases))
+    print(f"{len(cases)} models: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())))
+    if not WEAK and (beside := [c for c in kept(names) if c.name in KNOWN]):
+        for case in beside:
+            case.weak = True
+        compare(compiler, beside, bound, tmp / "weak")
+        for case in beside:
+            if case.verdict not in GOOD:
+                bad += 1
+                print(f"{case.name}, up to independent silent steps: {case.verdict}\n    {case.detail[:900]}")
+        print(f"asked beside, up to independent silent steps, {len(beside)} known defects: {sum(c.verdict == 'weakly same' for c in beside)} weakly same")
     return bad
 
 
@@ -890,7 +928,7 @@ def render(model, spec=False, mirror=False):
 
 
 def case_of(name, model):
-    case = Case(name, render(model), render(model, spec=True), render(model, spec=True, mirror=True))
+    case = Case(name, render(model), render(model, spec=True), render(model, spec=True, mirror=True), weak=WEAK)
     case.tree = model
     return case
 
@@ -1019,7 +1057,7 @@ def smaller(model):
                     yield (procs, tree, (kind, bodies[:i] + [new] + bodies[i + 1:], operator, equal))
 
 
-FAILURES = ("different", "failed", "invalid", "inconclusive")
+FAILURES = ("different", "failed", "invalid", "inconclusive", "disputed")
 
 
 def check_random(compiler, number, seed, bound, tmp):
@@ -1030,7 +1068,7 @@ def check_random(compiler, number, seed, bound, tmp):
     tally = {}
     for case in cases:
         tally[case.verdict] = tally.get(case.verdict, 0) + 1
-    print(f"{number} random models, seed {seed}: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())) + notes(cases))
+    print(f"{number} random models, seed {seed}: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())))
     reasons = {}
     for case in cases:
         if case.verdict == "refused":
@@ -1048,6 +1086,9 @@ def check_random(compiler, number, seed, bound, tmp):
         if sort in seen or len(seen) >= 4:
             continue
         seen.add(sort)
+        if case.verdict == "disputed":
+            print(f"\n{case.name}: {case.verdict}: {case.detail[:600]}\n{case.model}")
+            continue
         tries = 0
         print(f"\n{case.name}: {case.verdict}: {case.detail[:600]}\n{case.model}shrinking", flush=True)
         while tries < 60 and time.monotonic() < deadline:
@@ -1152,7 +1193,10 @@ def check_mutants(names, bound, tmp):
                 out.append((name, None, made.stderr[-1500:] if made else "too long"))
                 continue
             library = (target / "rt" if of_runtime else ROOT / "rt/target") / "debug/librt.rlib"
-            cases = [c for c in kept(names) if c.name not in KNOWN and c.name not in EXPECTED_REFUSED]
+            cases = [c for c in kept(names) if c.name not in EXPECTED_REFUSED]
+            for case in cases:
+                # Without the mutation it is not the same step for step: a mutant is noticed where not even this is left.
+                case.weak = case.name in KNOWN
             folder = tmp / f"w{worker}_{len(out)}"
             compare(target / "debug/compiler", cases, bound, folder, library, max(1, JOBS // WORKERS))
             out.append((name, [c.name for c in cases if c.verdict in ("different", "failed")], ""))
@@ -1184,17 +1228,21 @@ def main():
     parser.add_argument("--max-states", type=int, default=20000)
     parser.add_argument("--keep", type=Path, help="leave the generated files in this new directory")
     parser.add_argument("--file", type=Path)
+    parser.add_argument("--source-root", type=Path, help="with --file: the folder that the includes may not leave; else that of the model")
+    parser.add_argument("--weak", action="store_true", help="take also what is the same only up to independent silent steps, and say which it is")
     parser.add_argument("--spec", type=Path, help="with --file: the model that mCRL2 reads, where it cannot linearise FILE")
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     WITHOUT.extend(options.without)
-    compiler = build()
+    global WEAK
+    WEAK = options.weak
     with TemporaryDirectory() as temporary:
         tmp = options.keep or Path(temporary)
         tmp.mkdir(parents=True, exist_ok=True)
         tmp = tmp.resolve()
         if options.file:
-            sys.exit(check_file(compiler, options.file, options.spec, options.max_states, tmp))
+            sys.exit(check_file(options.file, options.spec, options.source_root, options.max_states, tmp))
+        compiler = build()
         if options.mutants:
             bad = check_mutants(options.names, options.max_states, tmp)
         elif options.random:

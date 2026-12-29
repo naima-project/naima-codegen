@@ -2,7 +2,7 @@
 
     naima-codegen generate [--check | --front-end] [--project DIR]
     naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
-    naima-codegen check-program [--against SPEC] [--max-states N] MODEL
+    naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] MODEL
 
 generate: linearise the model with the pinned toolset, refuse what is outside
 the accepted subset listing every refusal with its code, then write the code of
@@ -36,8 +36,13 @@ check-program: compile MODEL, a whole mCRL2 program, with the compiler of compil
 (compiler/PROGRAM.md), walk every state that the compiled program reaches, and compare its
 steps with those that mCRL2 gives (lps2lts, ltscompare). SPEC is what mCRL2 reads instead,
 where it cannot linearise MODEL: a program that creates processes, written with all of them
-there from the start. Exit status 0 when the steps are the same, 1 when they are not, 2 when
-this cannot be told (refused, more than N states, a tool missing). Needs cargo.
+there from the start. Both are read, with their includes, as the compiler reads them: from
+DIR, or else from the folder of each. The first line of output is `<file>: <verdict>`. Exit
+status 0 when it is `same` (strongly bisimilar), 1 when it is `different`, 2 when nothing can be told:
+`refused`, `inconclusive` (more than N states, too long), `disputed` (mCRL2 asked in another way
+gives the steps of the program, asked as usual it does not), `invalid`, `failed` (a tool).
+--weak asks whether they are the same up to independent silent steps: then `weakly same`, which is
+not `same`, exits 0 too. Needs cargo.
 
 The project is the directory DIR (default: the current directory); its
 codegen.toml says where the model and the outputs are (§3.6.9).
@@ -54,7 +59,7 @@ from .errors import GeneratorError
 
 USAGE = """usage: naima-codegen generate [--check | --front-end] [--project DIR]
        naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
-       naima-codegen check-program [--against SPEC] [--max-states N] MODEL"""
+       naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] MODEL"""
 
 
 def _project_arg(argv: list) -> tuple[Path, list] | None:
@@ -150,7 +155,9 @@ def check_program(argv: list) -> int:
     import shutil
     import subprocess
 
-    options, files, k = {"--against": None, "--max-states": "20000"}, [], 0
+    weak = "--weak" in argv
+    argv = [a for a in argv if a != "--weak"]
+    options, files, k = {"--against": None, "--source-root": None, "--max-states": "20000"}, [], 0
     while k < len(argv):
         name, eq, value = argv[k].partition("=")
         if name in options:
@@ -166,14 +173,17 @@ def check_program(argv: list) -> int:
         return 2
     missing = [t for t in ("cargo", "mcrl22lps", "lps2lts", "ltscompare") if shutil.which(t) is None]
     absent = [f for f in (files[0], options["--against"]) if f is not None and not Path(f).is_file()]
+    if options["--source-root"] is not None and not Path(options["--source-root"]).is_dir():
+        absent.append(options["--source-root"])
     if missing or absent:
-        said = ["%s is not on PATH" % t for t in missing] + ["%s is not a file" % f for f in absent]
+        said = ["%s is not on PATH" % t for t in missing] + ["%s is not there" % f for f in absent]
         print("naima-codegen check-program: " + "; ".join(said), file=sys.stderr)
         return 2
     script = Path(__file__).resolve().parent.parent / "compiler" / "scripts" / "program_against_mcrl2.py"
-    against = ["--spec", options["--against"]] if options["--against"] else []
-    command = [sys.executable, "-B", "-X", "utf8", str(script), "--max-states", options["--max-states"], "--file", files[0], *against]
-    return subprocess.run(command).returncode
+    more = [w for flag, name in (("--spec", "--against"), ("--source-root", "--source-root")) if options[name] for w in (flag, options[name])]
+    command = [sys.executable, "-B", "-X", "utf8", str(script), "--max-states", options["--max-states"], "--file", files[0], *more, *(["--weak"] if weak else [])]
+    code = subprocess.run(command).returncode
+    return code if code in (0, 1) else 2  # one that was ended by a signal has told nothing
 
 
 def _version() -> str:

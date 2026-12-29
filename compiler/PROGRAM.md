@@ -53,10 +53,13 @@ the manifest before it.
   hashes written, nothing is written and each is told as `same`. The model is
   read and hashed, not parsed. Else it is compiled again, and a file that comes
   out byte-identical is still not touched, so cargo does not rebuild for it.
-* Files are written beside their places and moved there, the manifest last.
-  After a crash, or two compilers at once in one folder, the outputs may be of
-  different compiles; then the hashes differ and the next compile writes them.
-  Who takes a folder without compiling must check `outputs` and `seal`.
+* Files are written beside their places and moved there, the manifest last, by
+  one compiler at a time in a folder. Where one cannot be moved, those before it
+  are put back: after an error the outputs are those of before, or it is said
+  where the earlier text is. Only a compiler that is killed between two moves
+  leaves outputs of different compiles; then the hashes differ and the next
+  compile writes them. Who takes a folder without compiling, or reads it while
+  another compiles, must check `outputs` and `seal`.
 * The bytes do not depend on the folder, the environment or the build profile.
   The compiler of Rust that built this one is not part of `build`.
 
@@ -69,8 +72,9 @@ Use the existing typed model language with one init. A standalone line
 expand at the first include site, retaining original line numbers. Canonical files are read once. The
 root defaults to the entry directory. Set `--source-root DIR` to admit sibling
 directories. Cycles and paths escaping the root are errors. Diagnostics retain
-source coordinates. Successful generation replaces the module atomically.
-A failed command leaves any previous output in place. Check its exit status.
+source coordinates. A failed command leaves all of the previous output in
+place. Check its exit status. `compiler rust --program --text model.mcrl2` gives
+the text that is compiled, with each include in its place, for other tools.
 
 For example, save this as model.mcrl2 and add `--input birth` after `--program`.
 
@@ -111,9 +115,12 @@ A step is refused at compile time, never left out, where
 * a process is made of itself with no action on the way;
 * the joint actions that the operators permit are too many to be told one by one (a million, counted while they are worked out).
 
-One thing is left out on purpose. A silent step that has no share in a label is never offered together with another step, only
-by itself, before or after it. Every state that is reached with the two together is reached with one and then the other, and
-every visible label that is possible stays possible.
+One defect is open: a silent step that has no share in a label is never offered together with another step, only by itself,
+before or after it. mCRL2 offers the two together also, so a program that hides is not always strongly bisimilar to its model.
+The smallest that show it: `init hide({b}, a || b)`, where `a` can also lead to the end at once, and `init hide({a, b}, a || b)`, where
+one `tau` can (`tests/program/silent_joint_visible.mcrl2`, `silent_joint_silent.mcrl2`). Every state that is reached with the two
+together is reached with one and then the other, and every visible label that is possible stays possible: that weaker relation is
+what these programs have, and it is checked apart. The reason is the number of joint steps, which doubles with each part that can be silent.
 
 ## Execution
 
@@ -175,5 +182,6 @@ copied by the step that changes them: what grows large is best a map.
 
 Checks: `scripts/accept_program.py`, `accept_needs.py` (each model of `tests/needs` with what it must do), `accept_names.py`,
 `accept_manifest.py`, `accept_host.py`, and `program_against_mcrl2.py`: the steps of each model of `tests/program`, and of random
-ones, are those that mCRL2 itself gives; with `--without NAME` also when an optimisation is left out, and with `--mutants` it
+ones, are those that mCRL2 itself gives, up to strong bisimilarity (the nine kept models that show the open defect are told as such,
+and asked beside only up to independent silent steps; `alphabet_reduction` is disputed, for mCRL2 gives two answers); with `--without NAME` also when an optimisation is left out, and with `--mutants` it
 shows that it notices a compiler that is wrong.

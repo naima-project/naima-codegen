@@ -5,9 +5,17 @@
 ### `check-program`: a compiled program against mCRL2
 
 `naima-codegen check-program MODEL` compiles a whole mCRL2 program with the compiler of `compiler/` and compares its steps with
-those that mCRL2 gives, up to independent silent steps. `tests/test_codegen_program.py` shows that a model agrees, that another
-does not agree with it, and that what cannot be told is said so. The generated code of a project does not change; the manifest's
-hash of the generator's command line does, so a project runs `generate` once.
+those that mCRL2 gives, by strong bisimilarity. It exits 0 only for `same`, 1 only for `different`, a difference that was found, and 2
+for whatever cannot be told: a refusal, a bound, a tool that failed or took too long, and `disputed`, where mCRL2 asked in another way
+gives the steps of the program and asked as usual does not. The first version (2d20580) took a model that is the same only up to
+silent steps, or only for another way of asking, for the same, expanded includes by itself where the compiler refuses them, and
+called a failure of a tool a difference: what it said is to be asked again. `--weak` asks the weaker question, and answers `weakly
+same`. `tests/test_codegen_program.py` shows each. The generated code of a project does not change; the manifest's hash of the
+generator's command line does, so a project runs `generate` once.
+
+The compiler puts its files in place all or none: where one cannot be put there, those before it are put back. `compiler rust
+--program --text` gives the text that is compiled, with its includes. `scripts/stable.py` checks the very binary and runtime that it
+delivers, also when they were delivered before.
 
 ### A compiler of whole mCRL2 programs, beside the generator
 

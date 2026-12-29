@@ -21,7 +21,7 @@
     "naima_codegen/__main__.py": "91a1938b6924036e98a7032ef2188a78fb6467ab6df6876b40443836ea26099d",
     "naima_codegen/aterm.py": "c412a1cdb5cf139db51e89bcea35f756ac2103b68b25c683254448b358d4018f",
     "naima_codegen/checks.py": "335a57727f6cfc96c8bdca1538d0aad944543debe23cdc034ba98db46284f774",
-    "naima_codegen/cli.py": "99491accf3ad27a9ed12d1d33429aeae99aca09a8e1267fa0a660a5ae4ed06da",
+    "naima_codegen/cli.py": "8bea8d77dbbbd4f4e2335f17974b297e4d2440bdbd6d98d8aecc93c5035e469a",
     "naima_codegen/config.py": "7d951f079d88582f57b49e67144b369280ad53919a606ba553300587c8e62e9b",
     "naima_codegen/errors.py": "d567bb7bde05acb085aa0867ffbb56b7f2ccddc7aab2eb82357099724b9c4eca",
     "naima_codegen/evaluate.py": "6bff0cf0c273062497f75bc78aea9ffe1abe0f84a3754549bb49b31e9446b0e0",

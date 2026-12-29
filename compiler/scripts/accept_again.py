@@ -10,8 +10,11 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
+import under_test
+
 ROOT = Path(__file__).resolve().parents[1]
 DEBUG = ROOT / "target/debug/compiler"
+# The one that is delivered, when that is what is checked: `main` sets it.
 RELEASE = ROOT / "target/release/compiler"
 ALL = ["program.rs", "program.wit", "manifest.json"]
 FLAGS = ["--input", "order", "--wit", "test:again@0.1.0"]
@@ -31,8 +34,8 @@ def write(folder, files):
         path.write_bytes(text.encode())
 
 
-def compile(folder, *flags, out="out", compiler=DEBUG, **more):
-    return run([compiler, "rust", "--program", *flags, folder / "main.mcrl2", folder / out],
+def compile(folder, *flags, out="out", compiler=None, **more):
+    return run([compiler or DEBUG, "rust", "--program", *flags, folder / "main.mcrl2", folder / out],
                capture_output=True, text=True, timeout=60, **more)
 
 
@@ -156,17 +159,29 @@ def states(tmp):
             assert (set(said.values()) == {"same"}) == consistent, (moved, said)
             assert {n: (out / n).read_bytes() for n in ALL} == good, moved
     (out / "program.rs.1.0.tmp").unlink()
-    # The manifest cannot be moved: the program was, and the next compile sees it.
-    write(folder, other)
-    (out / "manifest.json").unlink()
-    (out / "manifest.json").mkdir()
-    result = compile(folder, *FLAGS)
-    assert result.returncode > 0 and "cannot write" in result.stderr + result.stdout, result
-    assert sorted(p.name for p in out.iterdir()) == sorted(ALL), "files left behind"
-    (out / "manifest.json").rmdir()
-    (out / "manifest.json").write_bytes(old["manifest.json"])
+    # One of the files cannot be put there: then none is, and what was there is as it was.
     write(folder, MODEL)
-    assert made(folder, *FLAGS)["program.rs"] == "made" and outputs(out) == old
+    made(folder, *FLAGS)
+    write(folder, other)
+    for name in ALL:
+        others = [n for n in ALL if n != name]
+        (out / name).unlink()
+        (out / name).mkdir()
+        age(out)
+        result = compile(folder, *FLAGS)
+        assert result.returncode > 0 and "cannot write" in result.stderr + result.stdout and name in result.stderr + result.stdout, result
+        assert sorted(p.name for p in out.iterdir()) == sorted(ALL), "files left behind"
+        assert {n: (out / n).read_bytes() for n in others} == {n: old[n] for n in others} and not touched(out), name
+        (out / name).rmdir()
+        assert made(folder, *FLAGS)[name] == "made" and outputs(out) == new, "after the obstacle is gone"
+        write(folder, MODEL)
+        made(folder, *FLAGS)
+        assert outputs(out) == old
+        write(folder, other)
+    # The same in a folder that had nothing.
+    shutil.rmtree(out)
+    (out / "manifest.json").mkdir(parents=True)
+    assert compile(folder, *FLAGS).returncode > 0 and [p.name for p in out.iterdir()] == ["manifest.json"]
 
 
 def together(tmp, pool):
@@ -311,8 +326,16 @@ def traces(tmp, pool):
 
 
 def main(tmp):
-    for profile in [[], ["--release"]]:
-        run(["cargo", "build", "--offline", "--quiet", "--target-dir", ROOT / "target", *profile], cwd=ROOT, check=True)
+    global DEBUG, RELEASE
+    RELEASE = under_test.compiler(release=True)
+    under_test.cargo_build(ROOT)
+    if RELEASE != ROOT / "target/release/compiler":
+        # All that is asked below of the one of this tree is asked first of the one that is delivered.
+        ours, DEBUG = DEBUG, RELEASE
+        for name, part in [("unchanged", unchanged), ("states", states), ("build", build), ("diagnostics", diagnostics)]:
+            (tmp / "delivered" / name).mkdir(parents=True)
+            part(tmp / "delivered" / name)
+        DEBUG = ours
     with ThreadPoolExecutor(8) as pool:
         parts = [pool.submit(f, tmp) for f in (unchanged, states, build, diagnostics)]
         for part in parts:

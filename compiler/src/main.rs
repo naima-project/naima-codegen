@@ -22,6 +22,7 @@ const COMMANDS: &[Command] = &[
 compiler rust --program [--source-root DIR] [--input ACTION]... [--ask ACTION]... [--wit NAMESPACE:NAME] <root.mcrl2> <folder>
         a whole program into program.rs, and manifest.json, which tells it; `--ask`: an action whose last value answers a question;
         `--wit`: and program.wit, the same as a WIT package; `--without indexes|parts|sharing`: one optimisation less, to be measured
+compiler rust --program --text [--source-root DIR] <root.mcrl2>   the text that is compiled, with each include in its place
 compiler rust [--trial | --words] [--outside MODEL] <wiring> <folder>   one Rust module for a wiring, with its machines inside; what may stop a run is told, as `join` does.
         `--words`: with a module `words`, the other side of `compiler words`"),
     ("words", words::run, "words [--outside MODEL] <wiring> <folder>   words.ts: in TypeScript, what the code around a program says to it, hears from it and asks it, as bytes"),

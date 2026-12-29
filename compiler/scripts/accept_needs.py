@@ -9,9 +9,10 @@ from subprocess import run
 from sys import argv
 from tempfile import TemporaryDirectory
 
+import under_test
+
 ROOT = Path(__file__).resolve().parents[1]
 NEEDS = ROOT / "tests/needs"
-COMPILER = ROOT / "target/debug/compiler"
 HEAD = """use super::{name} as program;
 use program::{{Action, State}};
 fn hears(s: &mut State, a: Action) -> rt::Ran<bool> {{ s.receive(&a, |_, _| true) }}
@@ -24,20 +25,20 @@ Ok(())
 """
 
 
-def generate(folder, model, flags):
+def generate(folder, model, flags, compiler):
     folder.mkdir()
-    made = run([COMPILER, "rust", "--program", *flags, model, folder], capture_output=True, text=True, timeout=60)
+    made = run([compiler, "rust", "--program", *flags, model, folder], capture_output=True, text=True, timeout=60)
     assert made.returncode == 0, (folder.name, made.stdout, made.stderr)
     return (folder / "program.rs").read_text()
 
 
-def need(tmp, name):
+def need(tmp, name, compiler):
     body = (NEEDS / f"{name}.rs").read_text()
-    generate(tmp / name, NEEDS / f"{name}.mcrl2", body.splitlines()[0].removeprefix("// flags:").split())
+    generate(tmp / name, NEEDS / f"{name}.mcrl2", body.splitlines()[0].removeprefix("// flags:").split(), compiler)
     (tmp / name / "goes.rs").write_text(HEAD.format(name=name, body=body))
 
 
-def growth(tmp):
+def growth(tmp, compiler):
     """Domains side by side, each closed in itself, and one word that more and more hear: the text grows with the model."""
     def closed(n):
         each = range(1, n + 1)
@@ -57,16 +58,16 @@ def growth(tmp):
         for n in (4, 12, 36):
             model = tmp / f"{shape.__name__}{n}.mcrl2"
             model.write_text(shape(n))
-            lines.append(len(generate(tmp / f"{shape.__name__}{n}", model, []).splitlines()))
+            lines.append(len(generate(tmp / f"{shape.__name__}{n}", model, [], compiler).splitlines()))
         assert lines[2] - lines[1] < 4 * (lines[1] - lines[0]), (shape.__name__, lines)
         print(f"{shape.__name__}: {lines} lines for 4, 12 and 36")
 
 
 def main(tmp, names):
-    for folder in [ROOT, ROOT / "rt"]:
-        run(["cargo", "build", "--offline", "--quiet"], cwd=folder, check=True)
+    under_test.cargo_build(ROOT / "rt")
+    compiler = under_test.compiler()
     for name in names:
-        need(tmp, name)
+        need(tmp, name, compiler)
     mods = "".join(f'#[path = "{n}/program.rs"] mod {n};\n#[path = "{n}/goes.rs"] mod {n}_goes;\n' for n in names)
     calls = "".join(f'        "{n}" => {n}_goes::goes().expect("a fault"),\n' for n in names)
     (tmp / "main.rs").write_text(f"#![allow(warnings)]\n{mods}fn main() {{\n    match &*std::env::args().nth(1).unwrap() {{\n{calls}        _ => panic!(),\n    }}\n}}\n")
@@ -77,7 +78,7 @@ def main(tmp, names):
     bad = [(n, r.stderr) for n, r in zip(names, ran) if r.returncode]
     assert not bad, bad
     if len(names) > 1:
-        growth(tmp)
+        growth(tmp, compiler)
     print(f"accept_needs: {len(names)} models do what they must")
 
 
