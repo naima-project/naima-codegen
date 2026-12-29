@@ -3,6 +3,8 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
+import under_test
+
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {
     "sortnames": """sort State = struct Some | None | Ok(Action: Nat); Action = struct Done | P0 | Self(Program: State); Program = struct Vec(Place0) | Err;
@@ -56,14 +58,14 @@ MAIN = "mod program;\nfn main() { let mut s = program::State::initial().unwrap()
 
 
 def main(tmp):
-    for folder in [ROOT, ROOT / "rt"]:
-        run(["cargo", "build", "--offline", "--quiet", "--target-dir", folder / "target"], cwd=folder, check=True)
+    under_test.cargo_build(ROOT / "rt")
+    compiler = under_test.compiler()
     for name, model in MODELS.items():
         folder = tmp / name
         folder.mkdir()
         (folder / "model.mcrl2").write_text(model)
         flags = ["--input", "birth"] if name == "dynamic" else []
-        run([ROOT / "target/debug/compiler", "rust", "--program", *flags, "model.mcrl2", "."], cwd=folder, check=True, capture_output=True)
+        run([compiler, "rust", "--program", *flags, "model.mcrl2", "."], cwd=folder, check=True, capture_output=True)
         main_rs = (GIVEN if name == "given" else "") + MAIN
         if name == "wide":
             main_rs = main_rs.replace("for _", "let _: program::Action = program::Action::told(0u64); for _")

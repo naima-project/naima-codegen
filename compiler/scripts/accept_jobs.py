@@ -11,6 +11,8 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
+import under_test
+
 ROOT = Path(__file__).resolve().parents[1]
 JOBS = ROOT / "examples/jobs"
 FLAGS = "--input add --input cancel --input finished --input tick --ask status --ask line".split()
@@ -60,11 +62,10 @@ def verdicts(steps):
 
 
 def shells(tmp):
-    sh("cargo", "build", "--offline", "--quiet", cwd=ROOT)
     copy = tmp / "compiler/examples/jobs"
     shutil.copytree(JOBS, copy, ignore=shutil.ignore_patterns("target", "generated", "*.wasm", "Cargo.lock"))
     shutil.copytree(ROOT / "rt", tmp / "compiler/rt", ignore=shutil.ignore_patterns("target"))
-    sh(ROOT / "target/debug/compiler", "rust", "--program", *FLAGS, copy / "jobs.mcrl2", copy / "generated")
+    sh(under_test.compiler(), "rust", "--program", *FLAGS, copy / "jobs.mcrl2", copy / "generated")
     cargo = ["cargo", "build", "--offline", "--quiet", "--release"]
     sh(*cargo, cwd=copy / "app")
     native = copy / "app/target/release/jobs"

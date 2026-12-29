@@ -7,8 +7,10 @@ use syntax::model::{parse, refuse, tree::PartKind};
 use text::source::{Message, Source};
 
 pub(super) fn run(args: Args<'_>) -> Answer {
-    let [entry, folder] = args.paths[..] else {
-        return Err(None);
+    let (entry, folder) = match args.paths[..] {
+        [entry, folder] if !args.has("--text") => (entry, folder),
+        [entry] if args.has("--text") => (entry, entry),
+        _ => return Err(None),
     };
     let entry = Path::new(entry).canonicalize().map_err(cannot_read)?;
     let base = match args.value("--source-root") {
@@ -18,6 +20,9 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     let mut package = Package::default();
     if let Err(why) = package.add(&base, &entry, "") {
         return Ok((why + "\n", FAULT));
+    }
+    if args.has("--text") {
+        return Ok((Source::fragments(package.files).text, 0));
     }
     let sources: Vec<_> = std::mem::take(&mut package.hashes).into_iter().collect();
     let from_root = entry.strip_prefix(&base).ok().and_then(Path::to_str).unwrap_or_default().replace(std::path::MAIN_SEPARATOR, "/");
@@ -86,6 +91,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     let outputs: Vec<_> = files.iter().map(|(n, text)| (*n, sha256(text.as_bytes()))).collect();
     // The manifest last: who finds a new one finds what it tells.
     files.push(("manifest.json", again::sealed(&manifest, &made_from, &outputs)));
+    // All of them or none: see `again`.
     std::fs::create_dir_all(folder).map_err(cannot_write)?;
     let changed = again::replace(Path::new(folder), &files).map_err(cannot_write)?;
     Ok((files.iter().zip(changed).map(|(f, c)| told(folder, f.0, c)).collect(), 0))

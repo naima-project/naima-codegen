@@ -1,0 +1,2 @@
+act a, b;
+init hide({a, b}, a || b);

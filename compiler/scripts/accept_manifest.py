@@ -8,6 +8,8 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
+import under_test
+
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = json.loads((ROOT / "manifest.schema.json").read_text())
 
@@ -157,9 +159,8 @@ fn main() {{
 
 
 def main(tmp):
-    for folder in [ROOT, ROOT / "rt"]:
-        run(["cargo", "build", "--offline", "--quiet", "--target-dir", folder / "target"], cwd=folder, check=True)
-    compiler = ROOT / "target/debug/compiler"
+    under_test.cargo_build(ROOT / "rt")
+    compiler = under_test.compiler()
     wasm_tools = shutil.which("wasm-tools") or shutil.which("wasm-tools", path=str(ROOT.parent / "target/tools/bin"))
 
     def generate(folder, files, *flags, refuse=False):

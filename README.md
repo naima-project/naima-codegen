@@ -121,7 +121,7 @@ naima-codegen generate --check [--project DIR]       # regenerate and compare wi
 naima-codegen generate --front-end [--project DIR]   # only judge the model
 naima-codegen check-refinement [--project DIR] [--no-model] [group...]
 naima-codegen check-refinement --properties [--project DIR] [group...]
-naima-codegen check-program [--against SPEC] MODEL   # a whole program, compiled, against mCRL2
+naima-codegen check-program [--against SPEC] [--weak] MODEL   # a whole program, compiled, against mCRL2
 naima-codegen --version
 ```
 
@@ -130,9 +130,11 @@ each group of instances. It checks that the refined traces are traces of the mod
 reachable state is blocked, that every label selects one summand, that every event the environment can send is accepted,
 and that no observer fires. With `--properties` it checks the property items of the project on the refined systems.
 `check-program` is about a whole mCRL2 program ([compiler/PROGRAM.md](compiler/PROGRAM.md)) and no project: it compiles MODEL and compares the
-steps of the compiled program, in every state that it reaches, with those that mCRL2 gives. It exits 0 when they are the same, 1
-when they are not, and 2 when this cannot be told. SPEC is for a program that creates processes, which mCRL2 cannot linearise: the
-same with all of them there from the start. It needs cargo.
+steps of the compiled program, in every state that it reaches, with those that mCRL2 gives. It exits 0 when they are the same
+(strongly bisimilar), 1 when they are different, and 2 when this cannot be told: a model that is refused, too many states, a tool that
+failed, mCRL2 in disagreement with itself. A program never offers a silent step together with an independent one, as mCRL2 does, so
+one that hides can be different: `--weak` asks whether it is the same up to that, and answers `weakly same`. SPEC is for a program that
+creates processes, which mCRL2 cannot linearise: the same with all of them there from the start. It needs cargo.
 
 ## Verifying a model with the mCRL2 tools directly
 
