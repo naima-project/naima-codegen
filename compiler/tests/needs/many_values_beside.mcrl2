@@ -1,0 +1,4 @@
+% A round takes some of many values and goes further in the next: also where another kind of step comes after them.
+act  a: Nat; b, c;
+proc P = sum n: Nat . (n < 40) -> a(n) . P + b . P + c . P;
+init P;

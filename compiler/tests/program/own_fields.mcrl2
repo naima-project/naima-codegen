@@ -1,0 +1,20 @@
+% What is compared with a constructor of its own parts: of another constructor it differs, and no part of it is needed to know.
+sort Word = struct moved(place: Nat) | begun | named(by: Nat, at: Nat) | both(left: Word, right: Word) | all(each: List(Nat)) | kept(rows: Nat -> Nat, one: Nat);
+act  tells: Nat # Nat; also: Nat # Bool;
+map  one: Nat -> Word;
+     touches, inside, beside: Word -> Nat;
+     lists: List(Nat) -> Nat;
+     rest: List(Nat) -> List(Nat);
+var  w: Word; l: List(Nat);
+eqn  one(0) = moved(4);  one(1) = begun;  one(2) = named(3, 7);  one(3) = named(2, 7);
+     one(4) = both(moved(2), begun);  one(5) = both(begun, begun);  one(6) = all([]);  one(7) = all([5, 6]);
+     one(8) = both(moved(1), named(1, 1));  one(9) = both(moved(1), named(1, 2));  one(10) = kept(lambda n: Nat . n mod 2, 3);
+     touches(w) = if(w == moved(place(w)), place(w) + 1, if(named(3, at(w)) == w, at(w), 0));
+     inside(w) = if(w == both(moved(place(left(w))), right(w)), 1 + place(left(w)), if(w != all(head(each(w)) |> tail(each(w))), 0, 9));
+     beside(w) = if(both(moved(place(left(w))), named(place(left(w)), at(right(w)))) == w, at(right(w)), if(moved(place(w)) == begun, 7, if(w == kept(rows(w), one(w)), 8, 0)));
+     lists(l) = if(l == head(l) |> rest(l), head(l), if([head(l), 2] == l, 5, if([] == head(l) |> l, 6, 1)));
+     rest(l) = tail(l);
+proc P = sum n: Nat . (n < 11) -> tells(touches(one(n)), inside(one(n)) + 10 * beside(one(n))) . P
+       + sum n: Nat . (n < 11 && one(n) == both(left(one(n)), begun)) -> also(n, true) . P
+       + tells(lists([]), lists([3, 2])) . P;
+init P;

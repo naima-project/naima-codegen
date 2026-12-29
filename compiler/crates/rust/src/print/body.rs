@@ -337,8 +337,10 @@ impl<'r, 'c> Body<'r, 'c> {
         let l = format!("let near = {keys};");
         self.line(deep, "{");
         self.line(deep + 1, &l);
-        let (far, at) = (self.own(far), self.m.at(far.span));
-        self.line(deep + 1, &format!("if {far} {{ return rt::stop(rt::What::Endless, {at}); }}"));
+        if !matches!(far.kind, Kind::Bool(false)) {
+            let (far, at) = (self.own(far), self.m.at(far.span));
+            self.line(deep + 1, &format!("if {far} {{ return rt::stop(rt::What::Endless, {at}); }}"));
+        }
         let head = format!("for {} in near {{", self.name(i, false));
         self.block(&head, v, deep + 1);
         self.after.truncate(n);

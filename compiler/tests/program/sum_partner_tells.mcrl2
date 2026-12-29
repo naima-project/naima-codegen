@@ -1,0 +1,13 @@
+% `say(k)` is meant of every k but a few, so only who hears it says which; and of the other two, of a few only.
+act  go, done, say, hear, nobody, tell, know, told, put, take, puts: Nat; ask, give, asks: Nat # Nat;
+map  none, two: Nat -> Nat;
+var  k: Nat;
+eqn  none(k) = 0;  two(k) = if(k == 2 || k == 5, 0, 1);
+proc S(f: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> say(k) . S(f) + sum k: Nat . (k < 6) -> go(k) . S(f[k -> if(f(k) == 0, 1, 0)]);
+     M(k: Nat) = hear(k) . done(k) . M(k);
+     T(f: Nat -> Nat, g: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> tell(k) . T(g, f);
+     K(f: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> know(k) . K(f);
+     A(f: Nat -> Nat, n: Nat) = sum k: Nat . (f(k) == n) -> ask(k, n) . A(f, n);
+     G = sum n: Nat . give(3, n) . G + sum k: Nat . (k < 3) -> give(k, 1) . G;
+init allow({go, nobody, done, told, asks}, comm({say | hear -> nobody, tell | know -> told, ask | give -> asks},
+     S(none) || M(1) || M(3) || T(none, two) || K(two) || A(none, 0) || A(two, 1) || G));

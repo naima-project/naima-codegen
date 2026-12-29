@@ -4,7 +4,7 @@ use crate::table::Item;
 use core_lang::elsewhere::{bounded, Near};
 use core_lang::implied::{implied, Seen};
 use core_lang::tree::*;
-use core_lang::walk::{conjuncts, finite, free, inside, reads_back, uncast};
+use core_lang::walk::{conjuncts, finite, free, inside, never_stops, reads_back, uncast};
 
 #[derive(Clone, Debug)]
 pub enum Find {
@@ -71,11 +71,6 @@ pub fn endless(f: &[Find]) -> Vec<Id> {
         _ => vec![],
     };
     f.iter().flat_map(of).collect()
-}
-
-/// Of variables, constructors and collections of them alone.
-fn never_stops(e: &E) -> bool {
-    matches!(e.kind, Kind::Var(_) | Kind::Bool(_) | Kind::Num(_) | Kind::Con(..) | Kind::List(_) | Kind::Set(_)) && inside(e).into_iter().all(never_stops)
 }
 
 fn ends(path: &[Item]) -> usize {

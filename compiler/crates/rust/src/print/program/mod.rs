@@ -3,6 +3,7 @@
 mod emit;
 mod join;
 mod soup;
+mod sure;
 mod want;
 
 use super::{headed, Found, Given, Module};

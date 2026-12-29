@@ -203,6 +203,30 @@ pub fn goes_on_as_it_was(core: &Core, p: &Proc, home: Id) -> bool {
     *i == home && core.procs[*i].params.iter().zip(v).all(|(i, e)| matches!(e.kind, Kind::Var(j) if j == *i))
 }
 
+/// Of variables, constructors and collections of them alone.
+pub fn never_stops(e: &E) -> bool {
+    matches!(e.kind, Kind::Var(_) | Kind::Bool(_) | Kind::Num(_) | Kind::Con(..) | Kind::List(_) | Kind::Set(_)) && inside(e).into_iter().all(never_stops)
+}
+
+/// The constructor that the term is written with, by its number, and its parts; of a list, 0 for `[]` and 1 for `x |> l`.
+pub fn built(e: &E) -> Option<(usize, Vec<E>)> {
+    match &e.kind {
+        Kind::Con(_, k, v) => Some((*k, v.clone())),
+        Kind::List(v) => Some(match &v[..] {
+            [] => (0, vec![]),
+            [x, l @ ..] => (1, vec![x.clone(), expr(e.span, e.sort.clone(), Kind::List(l.to_vec()))]),
+        }),
+        Kind::Op(Op::First, v) => Some((1, v.clone())),
+        _ => None,
+    }
+}
+/// Written with a constructor, of parts that may not be there. Two values of other constructors differ, whatever their parts are:
+/// so `w == moved(place(w))` is false of a `w` that has no `place`. Compared with such a term the constructor comes first, and the
+/// parts are worked out only when it is the same.
+pub fn is_opened(e: &E) -> bool {
+    built(e).is_some() && !never_stops(e)
+}
+
 /// Whether a term can be read backwards, from its value to its variables: variables that are open, under constructors, in a list,
 /// beside things that are known.
 pub fn reads_back(e: &E, open: &[Id], known: &dyn Fn(&E) -> bool) -> bool {

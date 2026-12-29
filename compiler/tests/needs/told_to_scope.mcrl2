@@ -1,0 +1,8 @@
+% The same, where who says it stands in a scope of its own; and one whom nobody tells, whose steps have no end.
+act  born, set: Nat; say, near, hear, nobody, all: Nat;
+proc S(f: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> say(k) . S(f);
+     M(k: Nat) = hear(k) . delta;
+     F = sum k: Nat . born(k) . (M(k) || F);
+     E(f: Nat -> Nat) = sum n: Nat . set(n) . sum k: Nat . (f(k) == n) -> all(k) . E(f);
+map  none: Nat -> Nat; var k: Nat; eqn none(k) = 0;
+init allow({born, nobody, set, all}, comm({near | hear -> nobody}, rename({say -> near}, allow({say}, S(none) || S(none))) || F || E(none)));

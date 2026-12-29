@@ -80,6 +80,11 @@ impl Cursor {
         self.held = false;
     }
 
+    /// Whether nothing was held back for the round after: neither one who was born later, nor a value of a `sum` too far on.
+    pub fn is_whole(&self) -> bool {
+        !self.held
+    }
+
     // For the text that the compiler prints.
 
     /// Before a search. `births`: how many were born so far, those of the beginning among them; never 0.
@@ -164,6 +169,8 @@ impl Cursor {
             return false;
         }
         self.last.clone_from(&self.now);
+        // The kind is not gone through to its end, and what was held back before it is held back still.
+        self.held |= std::mem::replace(&mut self.before, false);
         true
     }
 }

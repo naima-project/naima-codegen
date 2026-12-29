@@ -749,7 +749,7 @@ impl<'s> Plan<'s> {
     }
 
     fn leaf(&self, b: &mut Body<'_, '_>, s: &Stage, a: &Alt, mut deep: usize) {
-        let Who::Leaf { leaf: l, offer: j, index, again, part, .. } = &a.who else { unreachable!("asked for a leaf") };
+        let Who::Leaf { leaf: l, offer: j, index, again, part, far, .. } = &a.who else { unreachable!("asked for a leaf") };
         let (leaf, m) = (&self.soup.leaves[*l], b.m);
         let o = &leaf.offers[*j];
         let was_half = if let Turn::Last(n) = part { Some(n) } else { None };
@@ -783,6 +783,10 @@ impl<'s> Plan<'s> {
             b.line(deep, &format!("if self.{from}one as u64 + 1).filter(is_here).nth({}).is_none() {{ break; }}", a.needs - 1));
         }
         let beyond: String = a.beyond.iter().map(|q| format!("one <= q{q} || ")).collect();
+        if let Some((is, e)) = far {
+            let t = b.many_times(|b| b.before(free(e), |b| b.own(e)));
+            b.line(deep, &format!("if {}matches!((|| -> rt::Ran<bool> {{ Ok({t}) }})(), Ok(false)) {{ continue; }}", if *is { "" } else { "!" }));
+        }
         b.line(deep, &format!("if {elsewhere}{beyond}!cx.may({l}, one, m.birth, {again}) || !cx.enter(one as u64) {{ continue; }}"));
         if !s.home {
             b.line(deep, "let h = m.home;");

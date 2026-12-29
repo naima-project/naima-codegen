@@ -45,6 +45,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import children  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "tests/program"
 JOBS = min(8, os.cpu_count() or 1)
@@ -298,7 +301,12 @@ where
         for taken in 0.. {
             let mut next = states[at].clone();
             if !next.next(&mut cursor, None, &mut label, &mut origins).map_err(fault)? {
-                break;
+                // A `sum` of many values is gone through in several rounds, each of which goes further.
+                if cursor.is_whole() {
+                    break;
+                }
+                cursor.renew();
+                continue;
             }
             // The same participants are met in few orders, and not in each.
             if taken > 10 * labels.len() + 1000 {
@@ -396,10 +404,7 @@ class Unusable(Exception):
 
 
 def run(command, seconds, **kw):
-    try:
-        return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=seconds, **kw)
-    except subprocess.TimeoutExpired:
-        return None
+    return children.run(command, seconds, **kw)
 
 
 def tool(name):
@@ -411,7 +416,8 @@ def tool(name):
 
 def build():
     for folder in [ROOT, ROOT / "rt"]:
-        made = subprocess.run(["cargo", "build", "--offline", "--quiet", "--target-dir", str(folder / "target")], cwd=folder)
+        made = run(["cargo", "build", "--offline", "--quiet", "--target-dir", folder / "target"], None, cwd=folder)
+        sys.stderr.write(made.stderr)
         if made.returncode:
             raise Unusable(f"cargo could not build {folder.name}")
     return ROOT / "target/debug/compiler"
@@ -1233,6 +1239,7 @@ def main():
     parser.add_argument("--weak", action="store_true", help="take also what is the same only up to independent silent steps, and say which it is")
     parser.add_argument("--spec", type=Path, help="with --file: the model that mCRL2 reads, where it cannot linearise FILE")
     options = parser.parse_args()
+    children.end_with_us()
     sys.stdout.reconfigure(line_buffering=True)
     WITHOUT.extend(options.without)
     global WEAK

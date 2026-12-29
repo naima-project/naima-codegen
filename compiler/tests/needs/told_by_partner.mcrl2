@@ -1,0 +1,7 @@
+% The server tells for every key whether nobody waits, and each member asks for its own key alone.
+act  born, set, done: Nat; say, hear, nobody: Nat;
+proc S(f: Nat -> Nat) = sum k: Nat . (f(k) == 0) -> say(k) . S(f) + sum n: Nat . set(n) . S(lambda k: Nat . if(k == 7, 0, n));
+     M(k: Nat) = hear(k) . done(k) . delta;
+     F = sum k: Nat . born(k) . (M(k) || F);
+map  none: Nat -> Nat; var k: Nat; eqn none(k) = 0;
+init allow({born, set, nobody, done}, comm({say | hear -> nobody}, S(none) || F));

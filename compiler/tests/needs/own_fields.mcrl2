@@ -1,0 +1,12 @@
+% A value that comes from outside is asked for its shape by its own fields. `Tree` holds itself, and one field has no name.
+sort Word = struct moved(place: Nat) | begun | named(by: Nat, at: Nat);
+     Tree = struct leaf(Nat) | node(low: Tree, high: Tree);
+act  hears, asks: Word; tells, sees: Nat; grows: Tree;
+map  touches: Word -> Nat;
+     deep: Tree -> Nat;
+var  w: Word; t: Tree;
+eqn  touches(w) = if(w == moved(place(w)), place(w) + 1, if(w == named(3, at(w)), at(w), 0));
+     deep(t) = if(t == node(node(low(low(t)), high(low(t))), high(t)), 2, if(t == node(low(t), leaf(4)), 1, 0));
+proc P = sum w: Word . hears(w) . tells(touches(w)) . P + sum t: Tree . grows(t) . tells(deep(t)) . P
+       + sum w: Word . asks(w) . ((w == moved(place(w))) -> sees(place(w)) . P <> P);
+init P;
