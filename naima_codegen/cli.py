@@ -2,6 +2,7 @@
 
     naima-codegen generate [--check | --front-end] [--project DIR]
     naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
+    naima-codegen check-program [--against SPEC] [--max-states N] MODEL
 
 generate: linearise the model with the pinned toolset, refuse what is outside
 the accepted subset listing every refusal with its code, then write the code of
@@ -31,6 +32,13 @@ item under [project] properties whose model is <model>/systems/<group>.mcrl2,
 on the group's refined system. Prints one line per check; exit status 1 when
 any fails. Long on large models: run detached with a log.
 
+check-program: compile MODEL, a whole mCRL2 program, with the compiler of compiler/
+(compiler/PROGRAM.md), walk every state that the compiled program reaches, and compare its
+steps with those that mCRL2 gives (lps2lts, ltscompare). SPEC is what mCRL2 reads instead,
+where it cannot linearise MODEL: a program that creates processes, written with all of them
+there from the start. Exit status 0 when the steps are the same, 1 when they are not, 2 when
+this cannot be told (refused, more than N states, a tool missing). Needs cargo.
+
 The project is the directory DIR (default: the current directory); its
 codegen.toml says where the model and the outputs are (§3.6.9).
 """
@@ -45,7 +53,8 @@ from pathlib import Path
 from .errors import GeneratorError
 
 USAGE = """usage: naima-codegen generate [--check | --front-end] [--project DIR]
-       naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]"""
+       naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
+       naima-codegen check-program [--against SPEC] [--max-states N] MODEL"""
 
 
 def _project_arg(argv: list) -> tuple[Path, list] | None:
@@ -137,6 +146,36 @@ def check_refinement(root: Path, argv: list) -> int:
     return 0 if ok else 1
 
 
+def check_program(argv: list) -> int:
+    import shutil
+    import subprocess
+
+    options, files, k = {"--against": None, "--max-states": "20000"}, [], 0
+    while k < len(argv):
+        name, eq, value = argv[k].partition("=")
+        if name in options:
+            if not eq:
+                k += 1
+                value = argv[k] if k < len(argv) else ""
+            options[name] = value
+        else:
+            files.append(argv[k])
+        k += 1
+    if len(files) != 1 or files[0].startswith("-") or "" in options.values() or not options["--max-states"].isdigit():
+        print(USAGE, file=sys.stderr)
+        return 2
+    missing = [t for t in ("cargo", "mcrl22lps", "lps2lts", "ltscompare") if shutil.which(t) is None]
+    absent = [f for f in (files[0], options["--against"]) if f is not None and not Path(f).is_file()]
+    if missing or absent:
+        said = ["%s is not on PATH" % t for t in missing] + ["%s is not a file" % f for f in absent]
+        print("naima-codegen check-program: " + "; ".join(said), file=sys.stderr)
+        return 2
+    script = Path(__file__).resolve().parent.parent / "compiler" / "scripts" / "program_against_mcrl2.py"
+    against = ["--spec", options["--against"]] if options["--against"] else []
+    command = [sys.executable, "-B", str(script), "--max-states", options["--max-states"], "--file", files[0], *against]
+    return subprocess.run(command).returncode
+
+
 def _version() -> str:
     """`naima-codegen <version>`, and the commit of the git checkout it runs from when it is one."""
     import subprocess
@@ -160,6 +199,8 @@ def main(argv: list | None = None) -> int:
     if argv[:1] == ["--version"]:
         print(_version())
         return 0
+    if argv[:1] == ["check-program"]:
+        return check_program(argv[1:])
     parsed = _project_arg(argv[1:]) if argv else None
     if parsed is None or argv[0] not in ("generate", "check-refinement"):
         print(USAGE, file=sys.stderr)

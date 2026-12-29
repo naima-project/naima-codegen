@@ -121,6 +121,7 @@ naima-codegen generate --check [--project DIR]       # regenerate and compare wi
 naima-codegen generate --front-end [--project DIR]   # only judge the model
 naima-codegen check-refinement [--project DIR] [--no-model] [group...]
 naima-codegen check-refinement --properties [--project DIR] [group...]
+naima-codegen check-program [--against SPEC] MODEL   # a whole program, compiled, against mCRL2
 naima-codegen --version
 ```
 
@@ -128,6 +129,10 @@ naima-codegen --version
 each group of instances. It checks that the refined traces are traces of the model, that no step goes on forever, that no
 reachable state is blocked, that every label selects one summand, that every event the environment can send is accepted,
 and that no observer fires. With `--properties` it checks the property items of the project on the refined systems.
+`check-program` is about a whole mCRL2 program ([compiler/PROGRAM.md](compiler/PROGRAM.md)) and no project: it compiles MODEL and compares the
+steps of the compiled program, in every state that it reaches, with those that mCRL2 gives. It exits 0 when they are the same, 1
+when they are not, and 2 when this cannot be told. SPEC is for a program that creates processes, which mCRL2 cannot linearise: the
+same with all of them there from the start. It needs cargo.
 
 ## Verifying a model with the mCRL2 tools directly
 
