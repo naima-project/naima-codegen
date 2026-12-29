@@ -60,6 +60,8 @@ pub struct Facts {
     /// The names of the actions that can be in an outer label.
     visible: BTreeSet<String>,
     pub(super) idle: Vec<Idle>,
+    /// Where steps may be missing, and which hidden action they have.
+    pub(super) unsaid: Vec<(Place, String)>,
     /// The same, for a person to read.
     pub warnings: Vec<Message>,
 }
@@ -176,7 +178,7 @@ pub(super) fn facts(m: &Module<'_>) -> Facts {
         params: f.params.iter().map(ty).collect(),
         result: ty(&f.result),
     });
-    Facts { sorts: sorts.collect(), acts: acts.collect(), funs: funs.collect(), visible: visible(core), idle: vec![], warnings: vec![] }
+    Facts { sorts: sorts.collect(), acts: acts.collect(), funs: funs.collect(), visible: visible(core), idle: vec![], unsaid: vec![], warnings: vec![] }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -219,6 +221,17 @@ impl Facts {
             let text = format!("{} -> {}", n.from.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join("|"), n.to);
             self.warnings.push(Message::warning(n.at, format!("no step ever has the communication `{text}`: {}", why.join("; ")), ""));
             self.idle.push(Idle { at: at(n.at), from: n.from, to: n.to, removed });
+        }
+    }
+
+    /// The steps that may be missing: a defect of the compiler, told where it can matter.
+    pub(super) fn tell_unsaid(&mut self, unsaid: Vec<(Span, usize)>, m: &Module<'_>) {
+        for (span, act) in unsaid {
+            let name = m.core.acts[act].name.clone();
+            let what = format!("the program may lack steps in which `{name}`, hidden outside this, is said here several times at once");
+            self.warnings.push(Message::warning(span, what, "an `allow` around it, with the joint actions that are meant"));
+            let (line, column) = m.found.source.place(span.start);
+            self.unsaid.push(((m.found.source.file(span.start).1.to_string(), line, column), name));
         }
     }
 
@@ -314,8 +327,9 @@ impl Facts {
             ("actions", List(acts.collect())),
             ("functions", List(funs.collect())),
         ];
-        if !self.idle.is_empty() {
-            all.push(("warnings", List(idle.collect())));
+        let unsaid = self.unsaid.iter().map(|(p, act)| Json::Object(vec![("kind", Json::str("hidden-steps-may-be-missing")), ("at", at(p)), ("action", Json::str(act))]));
+        if !self.idle.is_empty() || !self.unsaid.is_empty() {
+            all.push(("warnings", List(idle.chain(unsaid).collect())));
         }
         Json::Object(all)
     }

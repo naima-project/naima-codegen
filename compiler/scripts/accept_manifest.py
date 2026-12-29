@@ -158,6 +158,13 @@ fn main() {{
 """
 
 
+FAMILY = """act b, c, e, f: Bool; seen, go;
+proc P = (c(true)|f(true)) . seen . delta;
+     Q = (b(true)|b(true)) . delta;
+     M = go . (M || Q);
+     R = e(true) . delta;
+init allow({c, e, seen, go}, hide({f}, comm({c|f -> e}, rename({b -> f}, comm({b|c -> b}, P || M)) || R)));
+"""
 NEVER = """act a, b, c, d;
 proc P = a . P; Q = b . Q; R = c . R;
 init allow({d}, comm({a|b|c -> d}, P || allow({b, c}, Q || R)));
@@ -207,6 +214,13 @@ def warns(compiler, tmp):
     assert told("unnamed", f"act a, b, d;\nproc P = a . P; N = {apart};\ninit P;\n")[:2] == ([], "")
     found, _, _ = told("after", f"act a, b, d, e, f, g;\nproc P = a . P; Q = e . {apart};\ninit allow({{g}}, comm({{e|f -> g}}, Q || P));\n")
     assert [w["result"] for w in found] == ["g"], found
+    # Steps that the compiler does not look for: any number of processes say what is hidden, with values and somebody to meet.
+    found, text, _ = told("missing", FAMILY)
+    assert found == [{"kind": "hidden-steps-may-be-missing", "at": place(6, 57), "action": "f"}], found
+    assert text.startswith("main.mcrl2:6:57: warning: the program may lack steps in which `f`, hidden outside this, "), text
+    # None is missing with one of each, nor where an `allow` says how many there can be.
+    assert told("few", FAMILY.replace("P || M)", "P || Q)"))[:2] == ([], "")
+    assert told("listed", FAMILY.replace("rename({b -> f}", "allow({c, f, f|f, f|f|f, c|f, seen, go}, rename({b -> f}").replace("|| R)", ") || R)"))[:2] == ([], "")
     # In two places, and in one of them it happens.
     both = "act a, b, d, n, s: Nat;\nproc A(k: Nat) = a(k) . A(k); B(k: Nat) = b(k) . B(k);\n     Two(l: Bool) = comm({a|b -> d}, A(1) || (l -> B(1) <> A(2)));\n"
     assert told("twice", both + "init allow({d}, Two(true) || Two(false));\n")[:2] == ([], "")

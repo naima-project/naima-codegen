@@ -31,6 +31,8 @@ manifest has them in `warnings`, a field that is there only when there are any.
 A step that hides the same action three times or more, said by processes that stand under operators of their own, was missing from the
 program: `hide({f}, comm(.., rename({b -> f}, comm({b|c -> b}, P || Q)) || R))`, with `c|f` said by `P` and `b|b` by `Q`. And hidden
 communications around a process that says two of the same action could keep the compiler looking without end.
+Where such steps can hide more than four of an action that has values and somebody outside to meet, or nothing says how many processes
+there are, the compiler does not look for all, and says so: the warning `hidden-steps-may-be-missing`, also in the manifest.
 
 In a compiled program a number that is only on the way to where it is kept has 128 bits: `(a + b) div 2` is that of the model for all `a`
 and `b` of 64 bits, and stopped the program with `Range`. What does not fit where it is kept is that fault as before. `compiler/PROGRAM.md`

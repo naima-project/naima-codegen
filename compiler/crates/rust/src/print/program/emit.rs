@@ -255,6 +255,12 @@ impl<'s> Plan<'s> {
         never(self.soup, &used, &self.met.offers)
     }
 
+    /// The scopes of which a step may be missing, for there an action is hidden that they may say more often than was looked for.
+    pub fn unsaid(&self) -> Vec<(Span, Id)> {
+        let all: BTreeSet<(usize, usize, Id)> = self.met.asked.iter().flat_map(|k| &self.asked[*k].unsaid).map(|(n, a)| (self.soup.scopes[*n].span, *a)).map(|(s, a)| (s.start, s.end, a)).collect();
+        all.into_iter().map(|(start, end, a)| (Span { start, end }, a)).collect()
+    }
+
     /// Whether a process at this place can ever have a share in something.
     fn is_live(&self, l: Id, place: usize) -> bool {
         self.soup.leaves[l].offers.iter().enumerate().any(|(j, o)| o.at == place && self.met.offers.contains(&(l, j)))

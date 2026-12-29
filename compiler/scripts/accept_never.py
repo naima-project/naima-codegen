@@ -167,13 +167,17 @@ def one(compiler, folder, number, seed):
         return "late", 0, 0, 0
     if made.returncode:
         assert "refused" in made.stdout and "panicked" not in made.stderr, (text, made)
-        return "refused", 0, 0, 0
-    told = {at[w["at"]["column"]]: w for w in json.loads((folder / f"o{number}/manifest.json").read_text(encoding="utf-8")).get("warnings", [])}
+        return "refused", 0, 0, 0, 0
+    warnings = json.loads((folder / f"o{number}/manifest.json").read_text(encoding="utf-8")).get("warnings", [])
+    told = {at[w["at"]["column"]]: w for w in warnings if w["kind"] == "communication-never-happens"}
+    limits = len(warnings) - len(told)
     seen = {}
     happens = {g for _, m in model.steps(model.tree, seen=seen) for g in m}
     groups = dict(model.groups())
-    assert set(told) == set(groups) - happens, f"{text}\ntold {sorted(told)}, never {sorted(set(groups) - happens)}"
-    assert made.stderr.count(": warning: ") == len(told), (text, made.stderr)
+    # Where the compiler says that it may lack steps, it says of fewer that they never happen, and still of none wrongly.
+    never = set(groups) - happens
+    assert set(told) <= never if limits else set(told) == never, f"{text}\ntold {sorted(told)}, never {sorted(never)}"
+    assert made.stderr.count(": warning: ") == len(warnings), (text, made.stderr)
     whole = 0
     for g, w in told.items():
         words, to = groups[g]
@@ -190,7 +194,7 @@ def one(compiler, folder, number, seed):
         for n in off:
             assert not can({k: v for k, v in off.items() if k != n}), f"{text}\nalso for others than {n}: {w}"
         whole += bool(off) and can(off)
-    return "made", len(told), sum(bool(w["removed_by"]) for w in told.values()), whole
+    return "made", len(told), sum(bool(w["removed_by"]) for w in told.values()), whole, limits
 
 
 def main(number=100, seed=1):
@@ -200,7 +204,7 @@ def main(number=100, seed=1):
         all = list(pool.map(lambda k: one(compiler, Path(tmp), k, seed), range(number)))
     made = [r for r in all if r[0] == "made"]
     assert len(made) > number * 0.8 and sum(r[2] for r in made) > number / 10, (len(made), sum(r[2] for r in made))
-    print(f"never: {len(made)} models and {number - len(made)} refused or too long; {sum(r[1] for r in made)} warnings, each true and none missing; operators are told for {sum(r[2] for r in made)}, and they are all that is in the way for {sum(r[3] for r in made)}")
+    print(f"never: {len(made)} models and {number - len(made)} refused or too long; {sum(r[1] for r in made)} warnings, each true and none missing, but in {sum(r[4] > 0 for r in made)} models that told a limit; operators are told for {sum(r[2] for r in made)}, and they are all that is in the way for {sum(r[3] for r in made)}")
 
 
 if __name__ == "__main__":

@@ -66,7 +66,10 @@ fn printed(mut core: Core, found: &std::rc::Rc<Found<'_>>, asks: &Asks<'_>) -> C
     }
     let out = [m.types(), m.maps(), m.values(), plan.print(&m), m.locations(true)].concat();
     let mut facts = super::manifest::facts(&m);
-    facts.tell(plan.never(), &m);
+    let unsaid = plan.unsaid();
+    // Where steps may be missing, that nobody was found is no proof: only what is seen from the operators is told.
+    facts.tell(plan.never().into_iter().filter(|n| unsaid.is_empty() || !n.removed.is_empty() || n.from.iter().any(|x| !x.1)).collect(), &m);
+    facts.tell_unsaid(unsaid, &m);
     Ok((headed(out, Given::Module), facts))
 }
 
