@@ -1,0 +1,6 @@
+% The map `next` is asked for each of the two values after; the print must not call the first of them `next` too.
+map next: Nat -> Nat;
+var n: Nat;
+eqn next(n) = (n + 1) mod 5;
+act goes;
+proc Turns(a, b: Nat) = goes . Turns(next(b), next(a));

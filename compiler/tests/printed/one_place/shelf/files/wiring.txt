@@ -1,0 +1,6 @@
+rust Name = String
+sort At = struct at_name(folder_at: Nat, name_at: Name)
+event has(x: At)
+table seen[x: At]: Nat = 0
+output adds(n: Nat)
+has(x) -> seen[x] = x.folder_at; out adds(y.folder_at) for y in seen

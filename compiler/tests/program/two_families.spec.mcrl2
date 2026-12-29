@@ -1,0 +1,8 @@
+act a, birth, mkc, bornc: Nat; call, answer, reply: Nat # Nat;
+proc Bclient(k: Nat) = bornc(k) . Client(k);
+     Bserver(k: Nat) = bornc(k) . Server1;
+     Client(n: Nat) = sum s: Nat . call(n, s) . a(s) . Client(n);
+     Mclient = mkc(0) . mkc(1) . delta;
+     Mserver = mkc(0) . mkc(1) . delta;
+     Server1 = sum k: Nat . answer(k, (k + 1) mod 3) . Server1;
+init allow({birth, birth | reply}, comm({call | answer -> reply}, (allow({call, birth, call | birth}, comm({mkc | bornc -> birth}, Mclient || Bclient(0) || Bclient(1))) || comm({mkc | bornc -> birth}, Mserver || Bserver(0) || Bserver(1)))));

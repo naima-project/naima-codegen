@@ -1,0 +1,4 @@
+act s, r, c: Nat;
+proc P = sum n: Nat . r(n) . P;
+     Q(n: Nat) = (n < 3) -> s(n) . Q(n + 1);
+init allow({c}, comm({s | r -> c}, P || Q(0)));

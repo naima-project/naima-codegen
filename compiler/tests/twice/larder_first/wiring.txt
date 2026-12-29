@@ -1,0 +1,6 @@
+% Two wirings with one role between them, which has a `Kept` in each: larder is named first.
+larder = ../larder
+garden = ../garden
+output both(t: garden.Kept, r: larder.Kept)
+garden.told(r, t) -> out both(t, larder.last[front])
+larder.seen(d, t) -> out both(garden.last[r1], t)

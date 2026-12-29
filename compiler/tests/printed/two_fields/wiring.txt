@@ -1,0 +1,11 @@
+% Two forms have a field `s`, of two sorts: which is read is known by the sort that is wanted.
+rust Span = some_crate::Span
+rust Raw = String
+sort Step = struct read(p: Raw, s: Span) | signal(n: Raw, s: Raw)
+event does(a: Step)
+output takes(x: Span)
+output shows(x: Raw)
+fun raw_of(a: Step): Raw = s(a)
+does(read(p, _)) -> out shows(p)
+does(signal(_, _)) ->
+does(a) -> out takes(s(a)) when a == read(p(a), s(a)); out shows(raw_of(a))

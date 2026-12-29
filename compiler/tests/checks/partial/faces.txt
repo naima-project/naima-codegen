@@ -1,0 +1,2 @@
+P: says left
+open P([], 0)

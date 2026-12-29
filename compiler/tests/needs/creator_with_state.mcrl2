@@ -1,0 +1,5 @@
+act born, over, a: Nat;
+proc F(alive: FSet(Nat)) = sum k: Nat . (!(k in alive)) -> born(k) . (A(k) || F(alive + {k}))
+                         + sum k: Nat . (k in alive) -> over(k) . F(alive - {k});
+     A(k: Nat) = a(k) . A(k);
+init allow({born, over, a}, F({}));

@@ -1,0 +1,11 @@
+% `disk` says `words.within`, two wirings inside this one: it is that of `words`, whatever is called `within` here.
+rust Path = some_crate::Path
+store = store
+prim within(n: Nat): Nat
+event asks(d: Path)
+event counts(n: Nat)
+output goes(d: Path)
+output counted(n: Nat)
+asks(d) -> store.asks(d)
+store.goes(d) -> out goes(d)
+counts(n) -> out counted(within(n))

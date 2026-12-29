@@ -1,0 +1,7 @@
+% One wiring taken in three times: `rust` prints one function for its ask, and says who asks.
+sort Desk = struct left | right
+one = reader
+two[d: Desk] = reader
+three[n: Nat, d: Desk] = reader
+event opens(n: Nat)
+opens(n) -> one.wants(n); two[left].wants(n); three[n, right].wants(n)

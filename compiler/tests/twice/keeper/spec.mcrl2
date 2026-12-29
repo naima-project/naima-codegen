@@ -1,0 +1,7 @@
+% What was put last on a shelf: a role of two wirings, each with its own things.
+sort Kept = struct empty | kept(thing: Thing);
+act  brings: Shelf # Thing;
+     holds: Shelf # Kept;
+proc Keeper(told: Shelf -> Kept) =
+     sum s: Shelf, i: Thing . (told(s) != kept(i)) -> brings(s, i) . holds(s, kept(i)) . Keeper(told = told[s -> kept(i)])
+   + sum s: Shelf, i: Thing . (told(s) == kept(i)) -> brings(s, i) . Keeper();

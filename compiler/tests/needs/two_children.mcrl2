@@ -1,0 +1,5 @@
+act born, a, b: Nat;
+proc F = sum k: Nat . born(k) . (A(k) || B(k) || F);
+     A(k: Nat) = a(k) . A(k);
+     B(k: Nat) = b(k) . B(k);
+init allow({born, a, b}, F);

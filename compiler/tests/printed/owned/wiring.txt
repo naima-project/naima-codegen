@@ -1,0 +1,12 @@
+% A list that a function of the program gets as its own: when it is called the machine has nothing of it left.
+rust Raw = std::sync::Arc<Vec<u8>>
+rust Name = String
+prim size(r: Raw): Nat
+prim joined_all(b: Name, n: Nat, own l: List(Raw)): Raw
+part[k: Nat] = pieces.Pieces
+event comes(k: Nat, b: Name, n: Nat, r: Raw)
+event lost(k: Nat)
+output whole(k: Nat, b: Name, r: Raw)
+comes(k, b, n, r) -> part[k].comes(b, n, r)
+lost(k) -> part[k].lost
+part[k].whole(b, r) -> out whole(k, b, r)

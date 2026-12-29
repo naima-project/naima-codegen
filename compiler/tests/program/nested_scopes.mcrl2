@@ -1,0 +1,9 @@
+% The two sides of an exchange are each under operators of their own, inside another scope.
+act call, answer, reply: Nat # Nat; got: Nat; x, y, z, both;
+proc Client(k: Nat) = sum s: Nat . call(k, s) . got(s) . x . Client(k);
+     Server = sum k: Nat . answer(k, (k + 2) mod 3) . z . Server;
+init allow({reply, got, y, both},
+       comm({y | z -> both},
+         comm({call | answer -> reply},
+           rename({x -> y}, block({z}, Client(1) || Client(1)))
+           || block({x}, Server || Server) || Client(2))));

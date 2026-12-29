@@ -1,0 +1,12 @@
+% A name of a `let` is known in what is gathered inside it, and there it may be hidden by one of a `for`.
+
+sort Item = struct item(size: Nat, name: Nat)
+table has[n: Nat]: Nat
+event comes(l: List(Item), m: Nat)
+output told(l: List(Nat), s: FSet(Nat), n: Nat)
+fun larger(l: List(Item), m: Nat): List(Nat) = let least = m * 2 in [i.name for i in l when i.size > least]
+fun twice(l: List(Item), m: Nat): List(Nat) =
+    let big = [i for i in l when i.size > m] in let m = #big in [j.name + m for j in big for k in [i.size for i in l when i.size > m] when k == m]
+fun hidden(l: List(Item), m: Nat): List(Nat) = let i = m in [i.name for i in l]
+question known(m: Nat): FSet(Nat) = let d = m * 2 in {n + d for n in has when has[n] > d}
+comes(l, m) -> has[m] = #l; out told(larger(l, m) ++ twice(l, m) ++ hidden(l, m), let d = m * 2 in {n + d for n in has}, m)

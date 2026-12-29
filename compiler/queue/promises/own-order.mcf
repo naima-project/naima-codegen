@@ -1,0 +1,5 @@
+% The words told to one machine reach it in the order in which they were told, whatever is told to the others meanwhile.
+forall m: Who . nu X(q: List(Word) = []) .
+     (forall v: Word . [names(word(m, v)) || comes(word(m, v))] X(q <| v))
+  && (forall v: Word . [runs(word(m, v))] (val(q != [] && head(q) == v) && X(tail(q))))
+  && [!(exists v: Word . names(word(m, v)) || comes(word(m, v)) || runs(word(m, v)))] X(q)

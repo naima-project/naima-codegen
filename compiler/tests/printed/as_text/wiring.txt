@@ -1,0 +1,12 @@
+% The text of any value, for a name among others: `text(q)`.
+sort Id = Nat
+sort Who = struct nobody | one(n: Id) | several(all: List(Id))
+rust Text = String
+rust Name = String
+fun between: Text = " of "
+prim joined(l: List(Text)): Text
+fun name_of(w: Who, n: Id): Text = joined([text(w), between, text(n)])
+fun called(w: Who): Name = let m = [w] in text(m)
+event comes(w: Who, n: Id)
+output known(t: Text, n: Name)
+comes(w, n) -> out known(name_of(w, n), called(w))

@@ -1,0 +1,8 @@
+% `reader` is taken in here and in `far`, where `alias` makes its `Raw` another: so there are two functions for its one ask, with two
+% sorts alike in form. Without that line of `far` there is one, `reader_reads`.
+words = words
+near = reader
+far = far
+event opens(r: words.Raw)
+opens(r) -> near.wants(r)
+near.has(_) ->

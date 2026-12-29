@@ -1,0 +1,7 @@
+% A child that is itself a composition with its own comm and hide.
+act birth, done: Nat; s, r, c, x;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Child(k) || F(k + 1));
+     Child(n: Nat) = hide({c}, comm({s | r -> c}, Left || Right(n)));
+     Left = s . x;
+     Right(n: Nat) = r . done(n);
+init allow({birth, done, x}, F(0));

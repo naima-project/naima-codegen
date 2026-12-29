@@ -1,0 +1,11 @@
+% Bytes of a fixed length as bytes of any, always; and back, a list of none where they are not as many.
+rust Key = [u8; 32]
+rust Raw = Vec<u8>
+rust Held = std::sync::Arc<Vec<u8>>
+fun raw_of(k: Key): Raw = k as Raw
+fun held_of(k: Key): Held = k as Held
+fun key_in(r: Raw): List(Key) = r as List(Key)
+fun key_or(h: Held, other: Key): Key = head(h as List(Key) ++ [other])
+event comes(k: Key, r: Raw, h: Held)
+output goes(r: Raw, h: Held, l: List(Key), k: Key)
+comes(k, r, h) -> out goes(raw_of(k), held_of(k), key_in(r), key_or(h, k))

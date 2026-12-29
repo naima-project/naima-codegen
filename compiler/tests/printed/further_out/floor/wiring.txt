@@ -1,0 +1,8 @@
+% Another `Found`: so that of the log is `log.Found` from here on.
+log = log
+sort Size = struct small | large
+sort Found = struct found_one(s: Size)
+event looks
+output found(f: Found)
+looks -> log.looks
+log.full -> out found(found_one(large))

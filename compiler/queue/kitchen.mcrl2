@@ -1,0 +1,83 @@
+% A kitchen, to look at the queue. The bell rings twice for each dish, in one sequence; a cook keeps the dishes that it is
+% asked for and serves them when it may speak; a pot is there only from `begins` to `ends`.
+%
+%   orders(k, d) -> cook[k].asks(d); last = {d}; bell.press(d); then closes(d)
+%   both(k)      -> cook[k].asks(d1); cook[k].asks(d2)
+%   for_all(d)   -> cook[k1].asks(d); cook[k2].asks(d)
+%   begins(k)    -> pot[k] = new; pot[k].fills
+%   fresh(k)     -> pot[k] = new
+%   ends(k)      -> pot[k].stirs; leaves(k)     leaves(k) -> pot[k] = none; pot[k].stirs
+%   closes(d)    -> out closed(d)          rings(d) -> out heard(d, last)
+%   bell.ding(d) -> rings(d); last = {}    bell.dong(d) -> out dong(d)
+%   cook[k].serves(d) -> served(k, d)      served(k, d) -> out dish(k, d)
+%   pot[k].full  -> out full(k)
+%   looks_for(k) -> cook[k].asks(d1); out finds(k); then closes(d2)
+%   finds(k) = d -> cook[k].asks(d)        nothing(k) -> out none_left(k)      `finds` is asked of the outside: a dish, or nothing
+sort K = struct k1 | k2;  D = struct d1 | d2;
+     Event = struct orders(K, D) | both(K) | for_all(D) | begins_(K) | fresh(K) | ends(K) | leaves(K) | closes(D) | rings(D) | served(K, D) | looks_for(K) | finds(K, D) | nothing(K) | word(listener: Who, told: Word)?is_told;
+     Who = struct bell | cook(K) | pot(K) | nobody;
+     Word = struct press(D) | ding(D) | dong(D) | asks(D) | serves(D) | fills | stirs | full;
+     Out = struct closed(D) | heard(D, FSet(D)) | dong_(D) | dish(K, D) | full_(K) | none_left(K);
+     Ask = struct finds(K);
+     Pot = struct gone | empty | filling | filled;
+     World = struct world(rung: List(Word), asked: K -> List(D), pots: K -> Pot, last: FSet(D));
+     Target = struct does(Act) | hears_last(D);
+     Change = struct is_last(FSet(D)) | new(K) | none_(K);
+     Heard = struct heard_(after: World, owes: Bool) | lost;
+     Act = struct call(named: Event)?is_call | later(named: Event)?is_later | out_(told_: Out)?is_out | ask_(asked_: Ask)?is_ask | change(Change) | begins(Who, Change) | goes(Who, Change);
+     Said = struct silent(still: World)?is_silent | said(word: Word, then_: World);
+
+map  row: Event -> List(Target); rowof: Who # Word -> List(Target); acts: Target # World -> List(Do); changed: Change # World -> World;
+     hear: Who # Word # World -> Heard; says_: Who # World -> Said; turns: List(Who); next_: FSet(Who) -> Who; first: List(Who) # FSet(Who) -> Who; may_speak: FSet(Who);
+     prompt: Who -> Bool; start: World; outside: World -> List(Event); told_one: World -> World; may_come: List(Ask) -> Bool;
+     may_end: Ask # World -> List(Event);
+var  k: K; d: D; l: List(Word); w: World; a: Act; s: FSet(D); e: Event; v: Word; m: Who;
+eqn  row(orders(k, d)) = [does(call(word(cook(k), asks(d)))), does(change(is_last({d}))), does(call(word(bell, press(d)))), does(later(closes(d)))];
+     row(both(k)) = [does(call(word(cook(k), asks(d1)))), does(call(word(cook(k), asks(d2))))];
+     row(for_all(d)) = [does(call(word(cook(k1), asks(d)))), does(call(word(cook(k2), asks(d))))];
+     row(begins_(k)) = [does(begins(pot(k), new(k))), does(call(word(pot(k), fills)))];
+     row(fresh(k)) = [does(begins(pot(k), new(k)))];
+     row(ends(k)) = [does(call(word(pot(k), stirs))), does(call(leaves(k)))];
+     row(leaves(k)) = [does(goes(pot(k), none_(k))), does(call(word(pot(k), stirs)))];
+     row(closes(d)) = [does(out_(closed(d)))];
+     row(rings(d)) = [hears_last(d)];
+     row(served(k, d)) = [does(out_(dish(k, d)))];
+     row(looks_for(k)) = [does(call(word(cook(k), asks(d1)))), does(ask_(finds(k))), does(later(closes(d2)))];
+     row(finds(k, d)) = [does(call(word(cook(k), asks(d))))];
+     row(nothing(k)) = [does(out_(none_left(k)))];
+     rowof(bell, ding(d)) = [does(call(rings(d))), does(change(is_last({})))];
+     rowof(bell, dong(d)) = [does(out_(dong_(d)))];
+     rowof(cook(k), serves(d)) = [does(call(served(k, d)))];
+     rowof(pot(k), full) = [does(out_(full_(k)))];
+     acts(does(a), w) = [act_(a)];
+     acts(hears_last(d), w) = [act_(out_(heard(d, last(w))))];
+     changed(is_last(s), w) = world(rung(w), asked(w), pots(w), s);
+     changed(new(k), w) = world(rung(w), asked(w), pots(w)[k -> empty], last(w));
+     changed(none_(k), w) = world(rung(w), asked(w), pots(w)[k -> gone], last(w));
+
+     hear(bell, press(d), w) = heard_(world([ding(d), dong(d)], asked(w), pots(w), last(w)), true);
+     hear(cook(k), asks(d), w) = heard_(world(rung(w), asked(w)[k -> asked(w)(k) <| d], pots(w), last(w)), false);
+     pots(w)(k) == empty -> hear(pot(k), fills, w) = heard_(world(rung(w), asked(w), pots(w)[k -> filling], last(w)), false);
+     pots(w)(k) == filled -> hear(pot(k), stirs, w) = heard_(w, false);
+     !(m == bell && v in [press(d1), press(d2)]) && !(m in [cook(k1), cook(k2)] && v in [asks(d1), asks(d2)])
+         && !(m in [pot(k1), pot(k2)] && (v == fills && pots(w)(of(m)) == empty || v == stirs && pots(w)(of(m)) == filled)) -> hear(m, v, w) = lost;
+map  of: Who -> K;
+var  k: K; w: World; m: Who;
+eqn  of(cook(k)) = k; of(pot(k)) = k;
+     rung(w) != [] -> says_(bell, w) = said(head(rung(w)), world(tail(rung(w)), asked(w), pots(w), last(w)));
+     rung(w) == [] -> says_(bell, w) = silent(w);
+     asked(w)(k) != [] -> says_(cook(k), w) = said(serves(head(asked(w)(k))), world(rung(w), asked(w)[k -> tail(asked(w)(k))], pots(w), last(w)));
+     asked(w)(k) == [] -> says_(cook(k), w) = silent(w);
+     pots(w)(k) == filling -> says_(pot(k), w) = said(full, world(rung(w), asked(w), pots(w)[k -> filled], last(w)));
+     pots(w)(k) != filling -> says_(pot(k), w) = silent(w);
+     turns = [bell, cook(k1), cook(k2), pot(k1), pot(k2)];
+     prompt(m) = false;
+     start = world([], lambda k: K . [], lambda k: K . gone, {});
+var  w: World; o: List(Ask); k: K;
+eqn  outside(w) = [orders(k1, d1), orders(k1, d2), orders(k2, d1), orders(k2, d2), both(k1), both(k2), for_all(d1), for_all(d2), begins_(k1), begins_(k2),
+                   fresh(k1), fresh(k2), ends(k1), ends(k2), looks_for(k1), looks_for(k2)];
+     told_one(w) = w;
+     may_come(o) = #o < 2;                          % so that there are finitely many states
+     may_end(finds(k), w) = [finds(k, d1), finds(k, d2), nothing(k)];
+var  m: Who; l: List(Who); s: FSet(Who);
+eqn  next_(s) = first(turns, s); first(m |> l, s) = if(m in s, m, first(l, s)); may_speak = {};

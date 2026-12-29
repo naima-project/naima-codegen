@@ -1,0 +1,27 @@
+% Who runs next: higher priority first, first come first among equals, never more than `workers` at once.
+%include types.mcrl2
+
+map  insert: List(Entry) # Entry -> List(Entry);
+     without: List(Entry) # Nat -> List(Entry);
+     done_with: List(Nat) # Nat -> List(Nat);
+     jobs: List(Entry) -> List(Nat);
+var  l: List(Entry); e, f: Entry; k, m: Nat; r: List(Nat);
+eqn  insert([], e) = [e];
+     priority(e) > priority(f) -> insert(f |> l, e) = e |> f |> l;
+     priority(e) <= priority(f) -> insert(f |> l, e) = f |> insert(l, e);
+     without([], k) = [];
+     job(f) == k -> without(f |> l, k) = l;
+     job(f) != k -> without(f |> l, k) = f |> without(l, k);
+     done_with([], k) = [];
+     m == k -> done_with(m |> r, k) = r;
+     m != k -> done_with(m |> r, k) = m |> done_with(r, k);
+     jobs([]) = [];
+     jobs(f |> l) = job(f) |> jobs(l);
+
+proc Queue(waiting: List(Entry), running: List(Nat)) =
+       sum k, p: Nat . enter_line(k, p) . Queue(insert(waiting, entry(k, p)), running)
+     + (waiting != [] && #running < workers) ->
+         sum a: Nat . grant(job(head(waiting)), a) . Queue(tail(waiting), job(head(waiting)) |> running)
+     + sum k, a: Nat, o: Outcome . free(k, a, o) . Queue(waiting, done_with(running, k))
+     + sum k: Nat . leave_line(k) . Queue(without(waiting, k), running)
+     + line(jobs(waiting)) . Queue(waiting, running);

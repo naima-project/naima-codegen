@@ -1,0 +1,20 @@
+% Every way in which a value is found by a machine that speaks by itself, and every way to go on after a word.
+sort Two = struct left | right; Pair = struct pair(of: Two, at: Nat);
+act  sets: Nat; flips; gives, below, upto, same: Nat; pairs: Pair; either: Nat; inner: Two; over: Nat # Bool; last;
+
+proc P(k: Nat, all: FSet(Nat), odd: Bool) =
+     sum n: Nat . sets(n) . ((n in all) -> gives(n) . P(all = all - {n}) <> P(k = n, all = all + {n}))
+   + flips . P(odd = !odd)
+   + sum n: Nat . (n < k) -> below(n) . P()
+   + sum n: Nat . (n <= k) -> upto(n) . P()
+   + sum n: Nat . (n == k + 1) -> same(n) . P()
+   + sum t: Two, n: Nat . (n in all && n != k) -> pairs(pair(t, n)) . P()
+   + sum n: Nat . (n in all && odd || n == k && !odd) -> either(n) . P()
+   + (odd) -> Say(k) . last . P(odd = false)
+   + (odd) -> Inner(left, k) <> Inner(right, 0)
+   + sum n: Nat . (exists m: Nat . m in all && n == m + k) -> over(n, odd) . P();
+
+     Say(n: Nat) = (n > 0) -> gives(n);
+
+     Inner(t: Two, k: Nat) = (k < 3) -> inner(t) . P(k = k, all = {k}, odd = false)
+   + (k >= 3) -> last . last;

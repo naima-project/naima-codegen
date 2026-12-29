@@ -1,0 +1,7 @@
+act birth, done, mk, born: Nat; s, r, c, x; go: Nat;
+proc F = mk(0) . mk(1) . delta;
+     Right(n: Nat) = born(n) . r . done(n);
+     Left(n: Nat) = go(n) . s . x;
+     Child(n: Nat) = hide({c}, comm({s | r -> c}, Left(n) || Right(n)));
+init allow({birth, done, x},
+       comm({mk | born | go -> birth}, F || Child(0) || Child(1)));

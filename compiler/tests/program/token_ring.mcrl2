@@ -1,0 +1,7 @@
+% A token goes round three stations; the holder may work before passing it.
+act work: Nat;
+    send, recv, move: Nat;
+proc Station(i: Nat, has: Bool) =
+       has -> (work(i) . Station(i, true) + send((i + 1) mod 3) . Station(i, false))
+     + (!has) -> recv(i) . Station(i, true);
+init allow({work, move}, comm({send | recv -> move}, Station(0, true) || Station(1, false) || Station(2, false)));

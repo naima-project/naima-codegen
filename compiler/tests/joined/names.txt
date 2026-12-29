@@ -1,0 +1,55 @@
+% One fault in a line, and what is said of it after `%=`.
+models ../kitchen
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+rust N = u64
+cook[k: K] = cook.Cook
+bell = bell.Bell
+pot[k: K] = pot.Pot
+table last[k: K]: D
+table all: FSet(D)
+event orders(k: K, d: D)
+event tells(d: D)
+event other(n: N)
+output dish(k: K, d: D)
+output tells(d: D)
+ask twin(d: D)
+ask twin(d: D)                                                   %= `twin` is declared twice
+ask finds(k: K): D else missing(k)                               %= no event is called `missing`
+ask looks(k: K): D else tells(last[k])                           %= what is told when it fails reads a table
+prim make(n: N): D
+fun first(k: K): D = last[k]
+fun again(k: K): D = last[k, k]                                  %= this has 1 keys, and here are 2
+question asked_of(k: K): List(D) = cook[k].asked
+question told(k: K): D = cook[k].told                            %= does not remember `told`
+question served(k: K, d: D): Bool = cook[k].serves(d)            %= a question to a machine with values
+question used(): FSet(K) = {k for k in cook}                     %= there for every key at any time
+question there(): FSet(K) = {k for k in pot}
+question some(): FSet(D) = {last[k] for k in last when k in last}
+wrong(k) -> out dish(k, d1)                                      %= no event is called `wrong`
+orders(k, k) -> out dish(k, d1)                                  %= stands twice in one row
+orders(k, d) -> out finds(d)                                     %= a K is wanted here
+orders(k, d) = c -> out finds(k)                                 %= this is not asked of the outside
+finds(k) -> out finds(k)                                         %= is asked with 1 values
+finds(k, d) = c -> out looks(k)                                  %= is asked with 1 values, and here are 2
+orders(k) -> out dish(k, d1)                                     %= this brings 2 values, and here are 1
+orders(k, d) -> cook[k].eats(d)                                  %= has no word `eats`
+orders(k, d) -> cook[k].serves(d)                                %= says this and never hears it
+orders(k, d) -> cook.asks(d)                                     %= this machine has 1 keys
+orders(k, d) -> cook[d].asks(d)                                  %= a K is wanted here
+orders(k, d) -> out plate(d)                                     %= no output is called `plate`
+orders(k, d) -> out                                              %= no output is called `orders`
+orders(k, d) -> last[k] = d when k                               %= a Bool is wanted here
+orders(k, d) -> out dish(k, x) for x in d                        %= `for` goes through a list, a set
+orders(k, d) -> bell = none                                      %= no row makes it
+orders(k, d) -> bell = d                                         %= a machine changes by the words it hears
+orders(k, d) -> last[k] = new                                    %= `new` makes a machine, and this is a table
+orders(k, d) -> pot[k] = new(d, d)                               %= the process has 1 values
+cook[k].asks(d) -> out dish(k, d)                                %= hears this and never says it
+cook[k].serves(d) -> tells(d)
+bell.ding(d) -> all += d; all -= first(k1)
+bell.dong(d) -> tells(make(d))                                   %= it is given D
+pot[k].full -> then orders(k, d1)
+tells(_) -> out tells(d1)
+tells(d) -> out
+other(n) -> tells(make(n))

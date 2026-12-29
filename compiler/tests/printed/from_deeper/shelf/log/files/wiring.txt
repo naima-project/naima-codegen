@@ -1,0 +1,2 @@
+rust Raw = Vec<u8>
+prim size(b: Raw): Nat

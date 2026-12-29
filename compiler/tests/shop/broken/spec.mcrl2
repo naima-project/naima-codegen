@@ -1,0 +1,4 @@
+act drips;
+
+proc Tap = drips .
+proc Sink = drips;

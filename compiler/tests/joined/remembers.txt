@@ -1,0 +1,10 @@
+% What is read of a machine wherever it is: each place of its role must have the name.
+models ../kitchen
+gate = gate.Gate
+event comes
+event goes
+output times(n: Nat)
+output late(b: Bool)
+comes -> gate.opens; out times(gate.times)
+goes -> gate.shuts; gate.waits
+goes -> out late(gate.late)                                      %= `gate` has no `late` to be read when it is at `Open`

@@ -1,0 +1,168 @@
+% wrong 3:23: a Nat is wanted here, and this is Int
+map  f: Nat -> Nat; var n: Nat;
+eqn  f(n) =           n - 1;
+init delta;
+---
+% wrong 4:10: `div` is not for Pos, Nat
+map  f: Nat -> Nat; var n: Nat;
+eqn
+  f(n) = 100 div n;
+init delta;
+---
+% wrong 2:21: `&&` is not for Bool, Pos
+act a: Bool; init a(true && 1);
+---
+% wrong 2:41: a Nat is wanted here, and this is Bool
+map f: Nat; g: Bool; act a: Nat; init a(g);
+---
+% wrong 2:56: elements of different sorts: Pos, Bool
+sort D = struct x; act a: List(Nat); init sum d: D . a([1, true]);
+---
+% wrong 2:49: this is (Nat # D -> D), and it is given D, Pos
+sort D = struct x | n(Nat, D); act a: D; init a(n(x, 1));
+---
+% wrong 2:41: this is (D -> Nat), and it is given Pos
+sort D = struct x(of: Nat); init tau . (of(1) == 2) -> tau;
+---
+% wrong 2:31: this is (D -> Bool), and it is given Bool
+sort D = struct x?is_x; init (is_x(is_x(x))) -> tau;
+---
+% wrong 2:36: no variable, map or constructor is called `g`
+map f: Nat; act a: Nat; init a(f + g(1));
+---
+% wrong 2:30: `in` is not for D, FSet(Bool)
+sort D = struct x | y; init (x in {true}) -> tau;
+---
+% wrong 2:26: `|>` is not for List(Pos), Pos
+act a: List(Nat); init a([1] |> 2);
+---
+% wrong 2:20: `#` is not for Set(Bool)
+act a: Nat; init a(#{b: Bool | b});
+---
+% wrong 2:36: a FSet(Bool) is wanted here, and this is Set(Bool)
+map f: FSet(Bool); eqn f =         {b: Bool | b}; init delta;
+---
+% wrong 2:39: a Bool is wanted here, and this is Nat
+act a: Bool; init a(exists n: Nat .   n);
+---
+% wrong 2:29: a (Bool -> Nat) is wanted here, and this is (Bool -> Bool)
+map f: Bool -> Nat; eqn f = lambda b: Bool . b; init delta;
+---
+% wrong 2:40: this is (Bool -> Nat), and it is given Pos
+map f: Bool -> Nat; act a: Nat; init a(f[true -> 1](1));
+---
+% wrong 2:40: no map whose keys and values are such: (Bool -> Nat), Pos, Pos
+map f: Bool -> Nat; act a: Nat; init a(f[1 -> 1](true));
+---
+% wrong 2:28: `if` is not for Bool, Pos, Bool
+act a: Nat; init a(2 + 1 * if(true, 1, false));
+---
+% wrong 2:45: a Nat is wanted here, and this is Bool
+act a: Nat; init a(1 + 2 whr x = 1 end) . a(x whr x = true end);
+---
+% wrong 2:25: `a` carries 1 values, and here it is given 2
+act a: Nat; init tau .  a(1, 2);
+---
+% wrong 2:50: the process `P` has no parameter `m`
+act a; proc P(n: Nat) = a . P(n = n + 1) + a . P(m = 1); init P(0);
+---
+% wrong 2:43: `P` leaves `n` as it is, and here there is no `n`
+act a; proc P(n: Nat) = a . P(); init a . P();
+---
+% wrong 2:28: a Bool is wanted here, and this is Pos
+act a; init a + a . tau + (1) -> a;
+---
+% wrong 2:13: no sort is called `D`
+init sum d: D . tau;
+---
+% wrong 2:23: the variable `f` has the name of a function of the model
+map f: Nat; init sum  f: Nat . tau;
+---
+% wrong 2:30: `a` carries what `c` cannot
+act a, b: Nat; c; init comm({a | b -> c}, a(1) || b(1));
+---
+% wrong 2:35: no action is called `c`
+act a, b: Nat; init a(1) || hide({c}, b(1));
+---
+% wrong 2:32: `a` is renamed twice
+act a, b; init rename({a -> b, a -> a}, a || a);
+---
+% wrong 2:23: the sort `A` is made of itself
+sort A = List(B); B = A; init delta;
+---
+% wrong 2:6: no value of `A` can be made
+sort A = struct a(A); init delta;
+---
+% wrong 2:35: `x` is declared twice for the same sorts
+sort A = struct x | y; B = struct x; init delta;
+---
+% wrong 2:14: the action `a` is declared twice
+act a: Nat;  a: Nat; init delta;
+---
+% wrong 2:13: `head` is a function of mCRL2 itself
+map f: Nat; head: Nat; init delta;
+---
+% wrong 2:16: `P` is a process and an action
+act a, P; proc P = a; init a;
+---
+% refused 3:3: the left side does not say what `m` is
+map f: Nat -> Nat; var n, m: Nat; eqn
+  m == n -> f(n) = m;
+init delta;
+---
+% refused 2:51: this does not take a value apart
+map f, g: Nat -> Nat; var n: Nat; eqn g(n) = n; f(g(n)) = n; init delta;
+---
+% refused 2:58: a list taken apart at its end
+map f: List(Nat) -> Nat; var l: List(Nat); x: Nat; eqn f(l <| x) = x; init delta;
+---
+% refused 2:20: the function `abs` of mCRL2
+act a: Nat; init a(abs(1));
+---
+% wrong 2:34: `head` of mCRL2 is not a value
+map f: List(Nat) -> Nat; eqn f = head; init delta;
+---
+% refused 2:8: a `struct` with no name of its own
+map f: struct a | b; init delta;
+---
+% refused 3:5: an equation for something that is not a map of the model
+sort D = struct x(of: Nat) | y;
+eqn of(y) = 0; init delta;
+---
+% wrong 2:14: `=>` is not for Bool, Pos
+act a; init (true => 1) -> a;
+---
+% wrong 2:14: `<` is not for Bool, Pos
+act a; init (true < 1) -> a;
+---
+% wrong 2:22: `head` is not for FSet(Pos)
+act a: Nat; init a(  head({1}));
+---
+% wrong 2:22: `pick` is not for List(Pos)
+act a: Nat; init a(  pick([1]));
+---
+% wrong 2:20: `+` is not for FSet(Pos), Pos
+act a: Nat; init a({1} + 1);
+---
+% wrong 2:20: `.` is not for List(Pos), Bool
+act a: Nat; init a([1] . true);
+---
+% wrong 2:20: two variables `x` in one list
+act a; init sum x, x: Bool . a;
+---
+% wrong 2:33: no action is called `b`
+act a; init allow({a}, block({  b}, a));
+---
+% wrong 2:33: a Pos is wanted here, and this is Nat
+act a: Pos; init sum n: Nat . a(n);
+---
+% note 4:15: `f` is not a map `S # S -> Bool` given from outside
+map f: Nat # Nat -> Nat;
+act a; init a;
+%! order      f -- so
+map g: Nat;
+---
+% note 3:1: `%! fact` speaks of a process, and here is none
+act a; init a;
+%! fact true_: true -- so
+map g: Nat;

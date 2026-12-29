@@ -1,0 +1,5 @@
+% Two producers and two consumers meet in pairs.
+act put, get, hand: Nat;
+proc Producer(i: Nat, k: Nat) = (k < 2) -> put(i) . Producer(i, k + 1);
+     Consumer = sum i: Nat . get(i) . Consumer;
+init allow({hand}, comm({put | get -> hand}, Producer(0, 0) || Producer(1, 0) || Consumer || Consumer));

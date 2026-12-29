@@ -1,0 +1,7 @@
+words = ../words
+sort Step = struct step(of: words.Raw)
+event wants(r: words.Raw)
+ask reads(s: Step): Nat
+output has(n: Nat)
+wants(r) -> out reads(step(r))
+reads(_) = n -> out has(n)

@@ -1,0 +1,8 @@
+% The `Found` that the role makes is that of `files`: written in the same way.
+files = files
+lake = lake.Lake
+event looks
+output full
+looks -> files.looks
+files.is(f) -> lake.met(f)
+lake.full -> out full

@@ -1,0 +1,2 @@
+P: gives pairs either below upto same inner over last
+open P(1, {0, 2}, false)

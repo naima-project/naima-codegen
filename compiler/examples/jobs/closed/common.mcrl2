@@ -1,0 +1,14 @@
+% For the model checker: jobs made beforehand, from the same processes as jobs.mcrl2, without its families.
+%include ../model/types.mcrl2
+%include ../model/queue.mcrl2
+%include ../model/clock.mcrl2
+%include ../model/life.mcrl2
+%include ../model/attempt.mcrl2
+
+act  env_tick, ticked;
+
+% The ticks that there are.
+proc Ticks(n: Nat) = (n < 3) -> env_tick . Ticks(n + 1);
+
+% A family of attempts that are all there.
+     Ready(k: Nat) = sum a: Nat . new_family(k, a) . Ready(k);

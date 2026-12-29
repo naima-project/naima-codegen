@@ -1,0 +1,4 @@
+% No line of a `faces.txt` says what this machine says: nobody would hear it, so it cannot be opened.
+act  press, ring;
+proc Bell(owes: Nat) = (owes < 2) -> press . Bell(owes + 1) + (owes > 0) -> ring . Bell(Int2Nat(owes - 1));
+init Bell(0);

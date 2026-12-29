@@ -1,0 +1,11 @@
+% Bytes that are always the same, for each type of bytes that the program may have.
+rust Raw = Vec<u8>
+rust Shared = std::sync::Arc<Vec<u8>>
+rust Mark = [u8; 4]
+fun asks_outside: Raw = x"00 00"
+fun none_at_all: Raw = x""
+fun begins_with: Shared = x"4e42 FF"
+fun mark: Mark = x"deadbeef"
+event asks
+output sends(r: Raw, n: Raw, s: Shared, m: Mark)
+asks -> out sends(asks_outside, none_at_all, begins_with, mark)

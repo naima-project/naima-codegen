@@ -1,0 +1,47 @@
+% A post office with lines to others: what the program has on the wire stands for a sort here, and a line is kept and never looked into.
+rust Tag = crate::wire::Tag
+rust Raw = Vec<u8>
+rust Line = crate::wire::Line opaque
+sort Dev = Nat
+sort Mode = struct skips | prints(Nat) | names_all(FSet(Tag))
+sort Span = struct upto(Pos, Mode)
+sort Group = struct group(Tag, FSet(Tag))
+sort Said = struct hello(Nat) | holds(FSet(Tag), Nat) | spans(Tag, List(Span), Bool) | grouped(List(Group)) | moved(Int) | bye | lacks(FSet(Nat), List(Tag))
+rust Mode = crate::wire::Mode: skips = Skip | prints(n) = Print(n) | names_all(s) = Names(s)
+rust Span = crate::wire::Span: upto(n, m) = Self{upper: n, mode: m}
+rust Group = (crate::wire::Tag, std::collections::BTreeSet<crate::wire::Tag>): group(t, s) = (t, s)
+rust Said = crate::wire::Message: hello(n) = Hello{version: 1, number: n} | holds(s, n) = Have{tags: s, number: n} | spans(t, l, w) = Spans{of: t, runs: l, whole: w}
+    | grouped(l) = Groups(l) | moved(n) = Moved(n) | bye = Bye | lacks(s, l) = Lacks{of: [crate::wire::Wide(n) for n in s], tags: [crate::wire::Named{tag: t} for t in l]}
+sort Opened = struct says_(Said) | not_ours
+
+table lines[d: Dev]: Line
+table spare: Line
+table said: Nat = 0
+
+event opened(d: Dev, l: Line)
+event came(d: Dev, b: Raw)
+event says(d: Dev, m: Said)
+event leaves(d: Dev)
+event leaves_twice(d: Dev)
+event forgets(d: Dev)
+event unopened(d: Dev)
+output heard(d: Dev, m: Said)
+output sent(d: Dev, b: Raw)
+output handed(d: Dev, l: Line)
+ask calls(d: Dev): Line else unopened(d)
+ask opens(mut l: Line, d: Dev, b: Raw): Opened
+ask seals(mut l: Line, d: Dev, m: Said): Raw
+ask shuts(l: Line, d: Dev)
+
+opened(d, l) -> out shuts(lines[d], d) when d in lines; lines[d] = l; spare = l
+came(d, b) -> out opens(mut lines[d], d, b) when d in lines; out calls(d) when !(d in lines)
+calls(d) = l -> lines[d] = l
+unopened(_) ->
+opens(_, d, _) = says_(m) -> out heard(d, m)
+opens(_, d, _) = not_ours -> leaves(d) when d in lines
+says(d, m) -> out seals(mut lines[d], d, m) when d in lines
+seals(_, d, _) = b -> said = said + 1; out sent(d, b)
+leaves(d) -> out handed(d, lines[d]) when d in lines; lines[d] = none
+leaves_twice(d) -> out handed(d, lines[d]) when d in lines; out seals(mut spare, d, bye) when said > 1
+forgets(d) -> lines[d] = none
+shuts(_, _) ->

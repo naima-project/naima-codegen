@@ -1,0 +1,6 @@
+words = ../words
+rust Raw = Vec<u8>
+sort Incoming = struct frame(Raw)
+event read(i: Incoming)
+output got(i: Incoming)
+read(i) -> out got(i)

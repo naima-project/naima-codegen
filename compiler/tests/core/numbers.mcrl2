@@ -1,0 +1,17 @@
+% same
+% Numbers: each sort, each sign, the casts that mCRL2 puts in by itself and those it wants written.
+sort Wide = Nat;
+map  up: Nat -> Nat; big: Wide # Nat -> Wide;
+var  n, m: Nat; w: Wide;
+eqn  up(n) = n + 1;
+     big(w, n) = w * 2 + n;
+act  r: Nat # Nat # Int # Nat; q: Nat # Nat # Nat # Nat; c: Bool # Bool # Bool # Bool # Bool # Bool; w: Wide; p: Pos; i: Int # Int # Nat;
+init sum n, m: Nat . (n < 4 && m <= 2) -> (
+       r(n + m, n * m, n - m, up(n)) . delta
+     + q(n div 2, n mod (m + 1), max(n, m), min(n, m)) . delta
+     + c(n < m, n <= m, n > m, n >= m, n == m, n != m) . delta
+     + (m <= n) -> r(Int2Nat(n - m), 0, -n, Int2Nat(pred(n) + 1)) . delta
+     + (n > 0) -> p(Nat2Pos(n) + 1) . delta
+     + i((n - 3) div 2, max(n - 3, m - 1), (n - 3) mod 2) . delta
+     + p(succ(n)) . delta)
+     + w(big(18446744073709551615, 7)) . delta;

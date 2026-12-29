@@ -1,0 +1,5 @@
+lamp[n: Nat] = lamp.Lamp
+event turns(n: Nat, l: Nat)
+more = more
+gone = gone
+lamp[n].shows(l) -> out lit(n, l)

@@ -1,0 +1,4 @@
+sort Found = struct whole | nothing;
+act met: Found; full;
+proc Lake = met(whole) . full . Lake + met(nothing) . Lake;
+init Lake;

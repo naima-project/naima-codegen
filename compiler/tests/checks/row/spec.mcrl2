@@ -1,0 +1,7 @@
+% A number read from a map at a key without a row reads as 0: only where the row is there.
+sort Id;
+act  sets: Id # Nat; asks, reads: Id; says: Nat;  %= lost asks
+proc P(at: Id -> Nat, has: FSet(Id)) =
+     sum i: Id, n: Nat . sets(i, n) . P(at = at[i -> n], has = has + {i})
+   + sum i: Id . (i in has) -> asks(i) . says(at(i)) . P()
+   + sum i: Id . reads(i) . says(at(i)) . P();                       %= undecided Row

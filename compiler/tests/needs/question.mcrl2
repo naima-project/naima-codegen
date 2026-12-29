@@ -1,0 +1,4 @@
+act adds, see_count: Nat # Nat;
+proc P(held: Nat -> Nat) = sum k: Nat, n: Nat . adds(k, n) . P(held[k -> n])
+                          + sum k: Nat . see_count(k, held(k)) . P();
+init allow({adds, see_count}, P(lambda k: Nat . 0));

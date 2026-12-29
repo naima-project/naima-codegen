@@ -1,0 +1,3 @@
+% what it says
+Lamp: shows
+open Lamp(0)

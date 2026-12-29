@@ -1,0 +1,4 @@
+act born, a: Nat;
+proc F = sum k: Nat . born(k) . (A(k) || F);
+     A(k: Nat) = ((k == 0) -> a(k) <> tau) . A(k);
+init allow({born, a}, F);

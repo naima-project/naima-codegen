@@ -1,0 +1,10 @@
+% Wirings inside this one.
+sort D = struct d1 | d2
+sort Floor = struct ground | upper
+prim weight(d: D): Nat
+log = ../house/log
+floor[f: Floor] = ../house/log
+none = ../kitchen/cook                                           %= no wiring in the folder
+own = .                                                          %= no wiring in the folder
+goes(d) -> log.writes(d); log.reads(d)                           %= the wiring `log` has no `reads`
+goes(d) -> floor.writes(d)                                       %= the wiring `floor` has 1 keys here, and here are 0

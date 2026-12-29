@@ -1,0 +1,7 @@
+sort Wide = Nat;
+map  first: List(Nat) # Wide -> Wide;
+var  l: List(Nat); w: Wide;
+eqn  first(l, w) = head(l ++ [w]);
+act  told: Nat;
+proc P(n: Nat) = told(first([n], n)) . P(n + 1);
+init allow({ told }, P(0));

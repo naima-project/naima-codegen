@@ -1,0 +1,9 @@
+% A set met with `{ x | c }`, or less it: of a sort that nobody can go through, for the elements asked about are those of the set.
+sort P = struct at(num: Nat, list: List(Bool));
+act  is: FSet(P) # FSet(P);
+map  few: FSet(P); more: Nat -> FSet(P);
+var  n: Nat;
+eqn  few = {at(1, []), at(2, [true]), at(3, [false, true])};
+     more(n) = few * { x: P | num(x) > n };
+proc Sift(n: Nat) = (n < 4) -> is(more(n), few - { x: P | true in list(x) }) . Sift(n + 1);
+init Sift(0);

@@ -1,0 +1,7 @@
+% The value that is the key goes on to the next place too: the print makes one copy of it, for the key.
+sort Name = struct name(of: List(Nat));
+act takes: Name; carried;
+proc Orders = Free(lambda x: Name . false);
+     Free(begun: Name -> Bool) = sum x: Name . (!begun(x)) -> takes(x) . Carrying(begun, x);
+     Carrying(begun: Name -> Bool, one: Name) = carried . Closing(begun[one -> true], one);
+     Closing(begun: Name -> Bool, one: Name) = (begun(one)) -> carried . Free(begun);

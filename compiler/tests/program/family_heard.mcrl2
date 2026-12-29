@@ -1,0 +1,6 @@
+% The creator alone hears the answers of its members.
+act birth, say, hear, got: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Child(k) || F(k + 1))
+               + sum n: Nat . hear(n) . F(k);
+     Child(n: Nat) = say(n);
+init allow({birth, got}, comm({say | hear -> got}, F(0)));

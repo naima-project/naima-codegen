@@ -1,0 +1,7 @@
+% One step of four parties, and an end.
+act p, q, r, s, meet: Nat;
+proc P = sum n: Nat . p(n) . delta;
+     Q = sum n: Nat . q(n);
+     R = sum n: Nat . (n > 0 && n < 3) -> r(n);
+     S = s(1) + s(2);
+init allow({meet}, comm({p | q | r | s -> meet}, P || Q || R || S));

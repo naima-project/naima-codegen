@@ -1,0 +1,2 @@
+% An input refused at the head is never heard, and nobody of its source behind it.
+[true* . (commit(stuck) || commit(behind))]false

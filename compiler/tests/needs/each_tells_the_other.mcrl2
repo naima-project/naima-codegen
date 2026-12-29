@@ -1,0 +1,9 @@
+% One partner tells the key, the other what stands at that key: neither tells all, together they leave nothing open.
+act  ask, answer, told: Nat # Nat;
+     done: Nat;
+proc Table(f: Nat -> Nat) = sum k: Nat . answer(k, f(k) + 1) . Table(f);
+     Client(k: Nat) = sum v: Nat . ask(k, v) . done(v) . delta;
+map  zero: Nat -> Nat;
+var  k: Nat;
+eqn  zero(k) = 0;
+init allow({told, done}, comm({ask | answer -> told}, Table(zero[3 -> 7]) || Client(3)));

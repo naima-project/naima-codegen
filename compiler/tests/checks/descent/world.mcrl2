@@ -1,0 +1,3 @@
+% The small world.
+map some_asks: List(Nat); some_lists: List(List(Id));
+eqn some_asks = [0, 1, 5]; some_lists = [[], [a, b]];

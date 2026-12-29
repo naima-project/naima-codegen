@@ -1,0 +1,4 @@
+% Two partners each give one value of the same offer.
+act p, q, x, y, u, v: Nat;
+proc P = sum n, m: Nat . (x(n) | y(m)) . delta;
+init allow({u | v}, comm({x | p -> u, y | q -> v}, P || p(1) || q(2)));

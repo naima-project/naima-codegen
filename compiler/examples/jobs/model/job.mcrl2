@@ -1,0 +1,12 @@
+% A job: its life, and an attempt for every try, made when the life asks.
+%include life.mcrl2
+%include attempt.mcrl2
+
+proc Tries(k: Nat) = sum a: Nat . new_family(k, a) . (Attempt(k, a) || Tries(k));
+
+     Job(k, p, what: Nat) =
+       hide({spawned},
+         allow({born, enter_job, take | begin, record | report, leave_job, cancel, closed, status,
+                finished, stamp_watch, due_watch, spawned},
+           comm({new_job | new_family -> spawned},
+             Life(k, p, what) || Tries(k))));

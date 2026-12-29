@@ -1,0 +1,2 @@
+Lamp: shines
+open Lamp

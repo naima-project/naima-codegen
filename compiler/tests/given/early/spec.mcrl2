@@ -1,0 +1,5 @@
+% It begins with what it is given.
+sort Who;
+map begun: FSet(Who);
+act more: FSet(Who);
+proc Early(s: FSet(Who)) = sum r: FSet(Who) . more(r) . Early(s + r);

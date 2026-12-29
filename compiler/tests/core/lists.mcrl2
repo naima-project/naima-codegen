@@ -1,0 +1,18 @@
+% same
+% Lists: made, taken apart at either end, joined, counted, read by number, and ordered.
+map  sum_: List(Nat) -> Nat; back: List(Nat) -> List(Nat); last_two: List(Nat) -> Bool; one: List(Nat) -> Nat;
+var  l: List(Nat); x, y: Nat;
+eqn  sum_([]) = 0;
+     sum_(x |> l) = x + sum_(l);
+     back([]) = [];
+     back(x |> l) = back(l) <| x;
+     last_two(x |> y |> l) = true;
+     last_two([x]) = false;
+     last_two([]) = false;
+     #l == 1 -> one(l) = head(l);
+     #l != 1 -> one(l) = 0;
+act  n: Nat; l: List(Nat); b: Bool # Bool # Bool;
+init sum l: List(Nat) . (l in [[], [1], [1, 2], [2, 1], [3, 1, 2]]) -> (
+       n(sum_(l)) + l(back(l)) + l([0] ++ l ++ [9]) + l(l <| 7) + l(8 |> l) + n(#l) + n(one(l))
+     + (l != []) -> (n(head(l)) + n(rhead(l)) + l(tail(l)) + l(rtail(l)) + n(l . 0))
+     + b(1 in l, last_two(l), l < [1, 2])) . delta;

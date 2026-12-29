@@ -1,0 +1,9 @@
+rust Path = some_crate::Path
+sort Look = struct there(size: Nat) | nowhere
+prim root: Path
+prim within(d: Path): Path
+prim look_at(d: Path): Look
+fun deeper(d: Path): Path = within(within(d))
+event asks(d: Path)
+output goes(l: Look)
+asks(d) -> out goes(look_at(d))

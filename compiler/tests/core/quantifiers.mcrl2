@@ -1,0 +1,9 @@
+% same
+% `exists` and `forall`: over finite sorts, over what a finite set holds, and over numbers up to a bound.
+sort D = struct a | b | c;
+     P = struct p(of: D, to: D);
+act  e: FSet(P) # Bool # Bool; n: Bool # Bool;
+init (sum R: FSet(P) . (R in [{}, {p(a, b)}, {p(a, b), p(b, c)}, {p(a, a), p(b, b), p(c, c)}]) ->
+        (e(R, exists x, y: D . p(x, y) in R && x != y, forall x: D . exists y: D . p(x, y) in R)
+       + e(R, exists q: P . q in R && of(q) == b, !(exists x: D . p(x, x) in R)))
+      + n(exists m: Nat . m < 5 && m * m == 9, forall m: Nat . m < 5 => m * m < 16)) . delta;

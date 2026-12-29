@@ -1,0 +1,3 @@
+act ends, bad: Nat; good;
+proc P = sum g: Nat . ends(g) . ((g == 0) -> good . P() <> P());
+init allow({ends, bad, good}, P);

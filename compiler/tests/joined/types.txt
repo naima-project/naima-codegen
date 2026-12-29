@@ -1,0 +1,45 @@
+% How a sort is written in a type of the program, so that it can be read back; and what is lent.
+rust File = crate::File opaque
+rust Path = std::path::PathBuf
+sort Way = struct one(Nat) | two(Nat, Path) | none_
+rust Way = crate::Way: one(n) = One(n) | two(n, p) = Two{number: n, path: p} | none_ = None
+rust Way = crate::Way: two(k, q) = Two{number: k, path: q} | none_ = None | one(m) = One(m)
+rust Way = crate::Way: two(k, q) = Two{number: k, path: q} | none_ = None | one(m) = Eins(m) %= the type of `Way` is said twice
+sort Pair = struct pair(Nat, Nat) | alone(Nat)
+rust Pair = crate::Pair: pair(n, m) = Pair(n, 1) | alone(n) = Self{number: n}                %= `m` is not written
+sort Twice = struct twice(Nat)
+rust Twice = (u8, u8): twice(n) = (n, n)                                                     %= `n` is written twice
+sort Same = struct g(Nat) | h(Nat) | i(Nat)
+rust Same = crate::Same: g(n) = G{n: n, of: 1} | h(n) = G{n: n, of: 2} | i(n) = G{n: 3, of: n}  %= read back as `g` too
+sort Less = struct j | k
+rust Less = crate::Less: j = J                                                               %= nobody says how `k` is written
+sort Worked = struct worked(Nat)
+rust Worked = crate::Worked: worked(n) = Of(n + 1)                                           %= cannot be read in both directions
+sort Deep = struct deep(Nat)
+rust Deep = crate::Deep: deep(3) = Three | deep(n) = Of(n)                                   %= a constructor of the sort with a name
+sort Lists = struct lists(List(Nat)) | some_(Nat) | twice_(List(Nat))
+rust Lists = crate::Lists: lists(l) = Of([Id(x) for x in l]) | some_(l) = So([Id(x) for x in l])  %= goes through a list or a set
+    | twice_(l) = To([(x, x) for x in l])                                       %= each element is written once
+rust Unsaid = crate::Unsaid: x = X                                                           %= no sort is called `Unsaid`
+sort Inner = struct inner
+sort Outer = struct outer(Inner)
+rust Outer = crate::Outer: outer(s) = Outer(s)                                               %= `Inner` is inside, and has no type
+sort Count = Nat
+rust Count = u32: n = n                                                                      %= `Count` is Nat itself
+sort Names = List(Nat)
+rust Names = Vec<u32>: l = l                                                                 %= `Names` is List(Nat) itself
+rust Nat = u32                                                                               %= `Nat` is a sort of mCRL2 itself
+rust Text = String
+fun name: Text = "50% 'kept'"
+fun no_name: Text = ""
+fun slashed: Text = "a\q"                                                                     %= `\q` stands for nothing in a text
+fun path: Path = "kept"                                                                      %= a value of a sort for which the program has a `String`
+fun given(n: Nat): Text = "kept"                                                             %= the same for whoever asks
+fun inside(t: Text): Bool = t == "kept"                                                      %= written in a line of its own
+table kept[n: Nat]: File
+event go(mut f: File, n: Nat)                                                                %= only an `ask` is lent something
+ask reads(mut f: File)
+ask gives(f: File)
+go(f, n) -> kept[n] = f; out reads(kept[n])                                                  %= this is lent, and may be changed
+go(f, _) -> out gives(mut f)                                                                 %= this is given, not lent
+reads(_), gives(_) ->

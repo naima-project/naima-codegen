@@ -1,0 +1,3 @@
+act press, shines;
+proc Pad(on: Bool) = press . shines . Pad(!on);
+init Pad(false);

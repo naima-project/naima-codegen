@@ -1,0 +1,9 @@
+% same
+% One name for several functions, told apart by what they are given; and one action with several sorts.
+sort S = struct s(of: Nat); T = struct t(of: Bool); U = struct u(Nat) | u(Bool);
+map  size: S -> Nat; size: T -> Nat;
+var  x: S; y: T;
+eqn  size(x) = of(x);
+     size(y) = if(of(y), 1, 0);
+act  r: Nat; r: Bool; r: U; q: Nat;
+init (r(of(s(3))) + r(of(t(true))) + r(u(2)) + r(u(false)) + q(size(s(5)) + size(t(true)))) . delta;

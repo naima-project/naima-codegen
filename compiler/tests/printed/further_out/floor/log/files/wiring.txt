@@ -1,0 +1,4 @@
+sort Found = struct whole | nothing
+event looks
+output is(f: Found)
+looks -> out is(whole)

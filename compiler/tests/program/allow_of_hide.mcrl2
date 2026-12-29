@@ -1,0 +1,3 @@
+% allow above hide sees what is left.
+act a, h;
+init allow({a}, hide({h}, a | h || h));

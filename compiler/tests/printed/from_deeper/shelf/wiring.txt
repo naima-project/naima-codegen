@@ -1,0 +1,5 @@
+log = log
+event came(b: log.files.Raw)
+output length(n: Nat)
+came(b) -> log.came(b)
+log.length(n) -> out length(n)

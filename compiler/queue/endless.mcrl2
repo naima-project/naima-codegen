@@ -1,0 +1,32 @@
+% Two machines: the first never has enough. What it says comes back to it as a word to hear, without end: a world that the
+% compiler refuses where it sees it. Here the second waits for ever, and the model of the first is what says so.
+%
+%   starts -> ping.goes; clerk.asks          ping.again -> ping.goes          clerk.answers -> out answered
+sort Event = struct starts | word(listener: Who, told: Word)?is_told;
+     Who = struct ping | clerk | nobody;
+     Word = struct goes | again | asks | answers;
+     Out = struct answered;  Ask = struct nothing_;
+     World = struct world(pings: Bool, asked: Bool);
+     Target = struct does(Act);  Change = struct nothing;
+     Heard = struct heard_(after: World, owes: Bool) | lost;
+     Act = struct call(named: Event)?is_call | later(named: Event)?is_later | out_(told_: Out)?is_out | ask_(asked_: Ask)?is_ask | change(Change) | begins(Who, Change) | goes(Who, Change);
+     Said = struct silent(still: World)?is_silent | said(word: Word, then_: World);
+map  row: Event -> List(Target); rowof: Who # Word -> List(Target); acts: Target # World -> List(Do); changed: Change # World -> World;
+     hear: Who # Word # World -> Heard; says_: Who # World -> Said; turns: List(Who); next_: FSet(Who) -> Who; first: List(Who) # FSet(Who) -> Who; may_speak: FSet(Who);
+     prompt: Who -> Bool; start: World; outside: World -> List(Event); told_one: World -> World; may_come: List(Ask) -> Bool;
+     may_end: Ask # World -> List(Event);
+var  w: World; a: Act; m: Who; v: Word; o: List(Ask);
+eqn  row(starts) = [does(call(word(ping, goes))), does(call(word(clerk, asks)))];
+     may_end(nothing_, w) = [];  may_come(o) = true;  told_one(w) = w;
+     rowof(ping, again) = [does(call(word(ping, goes)))];
+     rowof(clerk, answers) = [does(out_(answered))];
+     acts(does(a), w) = [act_(a)];
+     changed(nothing, w) = w;
+     hear(ping, v, w) = if(v == goes, heard_(world(true, asked(w)), false), lost);
+     hear(clerk, v, w) = if(v == asks, heard_(world(pings(w), true), false), lost);
+     says_(ping, w) = if(pings(w), said(again, world(false, asked(w))), silent(w));
+     says_(clerk, w) = if(asked(w), said(answers, world(pings(w), false)), silent(w));
+     turns = [ping, clerk];  prompt(m) = false;  start = world(false, false);
+     outside(w) = [starts];
+var  m: Who; l: List(Who); s: FSet(Who);
+eqn  next_(s) = first(turns, s); first(m |> l, s) = if(m in s, m, first(l, s)); may_speak = {};

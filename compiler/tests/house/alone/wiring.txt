@@ -1,0 +1,3 @@
+% A wiring that is nothing but another: what happens in it is what happens in the other.
+x = ../../kitchen
+y = ../../shelf

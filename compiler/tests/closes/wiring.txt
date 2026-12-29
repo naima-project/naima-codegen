@@ -1,0 +1,6 @@
+% A request whose answer comes later, and a program that closes before it has come: `host.rs` is what is written by hand.
+event opens(n: Nat)
+ask reads(n: Nat): Nat
+output shown(n: Nat)
+opens(n) -> out reads(n)
+reads(_) = x -> out shown(x)

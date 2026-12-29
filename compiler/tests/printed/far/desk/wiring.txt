@@ -1,0 +1,24 @@
+% The desk's program.
+pad = pad.Pad
+sort Found = struct nothing | text(body: Text)
+rust Text = String
+rust Version = semver::Version                      % a type that only the program knows
+sort Tree = struct leaf(at: Pos) | many(all: List(Tree))
+fun least: Nat = 1
+table level: Nat = 0
+question is_dark: Bool = level == 0
+
+event lit(n: Nat, s: Found, all: FSet(Nat))
+event dark
+event pushed(n: Nat)                                % what the drawing code tells
+event drawn(v: Version, t: Tree)
+output presses(n: Nat, b: Bool)
+output holds(n: Nat)
+output shows(all: List(Version), t: Tree)
+output bright(n: Nat)                               % for the drawing code
+
+lit(n, _, _) -> level = n; pad.press; out bright(n)
+dark -> level = 0
+pushed(n) -> out presses(n, level > 0); out holds(n)
+drawn(v, t) -> out shows([v], t)
+pad.shines ->

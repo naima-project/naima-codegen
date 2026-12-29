@@ -1,0 +1,10 @@
+% `then` waits for rest: when it comes back, nothing is in the queue and no cook has a dish to serve. And it does come back:
+% the kitchen puts nothing off but `closes`.
+   (nu X(n: Nat = 0) .
+     [exists e: Event . comes(e) || names(e)] X(n + 1)
+  && [exists e: Event . resumes(e)] (val(n == 0) && X(n + 1))
+  && [exists a: Ask, e: Event . ends(a, e)] (X(n + 1))
+  && [exists e: Event . runs(e)] X(max(0, n - 1))
+  && [!(exists e: Event . comes(e) || names(e) || resumes(e) || runs(e) || exists a: Ask . ends(a, e))] X(n))
+&& (forall k: K, d: D . [true* . runs(word(cook(k), asks(d))) . (!says(cook(k), serves(d)))* . (exists f: Event . resumes(f))] false)
+&& (forall d: D . [true* . puts_off(closes(d))] mu X . ([!(resumes(closes(d)) || exists a: Ask . stops(a))] X && <true> true))

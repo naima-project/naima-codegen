@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job scheduler</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 25%, transparent); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  form { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; }
+  label { display: grid; gap: .25rem; }
+  select, button, input { font: inherit; padding: .3rem .7rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
+  caption { text-align: left; font-weight: 600; }
+  ol#log { font: .85rem/1.6 ui-monospace, monospace; max-height: 14rem; overflow: auto; }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  button[aria-disabled=true] { opacity: .4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Job scheduler</h1>
+  <p>Two workers, three tries, about five seconds a try. The rules are in the model; this page does the work and shows it.</p>
+  <form id="add">
+    <label>Work <select id="kind"></select></label>
+    <label>Priority <select id="priority"><option>1</option><option selected>2</option><option>3</option></select></label>
+    <button>Add job</button>
+    <label><span>Clock</span><span><input type="checkbox" id="clock" checked> ticking</span></label>
+  </form>
+  <p>Waiting, next first: <output id="line">none</output></p>
+  <table>
+    <caption>Jobs</caption>
+    <thead><tr><th scope="col">Job</th><th scope="col">Work</th><th scope="col">Priority</th><th scope="col">State</th><th scope="col">Try</th><th scope="col">Last result</th><th scope="col">Action</th></tr></thead>
+    <tbody id="jobs"></tbody>
+  </table>
+  <p role="status" aria-live="polite" id="news"></p>
+  <h2 id="steps">Steps</h2>
+  <ol id="log" aria-labelledby="steps" tabindex="0"></ol>
+</main>
+<script type="module">
+  import { KINDS, load, Scheduler } from './jobs.mjs';
+  const $ = id => document.getElementById(id);
+  KINDS.forEach((kind, i) => $('kind').add(new Option(kind.name, i)));
+  const rows = new Map();
+
+  function row(scheduler, job) {
+    let cells = rows.get(job.id);
+    if (!cells) {
+      const tr = $('jobs').insertRow();
+      cells = Array.from({ length: 7 }, () => tr.insertCell());
+      const button = document.createElement('button');
+      button.textContent = 'Cancel';
+      button.setAttribute('aria-label', `Cancel job ${job.id}`);
+      button.onclick = () => scheduler.cancel(job.id);
+      cells[6].append(button);
+      rows.set(job.id, cells);
+    }
+    [job.id, KINDS[job.kind].name, job.priority, job.phase, job.attempt || '-', job.last || '-']
+      .forEach((value, i) => { if (cells[i].textContent !== String(value)) cells[i].textContent = value; });
+    // Not disabled, so that the focus stays; the model ignores it.
+    cells[6].firstChild.setAttribute('aria-disabled', !['waiting', 'running'].includes(job.phase));
+  }
+
+  function show(scheduler, events) {
+    scheduler.jobs.forEach(job => row(scheduler, job));
+    $('line').textContent = scheduler.line.map(k => `job ${k}`).join(', ') || 'none';
+    for (const event of events.filter(e => e !== 'tick')) {
+      const item = document.createElement('li');
+      item.textContent = event;
+      $('log').prepend(item);
+      if (event.startsWith('closed')) $('news').textContent = `Job ${event.split(' ')[1]} ${event.split(' ')[2]}.`;
+    }
+    while ($('log').children.length > 100) $('log').lastChild.remove();
+  }
+
+  try {
+    const wasm = await load(await (await fetch('jobs.wasm')).arrayBuffer());
+    const timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+    const scheduler = new Scheduler(wasm, timers, show);
+    $('add').onsubmit = e => { e.preventDefault(); scheduler.add(Number($('priority').value), Number($('kind').value)); };
+    setInterval(() => $('clock').checked && scheduler.tick(), 1000);
+  } catch (error) {
+    $('news').textContent = `The scheduler did not start (${error.message}). Run build.sh and serve this folder over HTTP.`;
+  }
+</script>
+</body>
+</html>

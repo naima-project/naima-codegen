@@ -1,0 +1,30 @@
+% What the parts of the scheduler say to each other, and the names of its limits (their values: limits.mcrl2).
+sort Outcome = struct o_ok | o_error | o_late | o_cut;
+     Phase   = struct p_new | p_waiting | p_running | p_done | p_failed | p_cancelled;
+     Entry   = struct entry(job: Nat, priority: Nat);
+
+map  workers, attempts, patience: Nat;
+% Seen from outside.
+act  add: Nat # Nat;                 % in: priority, what to do
+     cancel: Nat;                    % in: job
+     finished: Nat # Nat # Bool;     % in: job, attempt, ok
+     tick;                           % in
+     born: Nat # Nat;                % job, what to do
+     queued: Nat # Nat;              % job, priority
+     start: Nat # Nat;               % job, attempt: do the work
+     ended: Nat # Nat # Outcome;     % job, attempt
+     left: Nat;                      % job is out of the line
+     closed: Nat # Phase;            % job: the verdict
+     status: Nat # Phase;            % question: job
+     line: List(Nat);                % question: the jobs that wait, next first
+
+% The halves of what the parts do together.
+     enter_job, enter_line: Nat # Nat;
+     grant, take, begin: Nat # Nat;
+     free, record, report: Nat # Nat # Outcome;
+     leave_job, leave_line: Nat;
+     new_job, new_family, spawned: Nat # Nat;
+     arm_run, arm_watch, armed: Nat # Nat;
+     ring_run, ring_watch, rang: Nat # Nat;
+     stamp_clock, stamp_watch, stamped: Nat # Nat # Nat;
+     due_clock, due_watch, due: Nat # Nat # Nat;

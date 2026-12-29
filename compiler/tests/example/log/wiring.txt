@@ -1,0 +1,6 @@
+% What is written down, and told when it is there.
+event writes(n: Nat)
+output wrote(n: Nat)
+ask puts(n: Nat)
+writes(n) -> out puts(n)
+puts(n) -> out wrote(n)

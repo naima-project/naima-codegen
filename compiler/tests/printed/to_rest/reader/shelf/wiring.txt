@@ -1,0 +1,3 @@
+event looks(n: Nat)
+output seen(n: Nat)
+looks(n) -> out seen(n)

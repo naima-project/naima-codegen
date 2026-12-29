@@ -1,0 +1,16 @@
+% What the program asks of a door: which situation it is in, and what only some of its situations have. No row hangs on it.
+door = door.Door
+hatch[n: Nat] = door.Door
+event turns(why: door.Why)
+event opens(n: Nat)
+output rang(n: Nat)
+turns(w) -> door.turns(w)
+opens(n) -> hatch[n].opens
+door.rings -> out rang(0)
+hatch[n].rings -> out rang(n)
+question is_locked: Bool = door is Locked
+question may_ring(n: Nat): Bool = !(hatch[n] is Locked) && !(hatch[n] is Open)
+question why_locked: door.Why = door.why if door is Locked else nobody
+question last_why(n: Nat): door.Why = hatch[n].why if hatch[n] is Locked || hatch[n] is Shut else nobody
+question times_open: Nat = 0 if !(door is Open) else door.times
+question locked_among(s: FSet(Nat)): FSet(door.Why) = {(hatch[k].why if hatch[k] is Locked else nobody) for k in s}

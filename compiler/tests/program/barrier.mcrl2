@@ -1,0 +1,6 @@
+% Three workers meet at a barrier before the next round.
+act work: Nat; a, b, c, round;
+proc A = work(0) . a . A;
+     B = work(1) . b . B;
+     C = work(2) . c . C;
+init allow({work, round}, comm({a | b | c -> round}, A || B || C));

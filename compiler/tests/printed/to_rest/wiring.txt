@@ -1,0 +1,12 @@
+% Two readers are told something at once, and what each finds comes out as one list: `comes_to_rest` says that a reader has no more to say.
+reader[s: Side] = reader
+sort Side = struct left | right
+table news[s: Side]: List(Nat) = []
+event opens(n: Nat)
+output brought(s: Side, all: List(Nat))
+output shuts(n: Nat)
+event closes(n: Nat)
+opens(n) -> then closes(n); reader[left].reads(n); reader[right].reads(n)
+reader[s].found(n) -> news[s] = news[s] <| n
+reader[s].comes_to_rest -> out brought(s, news[s]); news[s] = []
+closes(n) -> out shuts(n); then reader[left].shelf.looks(n)

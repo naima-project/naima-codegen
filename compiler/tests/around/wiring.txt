@@ -1,0 +1,13 @@
+% A house whose rows tell the doors inside it only what these are promised: they look first, and what waits is looked at again.
+models ../kitchen
+sort K = struct k1 | k2
+door[k: K] = ../house/guarded
+table came: Nat = 0
+event rings(k: K, d: door.D)
+event leaves(k: K)
+event comes_back(k: K)
+output seen(k: K, d: door.D)
+rings(k, d) -> door[k].opens when !door[k].open; door[k].passes(d)
+door[k].went(d) -> came = came + 1; out seen(k, d); then comes_back(k)
+leaves(k) -> door[k].shuts when door[k].open
+comes_back(k) -> then door[k].shuts when door[k].open

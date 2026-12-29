@@ -1,0 +1,7 @@
+% A type for a sort that nothing here has.
+rust Name = String
+rust Lost = crate::Lost                                          %= nothing here is a `Lost`
+rust Held = crate::Held
+rust Holder = crate::Holder<Held>
+event comes(n: Name, h: Holder)
+comes(_, _) ->

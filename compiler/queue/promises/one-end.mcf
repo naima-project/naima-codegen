@@ -1,0 +1,6 @@
+% Each ask has one end: nothing ends that was not asked, nothing ends twice, and what has not ended when all rests can end then.
+nu X(open: Bag(Ask) = {:}) .
+     (forall a: Ask . [asks(a)] X(open + {a: 1}))
+  && (forall a: Ask, e: Event . [ends(a, e)] (val(a in open) && X(open - {a: 1})))
+  && [rests] ((forall a: Ask . val(a in open) => exists e: Event . <ends(a, e)> true) && X(open))
+  && [!(rests || (exists a: Ask . asks(a) || stops(a) || exists e: Event . ends(a, e)))] X(open)

@@ -1,0 +1,2 @@
+Porter: holds
+open Porter(lambda s: Shelf . empty)

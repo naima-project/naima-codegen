@@ -1,0 +1,9 @@
+sort Why = struct nobody | wind | hand;
+act turns: Why; opens, waits, rings;
+proc Door = Shut(nobody);
+     Shut(why: Why) =
+        sum w: Why . turns(w) . Locked(w)
+      + (why != wind) -> opens . rings . Open(1);
+     Locked(why: Why) = sum w: Why . turns(w) . ((w == why) -> Shut(why) <> Locked(why));
+     Open(times: Nat) = opens . Open(times + 1) + (times > 1) -> waits . opens . Shut(hand);
+init Door;

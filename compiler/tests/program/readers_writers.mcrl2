@@ -1,0 +1,13 @@
+% Two readers share, a writer is alone.
+act sr, er, sw, ew: Nat;
+    ask_r, ans_r, rin, ask_e, ans_e, rout, ask_w, ans_w, win, ask_d, ans_d, wout: Nat;
+proc Lock(n: Nat, w: Bool) =
+       sum i: Nat . (i < 2 && !w) -> ans_r(i) . Lock(n + 1, w)
+     + sum i: Nat . (i < 2 && n > 0) -> ans_e(i) . Lock(Int2Nat(n - 1), w)
+     + (n == 0 && !w) -> ans_w(0) . Lock(n, true)
+     + w -> ans_d(0) . Lock(n, false);
+     Reader(i: Nat) = ask_r(i) . sr(i) . er(i) . ask_e(i) . Reader(i);
+     Writer = ask_w(0) . sw(0) . ew(0) . ask_d(0) . Writer;
+init allow({rin, rout, win, wout, sr, er, sw, ew},
+       comm({ask_r | ans_r -> rin, ask_e | ans_e -> rout, ask_w | ans_w -> win, ask_d | ans_d -> wout},
+         Lock(0, false) || Reader(0) || Reader(1) || Writer));

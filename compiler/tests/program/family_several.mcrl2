@@ -1,0 +1,5 @@
+act birth, a, b: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (A(k) || B(k) || F(k + 1));
+     A(n: Nat) = a(n);
+     B(n: Nat) = b(n);
+init allow({birth, a, b, a | b}, F(0));

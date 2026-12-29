@@ -1,0 +1,5 @@
+% `Closed` is another name for `Rests`: `compiler step` shows one place for both, and one for `Open`.
+act opens, shuts, rings;
+proc Closed = Rests;
+     Rests = opens . Open;
+     Open = shuts . rings . Rests + rings . shuts . Closed;

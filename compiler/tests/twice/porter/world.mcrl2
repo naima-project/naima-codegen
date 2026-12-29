@@ -1,0 +1,2 @@
+% The small world.
+sort Shelf = struct s1; Thing = struct i1 | i2;

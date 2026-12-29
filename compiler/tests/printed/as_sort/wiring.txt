@@ -1,0 +1,22 @@
+% One value in another sort: a number of the program as a `Nat`, and back where there is room for it;
+% and a text, or bytes, of one sort as one of another.
+rust Port = u16
+rust Far = u64
+rust Device = String
+rust Text = String
+rust Blk = [u8; 32]
+rust Key = [u8; 32]
+fun next(p: Port): List(Port) = (p as Nat + 1) as List(Port)
+fun next_or(p: Port, other: Port): Port = head(next(p) ++ [other])
+fun first: List(Port) = 80 as List(Port)
+fun near(f: Far, p: Port): Bool = f as Nat < 2 * p as Nat && p as Nat / 2 > 1
+fun from_far(f: Far): List(Port) = let n = f as Nat in n as List(Port) ++ (n + 1) as List(Port)
+fun all_near(l: List(Nat)): List(Port) = [head(n as List(Port)) for n in l when n as List(Port) != []]
+fun label(d: Device): Text = d as Text
+fun key_of(b: Blk): Key = b as Key
+event comes(p: Port, f: Far)
+event names(d: Device, b: Blk)
+output goes(p: Port, l: List(Port))
+output named(t: Text, k: Key)
+names(d, b) -> out named(label(d), key_of(b))
+comes(p, f) -> out goes(q, from_far(f) ++ all_near([f as Nat, 80])) for q in next(p) when near(f, q); out goes(next_or(p, p), first) when p as Nat > 0

@@ -1,0 +1,5 @@
+% What the program gives, for the model of the whole.
+sort Text = struct text_(n_: Nat);
+map  size: Text -> Nat;
+var  t: Text;
+eqn  size(t) = n_(t);

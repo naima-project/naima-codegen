@@ -1,0 +1,22 @@
+% same
+% Equations: with conditions, that overlap and agree, with one variable twice, and that call each other.
+sort T = struct leaf | node(T, Nat, T);
+map  even, odd: Nat -> Bool; both: Nat # Nat -> Nat; small: Nat -> Nat; add: T # Nat -> T; flat: T -> List(Nat); least: Nat # Nat -> Nat;
+var  n, m: Nat; l, r: T;
+eqn  even(0) = true;
+     n > 0 -> even(n) = odd(Int2Nat(n - 1));
+     odd(0) = false;
+     n > 0 -> odd(n) = even(Int2Nat(n - 1));
+     both(n, n) = 1;
+     n != m -> both(n, m) = 0;
+     n <= m -> least(n, m) = n;
+     m <= n -> least(n, m) = m;
+     small(0) = 9;
+     small(1) = 8;
+     n >= 2 -> small(n) = 7;
+     add(leaf, n) = node(leaf, n, leaf);
+     add(node(l, m, r), n) = if(n < m, node(add(l, n), m, r), node(l, m, add(r, n)));
+     flat(leaf) = [];
+     flat(node(l, n, r)) = flat(l) ++ [n] ++ flat(r);
+act  b: Bool # Bool; n: Nat # Nat # Nat; l: List(Nat);
+init sum n, m: Nat . (n < 4 && m < 3) -> (b(even(n), odd(m)) + n(both(n, m), small(n), least(n, m)) + l(flat(add(add(add(leaf, n), m), 2)))) . delta;

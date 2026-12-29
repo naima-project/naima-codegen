@@ -1,0 +1,9 @@
+% Two creators on the two sides of an exchange: a birth on one side is taken together with an
+% answer that needs the other. mcrl22lps 202607.0 loses such steps when the asking side is
+% written second, so the reference has it first.
+act a, b, c, d: Nat; x, y, z; birth, sub, mk, born, bornB, bornh, mkl, mkc, bornc: Nat; call, answer, reply: Nat # Nat;
+proc Client(n: Nat) = sum s: Nat . call(n, s) . a(s) . Client(n);
+     Fclient(k: Nat) = (k < 2) -> birth(k) . (Client(k) || Fclient(k + 1));
+     Fserver(k: Nat) = (k < 2) -> birth(k) . (Server1 || Fserver(k + 1));
+     Server1 = sum k: Nat . answer(k, (k + 1) mod 3) . Server1;
+init allow({birth, birth | reply}, comm({call | answer -> reply}, (Fserver(0) || allow({call, birth, call | birth}, Fclient(0)))));

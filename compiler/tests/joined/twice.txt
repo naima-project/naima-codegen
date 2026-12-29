@@ -1,0 +1,17 @@
+% Two machines of roles whose sorts have one name and hold other things: each has its own, and a line cannot say which it means.
+models ../twice
+sort Room = struct r1 | r2
+sort Guest = struct ann | bob
+alias keeper.Thing = Guest
+alias keeper.Shelf = Room
+alias porter.Thing = Room
+alias porter.Shelf = Room
+one = keeper.Keeper
+two = porter.Porter
+table last: FSet(Kept)                                            %= two roles have a sort `Kept`
+table ours: FSet(porter.Kept)
+event comes(r: Room, g: Guest)
+output seen(r: Room)
+comes(r, g) -> one.brings(r, g); two.brings(r, r)
+one.holds(r, _) -> out seen(r)
+two.holds(r, _) -> out seen(r)

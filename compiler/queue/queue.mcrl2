@@ -1,0 +1,115 @@
+% THE QUEUE OF A WIRING. Machines, tables and rows are given by a world, as equations; here is only the order in which
+% things happen. The interpreter and the Rust of a wiring keep this order: `check.py` proves the promises written here,
+% and compares the two with this model.
+%
+% 1. There is one queue. What is at its front leaves it, and the whole of its row is run.
+% 2. In a row, at once and in the order written: tables, `out`, a machine that begins or goes. At the end of the queue:
+%    the events that are named, and the words told to machines. A target reads the tables when its turn comes. A machine
+%    that begins may have something to say: its turn comes as if it had heard something. One that goes says nothing more.
+% 3. A machine that hears a word in the middle of a sequence says at once all that it owes. Any other waits: it speaks when
+%    the queue is empty, one machine at a time, the first in a fixed order. The rows of its words are run one after the other.
+% 4. What is asked of the outside is done at once, inside the row. Its end waits: it is heard when the queue is empty and
+%    nobody has anything to say, in the order asked. An ask that the outside keeps ends later, as something from outside.
+%    Each ask has one end: its answer, what is told when it fails, or a stop of the program.
+% 5. `then` waits until all is at rest. A machine for which `prompt` holds says what it has to say before it hears more;
+%    in a wiring, those of a wiring that says `prompt`.
+%
+% What each world gives:
+%   Event, Who, Word, Out, Ask, World, Target, Change; Heard = struct heard(after: World, owes: Bool) | lost;
+%   Act = struct call(named: Event)?is_call | later(named: Event)?is_later | out_(told_: Out)?is_out | ask_(asked_: Ask)?is_ask | change(Change) | begins(Who, Change) | goes(Who, Change);
+%   Said = struct silent(still: World)?is_silent | said(word: Word, then_: World), for what it does with no word may change it; a `nobody` in Who, who says nothing;
+%   listener: Event -> Who; told: Event -> Word; is_told: Event -> Bool, for the events that are a word told to a machine;
+%   changed: Change # World -> World; row: Event -> List(Target); rowof: Who # Word -> List(Target); acts: Target # World -> List(Do), what it does, or more targets;
+%   hear: Who # Word # World -> Heard; says_: Who # World -> Said; next_: FSet(Who) -> Who, the first of these; prompt: Who -> Bool; start: World;
+%   outside: World -> List(Event), what may come; told_one: World -> World, when one of them has come; may_come: List(Ask) -> Bool, with these open;
+%   may_end: Ask # World -> List(Event), the answers to this ask and what is told when it fails.
+
+act  comes: Event;                % from outside, only when all is at rest
+     names: Event;                % put at the end of the queue
+     puts_off: Event;             % put behind all that is not at rest
+     runs: Event;                 % leaves the front: its row is run, or its machine hears it
+     resumes: Event;              % one that was put off
+     out: Out;
+     asks: Ask;                   % the outside does it now
+     ends: Ask # Event;           % what was asked has ended: this is put in the queue
+     stops: Ask;                  % the program stops in the middle of it, and nothing follows
+     speaks: Who;                 % its turn has come; what it says follows
+     says: Who # Word;            % the row of this word is run
+     loses: Who # Word;           % nobody is there to hear it, or nothing takes it: nothing changes, and it is told
+     rests;                       % nothing is left to do
+
+sort Do = struct target(Target) | act_(what_: Act);
+     Row = struct row_(left: List(Do), now: World, may: FSet(Who));
+     End = struct end_(of_: Ask, is_: Event);
+     Talk = struct talk(words: List(Word), last_: World);
+
+proc Queue(w: World, q: List(Event), due: FSet(Who), ended: List(End), open: List(Ask), put_off: List(Event), todo: List(Do), who: Who, words_: List(Word)) =
+     % 2. A row, target by target.
+       (todo != [] && is_call(what_(head(todo)))) -> names(named(what_(head(todo)))) . Queue(q = q <| named(what_(head(todo))), todo = left(ready(tail(todo), w, due)), w = now(ready(tail(todo), w, due)), due = may(ready(tail(todo), w, due)))
+   + (todo != [] && is_later(what_(head(todo)))) -> puts_off(named(what_(head(todo)))) .
+         Queue(put_off = put_off <| named(what_(head(todo))), todo = left(ready(tail(todo), w, due)), w = now(ready(tail(todo), w, due)), due = may(ready(tail(todo), w, due)))
+   + (todo != [] && is_out(what_(head(todo)))) -> out(told_(what_(head(todo)))) . Queue(todo = left(ready(tail(todo), w, due)), w = now(ready(tail(todo), w, due)), due = may(ready(tail(todo), w, due)))
+     % 4. The outside does what is asked: it has an answer or fails, keeps the ask, or stops the program.
+   + sum n: Nat . (todo != [] && is_ask(what_(head(todo))) && n < #may_end(asked_(what_(head(todo))), w)) -> asks(asked_(what_(head(todo)))) .
+         Queue(ended = ended <| end_(asked_(what_(head(todo))), may_end(asked_(what_(head(todo))), w) . n), todo = left(ready(tail(todo), w, due)), w = now(ready(tail(todo), w, due)), due = may(ready(tail(todo), w, due)))
+   + (todo != [] && is_ask(what_(head(todo)))) -> asks(asked_(what_(head(todo)))) .
+         Queue(open = open <| asked_(what_(head(todo))), todo = left(ready(tail(todo), w, due)), w = now(ready(tail(todo), w, due)), due = may(ready(tail(todo), w, due)))
+   + (todo != [] && is_ask(what_(head(todo)))) -> asks(asked_(what_(head(todo)))) . stops(asked_(what_(head(todo)))) . delta
+     % 3. The words that a machine has said, one row after the other.
+   + (todo == [] && words_ != []) -> says(who, head(words_)) . Go(w, q, due, ended, open, put_off, targets(rowof(who, head(words_))), who, tail(words_))
+     % 5. One for which `prompt` holds speaks before it hears more.
+   + (todo == [] && words_ == [] && q != [] && speaks_first(head(q), due)) -> speaks(listener(head(q))) .
+         Speak(w, q, due - {listener(head(q))}, ended, open, put_off, listener(head(q)))
+     % 1. The front of the queue.
+   + (todo == [] && words_ == [] && q != [] && !speaks_first(head(q), due) && !is_told(head(q))) -> runs(head(q)) .
+         Go(w, tail(q), due, ended, open, put_off, targets(row(head(q))), who, [])
+   + (todo == [] && words_ == [] && q != [] && !speaks_first(head(q), due) && is_told(head(q))) -> runs(head(q)) .
+         ((hear(listener(head(q)), told(head(q)), w) == lost) -> loses(listener(head(q)), told(head(q))) . Queue(q = tail(q))
+         <> ((owes(hear(listener(head(q)), told(head(q)), w)))
+               -> Speak(after(hear(listener(head(q)), told(head(q)), w)), tail(q), due - {listener(head(q))}, ended, open, put_off, listener(head(q)))
+               <> Queue(w = after(hear(listener(head(q)), told(head(q)), w)), q = tail(q), due = due + {listener(head(q))})))
+     % 3. The queue is empty: whoever has heard something may speak, one at a time.
+   + (todo == [] && words_ == [] && q == [] && due != {}) -> speaks(next_(due)) . Speak(w, q, due - {next_(due)}, ended, open, put_off, next_(due))
+     % 4. Nobody has anything to say: the ends of what was asked.
+   + (todo == [] && words_ == [] && q == [] && due == {} && ended != []) -> ends(of_(head(ended)), is_(head(ended))) .
+         Queue(q = [is_(head(ended))], ended = tail(ended))
+     % 5. All is at rest but what was put off.
+   + (todo == [] && words_ == [] && q == [] && due == {} && ended == [] && put_off != []) -> resumes(head(put_off)) .
+         Queue(q = [head(put_off)], put_off = tail(put_off))
+   + (todo == [] && words_ == [] && q == [] && due == {} && ended == [] && put_off == []) -> rests . Outside(w, open);
+
+% A row begins; and a machine speaks: all that it has to say, before the row of the first word is run.
+proc Go(w: World, q: List(Event), due: FSet(Who), ended: List(End), open: List(Ask), put_off: List(Event), todo: List(Do), who: Who, words_: List(Word)) =
+       Queue(now(ready(todo, w, due)), q, may(ready(todo, w, due)), ended, open, put_off, left(ready(todo, w, due)), who, words_);
+proc Speak(w: World, q: List(Event), due: FSet(Who), ended: List(End), open: List(Ask), put_off: List(Event), who: Who) =
+       Queue(last_(all_said(who, w)), q, due, ended, open, put_off, [], who, words(all_said(who, w)));
+proc Outside(w: World, open: List(Ask)) =
+       sum n: Nat . (n < #outside(w) && may_come(open)) -> comes(outside(w) . n) . Queue(told_one(w), [outside(w) . n], {}, [], open, [], [], nobody, [])
+     % 4. The end of an ask that was kept.
+     + sum k, n: Nat . (k < #open && n < #may_end(open . k, w)) -> ends(open . k, may_end(open . k, w) . n) .
+         Queue(w, [may_end(open . k, w) . n], {}, [], without(open . k, open), [], [], nobody, []);
+
+map  ready: List(Do) # World # FSet(Who) -> Row;              % a target says what it does only when its turn comes; a table is changed at once
+     targets: List(Target) -> List(Do);
+     all_said: Who # World -> Talk; longer: Word # Talk -> Talk;
+     speaks_first: Event # FSet(Who) -> Bool; without: Ask # List(Ask) -> List(Ask);
+var  l: List(Do); w: World; t: Target; ts: List(Target); a: Act; m: Who; s: FSet(Who); v: Word; k: Talk; e: Event; c: Change; o: Out; x, y: Ask; xs: List(Ask);
+eqn  ready([], w, s) = row_([], w, s);
+     ready(target(t) |> l, w, s) = ready(acts(t, w) ++ l, w, s);
+     ready(act_(change(c)) |> l, w, s) = ready(l, changed(c, w), s);
+     ready(act_(begins(m, c)) |> l, w, s) = ready(l, changed(c, w), s + {m});
+     ready(act_(goes(m, c)) |> l, w, s) = ready(l, changed(c, w), s - {m});
+     ready(act_(call(e)) |> l, w, s) = row_(act_(call(e)) |> l, w, s);
+     ready(act_(later(e)) |> l, w, s) = row_(act_(later(e)) |> l, w, s);
+     ready(act_(out_(o)) |> l, w, s) = row_(act_(out_(o)) |> l, w, s);
+     ready(act_(ask_(x)) |> l, w, s) = row_(act_(ask_(x)) |> l, w, s);
+     without(x, []) = [];  without(x, y |> xs) = if(x == y, xs, y |> without(x, xs));
+     targets([]) = [];  targets(t |> ts) = target(t) |> targets(ts);
+     is_silent(says_(m, w)) -> all_said(m, w) = talk([], still(says_(m, w)));
+     !is_silent(says_(m, w)) -> all_said(m, w) = longer(word(says_(m, w)), all_said(m, then_(says_(m, w))));
+     longer(v, k) = talk(v |> words(k), last_(k));
+     % To be checked again when checking is allowed: `prompt` is of each machine now, and was one for all when `check.py` last proved the promises.
+     speaks_first(e, s) = is_told(e) && listener(e) in s && prompt(listener(e));
+
+% Those of `may_speak` speak before anything comes.
+init Queue(start, [], may_speak, [], [], [], [], nobody, []);

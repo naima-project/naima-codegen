@@ -1,0 +1,27 @@
+% The life of a job: in line, running, again if it fails and may, and a verdict. What it cannot hear now waits.
+%include types.mcrl2
+
+proc Life(k, p, what: Nat) = born(k, what) . Prepare(k, p, 1);
+
+     Prepare(k, p, a: Nat) = new_job(k, a) . enter_job(k, p) . Waiting(k, p, a);
+
+     Waiting(k, p, a: Nat) =
+       take(k, a) . Running(k, p, a)
+     + cancel(k) . leave_job(k) . Verdict(k, p_cancelled)
+     + status(k, p_waiting) . Waiting(k, p, a);
+
+     Running(k, p, a: Nat) =
+       sum o: Outcome . (o != o_cut) -> record(k, a, o) . Judge(k, p, a, o)
+     + cancel(k) . Cancelling(k, a)
+     + status(k, p_running) . Running(k, p, a);
+
+     % A cancelled job takes whatever its attempt says, and is only cancelled.
+     Cancelling(k, a: Nat) = sum o: Outcome . record(k, a, o) . Verdict(k, p_cancelled);
+
+     Judge(k, p, a: Nat, o: Outcome) =
+       (o == o_ok) -> Verdict(k, p_done)
+       <> ((a < attempts) -> Prepare(k, p, a + 1) <> Verdict(k, p_failed));
+
+     Verdict(k: Nat, v: Phase) = closed(k, v) . Over(k, v);
+
+     Over(k: Nat, v: Phase) = cancel(k) . Over(k, v) + status(k, v) . Over(k, v);

@@ -1,0 +1,2 @@
+P: says
+open P({}, {})

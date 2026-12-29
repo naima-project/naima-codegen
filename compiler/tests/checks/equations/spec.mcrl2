@@ -1,0 +1,20 @@
+% Equations that fit together say the same, and one fits; or not.
+sort K = struct none | some(of: Nat);
+map  root: Nat -> Nat;   %= undecided Cover
+     same, other, square: Nat -> Nat; whole, holed: K -> Nat;   %= refuted Cover
+var  n, m: Nat; k: K;
+eqn  same(n) = n + 1;
+     n > 3 -> same(n) = 1 + n;
+     n < 3 -> other(n) = 0;
+     n > 1 -> other(n) = 1;                                          %= refuted Overlap
+     n <= 1 -> other(n) = 0;
+     n > 0 && n * n == 2 * (n div 2) * n + n -> square(n) = n mod 2;
+     square(n) = if(n == 0, 0, if(2 * (n div 2) + 1 == n, 1, 0 * square(Int2Nat(n - 1))));   %= undecided Overlap
+     n * n != 2 -> root(n) = n;
+     whole(none) = 0;
+     whole(some(n)) = n;
+     holed(some(n)) = n;
+act  asks: Nat; tells: K; says: Nat;
+proc P(n: Nat) =
+     sum m: Nat . asks(m) . says(same(m) + other(m) + root(m)) . P()
+   + sum k: K . tells(k) . says(whole(k)) . says(holed(k)) . P();

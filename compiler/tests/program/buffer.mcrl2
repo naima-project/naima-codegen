@@ -1,0 +1,8 @@
+% A first in first out buffer of two places.
+act put, get, snd, rcv, enter, leave: Nat;
+proc Buffer(l: List(Nat)) =
+       sum n: Nat . (#l < 2) -> rcv(n) . Buffer(l <| n)
+     + (#l > 0) -> snd(head(l)) . Buffer(tail(l));
+     Producer(n: Nat) = put(n) . Producer((n + 1) mod 3);
+     Consumer = sum n: Nat . get(n) . Consumer;
+init allow({enter, leave}, comm({put | rcv -> enter, snd | get -> leave}, Producer(0) || Buffer([]) || Consumer));

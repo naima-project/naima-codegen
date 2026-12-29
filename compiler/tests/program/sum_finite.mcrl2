@@ -1,0 +1,4 @@
+sort Col = struct red | green | blue;
+act a: Col # Bool;
+proc P = sum c: Col, b: Bool . (c != blue || b) -> a(c, b) . delta;
+init P;

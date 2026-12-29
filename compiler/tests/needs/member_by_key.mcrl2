@@ -1,0 +1,4 @@
+act born, hit: Nat;
+proc F = sum k: Nat . born(k) . (C(k) || F);
+     C(k: Nat) = hit(k) . C(k);
+init allow({born, hit}, F);

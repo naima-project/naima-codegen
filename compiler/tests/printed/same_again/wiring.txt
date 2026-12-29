@@ -1,0 +1,7 @@
+% Three functions `twice`: this one, that of `file`, and that of the desk. Each line means the one that it means where it stands alone.
+shelf = shelf
+fun twice(n: Nat): Nat = n * 5
+event asks(n: Nat)
+output says(n: Nat, m: Nat)
+asks(n) -> shelf.asks(twice(n))
+shelf.says(n, m) -> out says(n, m)

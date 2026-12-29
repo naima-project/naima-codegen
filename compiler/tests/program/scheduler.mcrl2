@@ -1,0 +1,8 @@
+% A cyclic scheduler of three: tasks start in turn and finish in any order.
+act start, finish: Nat;
+    give, take, pass: Nat;
+proc Cell(i: Nat, first: Bool) =
+       first -> start(i) . (give((i + 1) mod 3) . finish(i) . Wait(i) + finish(i) . give((i + 1) mod 3) . Wait(i))
+              <> Wait(i);
+     Wait(i: Nat) = take(i) . Cell(i, true);
+init allow({start, finish, pass}, comm({give | take -> pass}, Cell(0, true) || Cell(1, false) || Cell(2, false)));

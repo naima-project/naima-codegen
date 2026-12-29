@@ -1,0 +1,8 @@
+% Machines of one role: none has an `open` line, for a row opens them. A bell that owes
+% two can chime or ring, and the first in the text is said. A choir says each note, and then nothing: `tau`.
+act  press, chime, ring, wind, tick, stands;
+     sings, note: Nat;
+proc Bell(owes: Nat) = (owes < 2) -> press . Bell(owes + 1) + (owes > 1) -> chime . Bell(1) + (owes > 0) -> ring . Bell(Int2Nat(owes - 1));
+     Clock(wound: Bool) = wind . Clock(true) + wound -> tick . Clock(false);
+     Choir(sung: Nat) = sum n: Nat . (sung < 3) -> sings(n) . Notes(n mod 3) . Choir(sung + 1) + (sung == 3) -> stands . Choir(0);
+     Notes(left: Nat) = (left == 0) -> tau <> note(left) . Notes(Int2Nat(left - 1));

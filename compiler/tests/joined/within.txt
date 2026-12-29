@@ -1,0 +1,13 @@
+% What is wrong where one speaks of those inside.
+sort D = struct d1 | d2
+sort Floor = struct ground | upper
+prim weight(d: D): Nat
+log = ../house/log
+floor[f: Floor] = ../house/log
+event goes(d: D)
+output done(d: D)
+table s: log.Sizes                                               %= no sort is called `log.Sizes`
+goes(d) -> floor[ground].writes(d); out done(d) when d in log.written
+goes(d) -> log.written = d                                       %= a FSet(D) is wanted here
+goes(d) -> log.bell.rings(d)                                     %= has no word `rings`
+floor[f].wrote(d, _) -> floor[f].cook[d].asks(d)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A compiler of whole mCRL2 programs, beside the generator
+
+`compiler/` is a tool of its own, in Rust, with no dependency on the generator, which is unchanged: no file outside `compiler/`
+but this one and the README differs, and no project has to be generated again. `compiler rust --program ENTRY.mcrl2 OUT` compiles a
+model with its parallel composition, `allow`, `comm`, `hide`, `rename`, `block`, and processes created while it runs, to one Rust
+module that runs with the small crate `compiler/rt`, natively and in WebAssembly, and a manifest of its interface.
+`compiler/PROGRAM.md` says what a program can be, what is promised and what it costs, and names the check of each. Checked on macOS and
+Linux; on Windows it is type checked and has not been run.
+
 ### Every generated system linearises
 
 Three defects kept the systems of §3.9.7 from linearising, so their checks never ran (found on a project's models, 11 Dec

@@ -1,0 +1,5 @@
+% Two wirings are called `files`, one inside `shelf`, and each has another sort `At`: they are two sorts, whatever stands around.
+shelf = shelf
+files = files
+shelf.adds(_) ->
+files.port(_) ->

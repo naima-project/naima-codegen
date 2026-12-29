@@ -1,0 +1,23 @@
+% An opaque thing is brought, kept, lent and given; whatever else is refused.
+rust File = crate::File opaque
+rust Other = crate::Other
+sort In = struct in_(File)                             %= looked into here, or is a part of something
+prim same(f: File): Bool                               %= looked into here, or is a part of something
+table by[f: File]: Nat                                 %= looked into here, or is a part of something
+table all: List(File)                                  %= looked into here, or is a part of something
+table kept[n: Nat]: File
+event go(f: File, n: Nat)
+event on(o: Other)
+output put(l: List(File))                              %= looked into here, or is a part of something
+output one(f: File)
+ask reads(mut f: File, n: Nat)
+ask more(mut o: Other)                                 %= `mut` lends what is opaque
+ask both(mut f: File, mut g: File)                     %= two things of one type are lent
+ask gives(f: File)
+go(f, n) -> kept[n] = f; out reads(mut kept[n], n); out both(mut f, mut f); out gives(f)
+go(f, n) -> out one(f) when f == kept[n]               %= looked into here, or is a part of something
+on(o) -> out more(mut o)
+reads(f, _) -> out one(f) when same(f)                 %= looked into here, or is a part of something
+more(_) ->
+both(_, _) ->
+gives(_) ->

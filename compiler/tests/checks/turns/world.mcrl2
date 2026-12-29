@@ -1,0 +1,3 @@
+% The small world.
+map some_asks: List(FSet(Id));
+eqn some_asks = [{}, {b}, {a, c}, {a, b, c}];

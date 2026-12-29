@@ -1,0 +1,2 @@
+% Where a machine never rests, one that comes after it may wait for ever.
+[true* . runs(word(clerk, asks))] mu X . ([!says(clerk, answers)] X && <true> true)

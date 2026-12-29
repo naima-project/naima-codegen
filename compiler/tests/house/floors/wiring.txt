@@ -1,0 +1,6 @@
+% The whole of `shelf` once for each floor.
+sort Floor = struct ground | upper
+y[f: Floor] = ../../shelf
+output again(f: Floor, n: Nat)
+question marked(f: Floor): Bool = y[f].all_marked != {}
+y[f].times(n) -> out again(f, n) when n > 1

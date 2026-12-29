@@ -1,0 +1,13 @@
+% What is not there for every value: under its condition, or without it.
+sort Id = struct a | b;
+map  half: Nat -> Nat;
+var  n: Nat;
+eqn  half(n) = n div 2;
+act  adds: Id; asks, late: Bool; lowers, roots, takes: Nat; says: Id; left: Nat;  %= lost adds, lost roots, lost asks, lost lowers
+proc P(l: List(Id), n: Nat) =
+     sum i: Id . (#l < 2) -> adds(i) . P(l = l <| i, n = n + 1)
+   + sum w: Bool . (l != []) -> asks(w) . says(head(l)) . P(l = tail(l))
+   + sum w: Bool . late(w) . says(head(l)) . P()                     %= refuted Partial
+   + sum k: Nat . (k <= n) -> lowers(k) . P(n = Int2Nat(n - k))
+   + sum k: Nat . (k * k == 2 && k mod 2 == 1) -> roots(k) . says(head(l)) . P()   %= undecided Partial
+   + sum k: Nat . takes(k) . left(Int2Nat(k * k - half(k * k))) . P();

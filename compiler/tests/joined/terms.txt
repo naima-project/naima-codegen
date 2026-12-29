@@ -1,0 +1,16 @@
+% What a term may be: it is printed, or it is refused; it is never left for the program to give.
+sort Many = Bag(Nat)                                  %= a bag
+sort Part = Real                                      %= `Real`: exact fractions
+table last: Nat = 7 / 2
+prim room: Nat
+fun half(n: Nat): Nat = n / 2 / 3 * 4
+fun below(a: Nat, b: Nat): Int = (a - b) / 2
+fun shared(n: Nat, m: Nat): Nat = n / Nat2Pos(m)
+fun by_none(n: Nat): Nat = n / 0                      %= `/` is not for Nat, Nat
+fun among(n: Nat, m: Nat): Nat = n / m                %= `/` is not for Nat, Nat
+fun real(x: Real): Nat = 1                            %= `Real`: exact fractions
+fun root(n: Nat): Nat = sqrt(n)                       %= the function `sqrt` of mCRL2
+fun whole(n: Nat): Nat = div(n, 2)                    %= `div` is not a word of a wiring
+fun left(n: Nat): Nat = mod(n, 2)                     %= `mod` is not a word of a wiring
+event comes(n: Nat) when n / 2 > 1
+comes(n) -> last = n / 2 when n / 3 > 1

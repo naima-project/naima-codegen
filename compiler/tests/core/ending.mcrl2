@@ -1,0 +1,6 @@
+% same
+% Processes that end, and what comes after them; a sum whose variable is used later.
+act  a, b, c: Nat; e;
+proc P(n: Nat) = a(n) . Q(n) . b(n) + e;
+     Q(n: Nat) = (n == 0) -> e <> (b(n) . c(n) + c(n + 1));
+init sum n: Nat . (n < 3) -> P(n) . (a(n) + b(n + 5));

@@ -1,0 +1,11 @@
+% Looks for thirteen values at once.
+sort Bit = struct low | high;
+     Row = struct row(a_: Bit, b_: Bit, c_: Bit, d_: Bit, e_: Bit, f_: Bit, g_: Bit, h_: Bit, i_: Bit, j_: Bit, k_: Bit, l_: Bit, m_: Bit);
+act  puts: Row; asks; finds: Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit # Bit;
+proc Finder(there: FSet(Row), asked: Bool) =
+     sum r: Row . (r in there) -> puts(r) . Finder()
+   + sum r: Row . (!(r in there)) -> puts(r) . Finder(there = there + {r})
+   + (!asked) -> asks . Finder(asked = true)
+   + asked -> asks . Finder()
+   + sum a: Bit, b: Bit, c: Bit, d: Bit, e: Bit, f: Bit, g: Bit, h: Bit, i: Bit, j: Bit, k: Bit, l: Bit, m: Bit . (asked && row(a, b, c, d, e, f, g, h, i, j, k, l, m) in there) -> finds(a, b, c, d, e, f, g, h, i, j, k, l, m) . Finder(asked = false, there = there * {r: Row | r != row(a, b, c, d, e, f, g, h, i, j, k, l, m)});
+init Finder({}, false);

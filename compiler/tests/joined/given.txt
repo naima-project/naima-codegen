@@ -1,0 +1,16 @@
+% What a role is given, and what is worked out with no table at hand: the reason said is the true one.
+models ../given
+rust Who = crate::Who
+signer = signer.Signer
+early = early.Early
+table seen: FSet(Who)
+table few: FSet(Nat) = {n for n in [0, 1, 2] when n > 0}
+fun least(s: FSet(Who)): Who = pick({x for x in s when {y for y in s when y < x} == {}})
+fun first(s: FSet(Who)): Who = pick(s)
+fun kept(s: FSet(Who)): Who = pick({x for x in s when x in seen})                           %= reads tables or machines
+fun begun: FSet(Who) = seen                                                                 %= `early` is given `begun`, which reads tables or machines
+question asked(s: FSet(Who)): Who = pick(s)                                                 %= is a `question` or calls one
+fun lower(s: FSet(Who)): FSet(Who) = {x for x in s when x in lower(s)}                      %= gathers with `for`, and asks itself
+event comes(s: FSet(Who))
+comes(s) -> signer.comes(s); early.more(s); seen = s
+signer.says(_) ->

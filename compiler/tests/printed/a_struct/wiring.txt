@@ -1,0 +1,9 @@
+% A name alone is a constructor of the type, as `Look::Look` of an `enum Look`. For a struct the type itself is written, `Self`: by its
+% name, `Joined(k, p)` here, it would be `Joined::Joined`, and nothing in this text says that there is no such thing.
+rust Look = crate::Look: look(n) = Look(n) | nothing = Nothing
+sort Look = struct look(size: Nat) | nothing
+rust Joined = crate::Joined: joined_by(k, p) = Self(k, p)
+sort Joined = struct joined_by(key: Nat, payload: Nat)
+event comes(l: Look, j: Joined)
+output goes(l: Look, j: Joined)
+comes(l, j) -> out goes(l, j)

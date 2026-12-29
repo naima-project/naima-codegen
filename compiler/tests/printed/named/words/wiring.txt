@@ -1,0 +1,2 @@
+rust Path = some_crate::Path
+prim within(d: Path): Path

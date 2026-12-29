@@ -1,0 +1,29 @@
+% A lamp and the desks that show it, each in a program of its own: here is that of the lamp, and the words that cross. The desk's table, its
+% machine and its other words are not in this print.
+far desk[g: Page] = desk
+rust Page = String
+rust Raw = Vec<u8>                                  % the bytes of a word
+alias desk.Found = Seen                             % the two programs call one sort by two names
+sort Seen = struct nothing | text(body: Text)
+rust Text = String
+table open: FSet(Page)
+
+event opens(g: Page)
+event finds(s: Seen, all: FSet(Nat))
+event came(g: Page, w: Raw)                         % what the desk's program sent
+event at_last(n: Nat)
+output sent(g: Page, w: Raw)                        % to the desk's program
+output pressed(g: Page, n: Nat)
+output looked(v: desk.Version)
+ask reads(g: Page): Seen else desk[g].dark
+
+opens(g) -> open += g; out reads(g)
+reads(g) = s -> desk[g].lit(1, s, {})
+finds(s, all) -> desk[g].lit(1, s, all) for g in open; then at_last(#all)
+at_last(n) -> then desk[g].dark for g in open when n > 3
+came(g, w) -> desk[g].said(w)
+desk[g].tells(w) -> out sent(g, w)
+desk[g].unread(_) -> open -= g
+desk[g].presses(0, _) -> desk[g].dark
+desk[g].presses(n, _), desk[g].holds(n) -> out pressed(g, n)
+desk[_].shows(all, _) -> out looked(v) for v in all

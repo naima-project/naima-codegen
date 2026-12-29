@@ -1,0 +1,4 @@
+% The small world: two in the list.
+map some_roots, some_lowers, some_takes: List(Nat); bound_P: Nat -> Bool;
+var n: Nat;
+eqn some_roots = [1, 2]; some_lowers = [0, 1, 2]; some_takes = [0, 1, 2]; bound_P(n) = n <= 2;

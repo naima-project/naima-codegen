@@ -1,0 +1,4 @@
+% Each could say either half: two do it when they have the same number, and none does it alone.
+act a, b, c, turn: Nat;
+proc P(k: Nat) = a(k) . P(k) + b(k) . P((k + 2) mod 3) + turn(k) . P((k + 1) mod 3);
+init allow({c, turn}, comm({a | b -> c}, P(0) || P(1)));

@@ -1,0 +1,4 @@
+words = ../words
+rust Raw = Vec<u8>
+event goes(b: Raw)
+goes(_) ->

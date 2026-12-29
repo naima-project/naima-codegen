@@ -1,0 +1,19 @@
+% Every line is right alone, and the whole is not.
+models ../kitchen
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+cook[k: K] = cook.Cook                                           %= nobody hears `cook.serves`
+bell = bell.Bell                                                 %= nobody hears `bell.dong`
+table last[k: K]: D
+event orders(k: K, d: D)
+event silent(d: D)                                               %= nothing hears the event `silent`
+output dish(k: K, d: D)
+ask never(d: D): D                                               %= no row asks `never`
+ask deaf(d: D): D                                                %= nothing hears the answer of `deaf`
+table fixed: D = d1
+question around(k: K): D = about(k)                               %= asks itself
+question about(k: K): D = if(k in last, last[k], around(k))       %= asks itself
+orders(k, d) -> out deaf(d); fixed = none
+never(_) = d -> fixed = d
+orders(k, d) -> cook[k].asks(d); bell.press(d)
+bell.ding(d) -> out dish(k1, d)

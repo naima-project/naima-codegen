@@ -1,0 +1,11 @@
+% A door and who goes through it: what it is told stands under promises, also when it stands inside a house.
+models ../../kitchen
+sort D = struct d1 | d2
+table open: Bool
+event opens when !open
+event passes(d: D) when open
+event shuts when open
+output went(d: D)
+opens -> open = true
+passes(d) -> out went(d)
+shuts -> open = false

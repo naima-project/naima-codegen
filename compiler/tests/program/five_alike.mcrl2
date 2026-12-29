@@ -1,0 +1,5 @@
+% More of one kind than are looked through one by one: they are found by their values.
+act ask, tell, pair: Nat; done: Nat;
+proc Worker(i: Nat) = ask(i) . done(i) . delta;
+     Boss(n: Nat) = (n < 5) -> tell(n) . Boss(n + 1);
+init allow({pair, done}, comm({ask | tell -> pair}, Worker(0) || Worker(1) || Worker(2) || Worker(3) || Worker(4) || Boss(0)));

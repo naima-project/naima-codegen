@@ -1,0 +1,37 @@
+models models                                     % where the folders of the machines are
+sort Id = Nat                                     % sorts as in mCRL2; a sort of a model is `folder.Sort`
+sort Found = struct nothing | text(body: Text)
+rust Text = String                                % a type of the program: the wiring gives it on and does not look inside
+
+lamp[n: Id] = lamp.Lamp                           % a machine for each key: the folder of its model, and its process
+desk = desk.Desk                                  % one alone: it begins by itself
+log = log                                         % a wiring inside this one; `floor[f: Floor] = log` is one for each floor
+
+table title[n: Id]: Text                          % rows by key
+table lit: FSet(Id)                               % one value: `{}` or `false` until a row puts another
+table opened: Nat = 0                             % what it is until a row puts another
+
+prim size(t: Text): Nat                           % a function of the program: no state, the same value for the same arguments
+fun long(t: Text): Bool = size(t) > 1
+question dark(n: Id): Bool = !(n in lit)          % what the program may ask at any time; it changes nothing
+
+event opens(n: Id)                                % what the program tells, or a row says: never both
+event unread(n: Id)
+event closes(n: Id)
+event stops when opened > 0                       % the program promises: only then does it tell this; else the run stops
+output shown(n: Id, t: Text)                      % what goes out; nobody waits for an answer
+ask reads(n: Id): Found else unread(n)            % asked of the program: its answer, and what is told if it fails
+ask saves(n: Id, t: Text)                         % no `else`: if it fails the program stops
+ask picks(from: FSet(Id)): n: Id when n in from   % the answer has a name, and what it promises
+
+opens(n) -> lamp[n] = new(0); lamp[n].press; out reads(n); opened = opened + 1
+reads(n) = text(t) -> title[n] = t; out saves(n, t) when long(t); then closes(n) when n > 3
+reads(_) = nothing ->                             % heard, and nothing is done
+saves(n, _) -> log.writes(n)
+unread(n) -> closes(n)
+closes(n) -> lamp[n] = none; title[n] = none; lit -= n
+lamp[n].shines(level) -> lit += n; out shown(n, title[n]) when level > 1 && n in title; desk.sees(n)
+desk.tired -> lamp[n].rests for n in lit when n in lamp; out picks(lit) when lit != {}; lit = {}
+picks(_) = n -> closes(n)
+stops -> closes(n) for n in lit
+log.wrote(n) -> closes(n) when n > 1              % an output of the wiring inside, heard here

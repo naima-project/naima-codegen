@@ -1,0 +1,23 @@
+% A door that opens for those it knows. It asks once for each of the others, and says who is in to anybody who asks.
+sort Who;
+     Reply = struct yes | no | later(more: Nat);
+
+map  porter: Who;                                % let in from the start
+
+act  knocks: Who;                                % heard
+     answer: Who # Reply;                        % heard
+     counts: Nat;                                % heard: how many times later is still later
+     opens, rings: Who;                          % said
+     inside: Who # Bool;                         % asked
+
+%! fact porter_in: porter in known -- nobody is ever taken away
+%! ignored answer(w, no) when !(w in asked) -- a late answer after a cut
+%! ignored counts -- only a hint
+proc Door(known: FSet(Who), asked: FSet(Who), left: Nat) =
+     sum w: Who . (w in known) -> knocks(w) . opens(w) . Door()
+   + sum w: Who . !(w in known) -> knocks(w) . ((w in asked) -> Door() <> rings(w) . Door(asked = asked + {w}))
+   + sum w: Who . (w in asked) -> answer(w, yes) . opens(w) . Door(known = known + {w}, asked = asked - {w})
+   + sum w: Who . (w in asked) -> answer(w, no) . Door(asked = asked - {w})
+   + sum w: Who, n: Nat . (w in asked && n > 0) -> answer(w, later(n)) . Door(left = left + n)
+   + sum n: Nat . (n < left) -> counts(n) . Door(left = n)
+   + sum w: Who . inside(w, w in known) . Door();

@@ -1,0 +1,7 @@
+words = ../words
+alias words.Raw = Raw
+rust Raw = String
+reader = ../reader
+event begins(r: Raw)
+begins(r) -> reader.wants(r)
+reader.has(_) ->

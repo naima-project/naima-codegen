@@ -1,0 +1,6 @@
+% A recursion through three processes with data.
+act a, b, c: Nat;
+proc P(n: Nat) = a(n) . Q(n);
+     Q(n: Nat) = b(n) . R((n + 1) mod 3);
+     R(n: Nat) = (n > 0) -> c(n) . P(n) <> c(0) . P(1);
+init P(0);

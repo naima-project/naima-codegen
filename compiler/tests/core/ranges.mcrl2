@@ -1,0 +1,12 @@
+% same
+% Numbers looked for up to another: with it and without it.
+map  up_to, below: Nat # Nat -> Bool;
+var  n, m: Nat;
+eqn  up_to(n, m) = exists k: Nat . k <= n && 2 * k == m;
+     below(n, m) = exists k: Nat . k < n && 2 * k == m;
+act  r: Nat # Bool # Bool; less: Nat # Int; goes: Nat;
+proc P(n: Nat) =
+     sum m: Nat . (m <= 6) -> r(m, up_to(n, m), below(n, m)) . P()
+   + sum m: Nat . (m <= 6) -> less(m, n - m) . P()
+   + (n < 3) -> goes(n) . P(n + 1);
+init P(0);

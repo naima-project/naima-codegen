@@ -1,0 +1,7 @@
+act birth, call, answer, reply, got, mk, born: Nat # Nat;
+proc F = mk(0, 0) . mk(1, 1) . delta;
+     Member(k: Nat, j: Nat) = born(j, j) . sum s: Nat . call(k, s) . got(k, s) . delta;
+     Server = sum k: Nat . answer(k, (k + 1) mod 3) . Server;
+init allow({birth, reply, got},
+       comm({call | answer -> reply},
+         comm({mk | born -> birth}, F || Member(0, 0) || Member(0, 1)) || Server));

@@ -1,0 +1,13 @@
+% A text, or bytes, in pieces: one after the other, with nothing between them that is not written.
+rust Name = String
+rust Raw = Vec<u8>
+fun script: Name = "#!/bin/sh\n"                    % the first line
+    "exec \"$0.real\" --long 100% "
+
+    "--more\n"                                      % the same line of the script as the piece before
+fun same: Name = "#!/bin/sh\nexec \"$0.real\" --long 100% --more\n"
+fun head_form: Raw = x"00 ff"
+    x"01"
+event begins
+output writes(t: Name, r: Raw)
+begins -> out writes(script, head_form); out writes(same, head_form)

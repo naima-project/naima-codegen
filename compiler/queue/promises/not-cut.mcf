@@ -1,0 +1,3 @@
+% A sequence is not cut: from the press to the second ring nothing leaves the queue, and no other machine speaks.
+forall d: D . [true* . runs(word(bell, press(d))) . (!says(bell, dong(d)))* .
+     (rests || (exists e: Event . runs(e) || resumes(e)) || (exists m: Who . speaks(m)) || (exists m: Who, v: Word . val(m != bell) && says(m, v)))] false

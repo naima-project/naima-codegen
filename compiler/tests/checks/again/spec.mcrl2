@@ -1,0 +1,10 @@
+% One step against itself: what it finds is one thing; or it is several, and it does something else with each.
+sort Id = struct a | b | c;
+act  puts: Id; cut, all, one, root: Bool; says: Id;  %= lost puts, lost cut, lost all, lost one, lost root
+%! fact few: forall i, j: Id . i in held && j in held => i == j -- one at a time
+proc P(held: FSet(Id), seen: FSet(Id)) =
+     sum i: Id . (held == {}) -> puts(i) . P(held = {i}, seen = seen + {i})
+   + sum w: Bool, i: Id . (i in held) -> cut(w) . P(held = held - {i})
+   + sum w: Bool, i: Id . (i in seen) -> all(w) . P(held = {})
+   + sum w: Bool, i: Id . (i in seen) -> one(w) . says(i) . P()     %= refuted Again
+   + sum w: Bool, k: Nat . (k < 900 && k * k == 2) -> root(w) . P(seen = if(k mod 2 == 0, {a}, {b}));   %= undecided Again

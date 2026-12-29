@@ -1,0 +1,8 @@
+% Of several things to say: the first in the text, and of several values the least.
+sort Id = struct a | b | c; Box = struct box(Id);
+act  asks: FSet(Id); puts: Box; tells, warns: Id;
+proc P(due: FSet(Id), odd: Bool) =
+     sum s: FSet(Id) . (s <= {a, b, c}) -> asks(s) . P(due = s, odd = !odd)
+   + sum i: Id . puts(box(i)) . P(due = due + {i})
+   + sum i: Id . (i in due && odd) -> warns(i) . P(due = due - {i})
+   + sum i: Id . (i in due) -> tells(i) . P(due = due - {i});

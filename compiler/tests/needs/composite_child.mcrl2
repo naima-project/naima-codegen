@@ -1,0 +1,6 @@
+act born, say_w, hear_w, w, a, b: Nat;
+proc F = sum k: Nat . born(k) . (H(k) || F);
+     H(k: Nat) = hide({w}, allow({a, b, w}, comm({say_w | hear_w -> w}, A(k) || B(k))));
+     A(k: Nat) = a(k) . say_w(k) . A(k);
+     B(k: Nat) = hear_w(k) . b(k) . B(k);
+init allow({born, a, b}, F);

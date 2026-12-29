@@ -1,0 +1,7 @@
+% It says the least of those that have come, and is given how it is found.
+sort Who;
+map least, first, kept, asked: FSet(Who) -> Who;
+act comes: FSet(Who);
+    says: Who;
+proc Signer(s: FSet(Who)) = sum r: FSet(Who) . comes(r) . Signer(r)
+     + (s != {}) -> says(least(s)) . says(first(s)) . says(kept(s)) . says(asked(s)) . Signer({});

@@ -1,0 +1,12 @@
+act say, h1, h2, h3, h4, h5, h6, h7, h8, h9, told: Nat; w1, w2, w3, w4, w5, w6, w7, w8, w9;
+proc S(n: Nat) = say(n) . S((n + 1) mod 2);
+     P1 = sum n: Nat . h1(n) . w1 . (sum n: Nat . h1(n) . w1 . (sum n: Nat . h1(n) . w1 . P1 + w1 . P1) + w1 . P1);
+     P2 = sum n: Nat . h2(n) . w2 . (sum n: Nat . h2(n) . w2 . (sum n: Nat . h2(n) . w2 . P2 + w2 . P2) + w2 . P2);
+     P3 = sum n: Nat . h3(n) . w3 . (sum n: Nat . h3(n) . w3 . (sum n: Nat . h3(n) . w3 . P3 + w3 . P3) + w3 . P3);
+     P4 = sum n: Nat . h4(n) . w4 . (sum n: Nat . h4(n) . w4 . (sum n: Nat . h4(n) . w4 . P4 + w4 . P4) + w4 . P4);
+     P5 = sum n: Nat . h5(n) . w5 . (sum n: Nat . h5(n) . w5 . (sum n: Nat . h5(n) . w5 . P5 + w5 . P5) + w5 . P5);
+     P6 = sum n: Nat . h6(n) . w6 . (sum n: Nat . h6(n) . w6 . (sum n: Nat . h6(n) . w6 . P6 + w6 . P6) + w6 . P6);
+     P7 = sum n: Nat . h7(n) . w7 . (sum n: Nat . h7(n) . w7 . (sum n: Nat . h7(n) . w7 . P7 + w7 . P7) + w7 . P7);
+     P8 = sum n: Nat . h8(n) . w8 . (sum n: Nat . h8(n) . w8 . (sum n: Nat . h8(n) . w8 . P8 + w8 . P8) + w8 . P8);
+     P9 = sum n: Nat . h9(n) . w9 . (sum n: Nat . h9(n) . w9 . (sum n: Nat . h9(n) . w9 . P9 + w9 . P9) + w9 . P9);
+init allow({told, w1, w2, w3, w4, w5, w6, w7, w8, w9}, comm({say | h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 -> told}, S(0) || P1 || P2 || P3 || P4 || P5 || P6 || P7 || P8 || P9));

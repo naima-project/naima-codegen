@@ -1,0 +1,8 @@
+% Another `Size`, so the floor's two sorts go by the name of the floor, and here nothing is called `Found`. The role of the log still has the
+% one that it has there.
+floor = floor
+sort Size = struct any
+event looks
+output found(f: floor.Found, s: Size)
+looks -> floor.looks
+floor.found(f) -> out found(f, any)

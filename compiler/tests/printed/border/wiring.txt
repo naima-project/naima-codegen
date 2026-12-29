@@ -1,0 +1,30 @@
+% What a lamp's program and the code that draws it say to each other: `compiler words` makes `words.ts` of it, and `compiler rust --words` the
+% other side. `fades` is told by a row alone, and does not cross.
+rust Id = [u8; 16]
+rust Text = String
+rust Raw = std::sync::Arc<Vec<u8>>
+rust Version = semver::Version                      % a type that only the program knows
+rust Small = Vec<u32>
+sort Way = struct up | down
+sort Tree = struct leaf(at: Pos, new: Int) | many(all: List(Tree)) | none
+table level[n: Id]: Nat = 0
+table seen: FSet(Id)
+
+event turns(n: Id, w: Way, by: Pos)
+event fades(n: Id)
+event shows(t: Tree, in: FSet(Tree), r: Raw)
+event met(all: FSet(Id), words: FSet(List(Text)), s: Small, v: Version)
+event done
+output shown(n: Id, t: Text)
+output drawn(t: Tree, all: FSet(Id), v: Version)
+output is_out
+question dark(n: Id): Bool = level[n] == 0
+question how_many: Nat = #seen
+question which(from: Nat, wide: Bool): FSet(Id) = seen if wide || #seen > from else {}
+prim name(n: Id): Text
+
+turns(n, w, k) -> level[n] = k when w == up; fades(n) when w == down; out shown(n, name(n))
+fades(n) -> level[n] = 0
+shows(_, _, _) ->
+met(all, _, _, v) -> seen = all; out drawn(none, all, v)
+done -> out is_out

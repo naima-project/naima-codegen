@@ -1,0 +1,5 @@
+% An allow under a hide under a parallel.
+act a, b, h;
+proc P = a . P;
+     Q = (b | h) . Q + h . Q;
+init hide({h}, allow({a, b | h, h}, P || Q)) || b;

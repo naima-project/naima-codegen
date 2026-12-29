@@ -1,0 +1,46 @@
+% A kitchen, to look at the order of events: the same as in queue/kitchen.mcrl2, which says it as equations.
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+
+bell = bell.Bell
+cook[k: K] = cook.Cook
+pot[k: K] = pot.Pot
+table last: FSet(D)
+
+event orders(k: K, d: D)
+event both(k: K)
+event for_all(d: D)
+event begins_(k: K)
+event fresh(k: K)
+event ends(k: K)
+event leaves(k: K)
+event closes(d: D)
+event rings(d: D)
+event served(k: K, d: D)
+event looks_for(k: K)
+event nothing(k: K)
+ask finds(k: K): D else nothing(k)
+output closed(d: D)
+output heard(d: D, last: FSet(D))
+output dong_(d: D)
+output dish(k: K, d: D)
+output full_(k: K)
+output none_left(k: K)
+
+orders(k, d) -> cook[k].asks(d); last = {d}; bell.press(d); then closes(d)
+both(k) -> cook[k].asks(d1); cook[k].asks(d2)
+for_all(d) -> cook[k1].asks(d); cook[k2].asks(d)
+begins_(k) -> pot[k] = new; pot[k].fills
+fresh(k) -> pot[k] = new
+ends(k) -> pot[k].stirs; leaves(k)
+leaves(k) -> pot[k] = none; pot[k].stirs
+closes(d) -> out closed(d)
+rings(d) -> out heard(d, last)
+served(k, d) -> out dish(k, d)
+bell.ding(d) -> rings(d); last = {}
+bell.dong(d) -> out dong_(d)
+cook[k].serves(d) -> served(k, d)
+pot[k].full -> out full_(k)
+looks_for(k) -> cook[k].asks(d1); out finds(k); then closes(d2)
+finds(k) = d -> cook[k].asks(d)
+nothing(k) -> out none_left(k)

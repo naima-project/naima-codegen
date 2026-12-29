@@ -1,0 +1,7 @@
+act born, a: Nat; inner, c: Nat # Nat;
+proc F = sum k: Nat . born(k) . (H(k) || F);
+     H(k: Nat) = A(k) || G(k);
+     A(k: Nat) = a(k) . A(k);
+     G(k: Nat) = sum n: Nat . inner(k, n) . (C(k, n) || G(k));
+     C(k, n: Nat) = c(k, n) . C(k, n);
+init allow({born, a, inner, c}, F);

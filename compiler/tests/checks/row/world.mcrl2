@@ -1,0 +1,4 @@
+% The small world.
+sort Id = struct a | b;
+map some_sets: List(Nat);
+eqn some_sets = [0, 1];

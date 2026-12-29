@@ -1,0 +1,18 @@
+% A job scheduler. All that it decides is here and in model/.
+%include model/types.mcrl2
+%include model/limits.mcrl2
+%include model/queue.mcrl2
+%include model/clock.mcrl2
+%include model/job.mcrl2
+
+proc Desk(next: Nat) = sum p, what: Nat . add(p, what) . (Job(next, p, what) || Desk(next + 1));
+
+init hide({stamped, due},
+       allow({add, cancel, finished, tick, born, queued, start, ended, left, closed, status, line, stamped, due},
+         comm({enter_job | enter_line -> queued,
+               grant | take | begin -> start,
+               free | record | report -> ended,
+               leave_job | leave_line -> left,
+               stamp_clock | stamp_watch -> stamped,
+               due_clock | due_watch -> due},
+           Desk(1) || Queue([], []) || Clock(0))));

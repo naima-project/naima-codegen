@@ -1,0 +1,4 @@
+act birth, ack, mk, born;
+proc F = mk . mk . delta;
+     Child = born . ack . delta;
+init allow({birth, ack, ack | ack}, comm({mk | born -> birth}, F || Child || Child));

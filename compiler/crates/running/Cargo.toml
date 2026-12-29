@@ -1,0 +1,11 @@
+[package]
+name = "running"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+core_lang = { path = "../core_lang" }
+meaning = { path = "../meaning" }
+text = { path = "../text" }
+wiring = { path = "../wiring" }

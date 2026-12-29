@@ -1,0 +1,2 @@
+% A job whose cancellation was heard is never done afterwards.
+[true* . cancel(1) . true* . closed(1, p_done)]false

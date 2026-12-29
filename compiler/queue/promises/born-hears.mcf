@@ -1,0 +1,7 @@
+% A word told in the row where the machine begins reaches it; one told after it has gone does not, and that is told. One that
+% begins has its turn to speak, and one that has gone speaks no more.
+   (forall k: K . [true* . comes(begins_(k)) . (!rests)* . loses(pot(k), fills)] false)
+&& (forall k: K . [true* . comes(begins_(k))] mu X . ([!out(full_(k))] X && <true> true))
+&& (forall k: K . [true* . comes(fresh(k))] mu X . ([!speaks(pot(k))] X && <true> true))
+&& (forall k: K . [true* . runs(leaves(k))] mu X . ([!loses(pot(k), stirs)] X && <true> true))
+&& (forall k: K . [true* . runs(leaves(k)) . (!(comes(begins_(k)) || comes(fresh(k))))* . speaks(pot(k))] false)

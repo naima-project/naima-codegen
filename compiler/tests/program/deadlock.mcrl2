@@ -1,0 +1,3 @@
+% One branch ends, the other blocks.
+act a, b, c, s, r;
+init allow({a, b, c}, comm({s | r -> c}, (a . s + b) || r . delta));

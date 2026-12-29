@@ -1,0 +1,8 @@
+% It looks once for each `goes`, and keeps what it saw last.
+sort Look = struct same | another;
+act goes, looks;
+    looked: Look;
+proc Eye(waits: Bool, last: Look) = goes . Eye(true, last)
+     + waits -> looks . Eye(false, last)
+     + sum l: Look . looked(l) . Eye(false, l);
+init Eye(false, same);

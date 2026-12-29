@@ -1,0 +1,8 @@
+% same
+% A harness: several at once, words that meet, words hidden, renamed, blocked, and only some allowed.
+sort D = struct x | y;
+act  s1, r1, c1, s2, r2, c2: D; lost, kept, gone, never, t, u;
+proc A = sum d: D . s1(d) . (t | u) . A;
+     B = sum d: D . r1(d) . (s2(d) . B + lost . B) + never . B;
+     C(n: Nat) = sum d: D . r2(d) . ((n < 1) -> C(n + 1) <> gone . C(0));
+init hide({c2}, block({never}, rename({lost -> kept}, allow({c1, c2, lost, never, gone, t | u, c1 | gone, c1 | c2}, comm({s1 | r1 -> c1, s2 | r2 -> c2}, A || B || C(0))))));

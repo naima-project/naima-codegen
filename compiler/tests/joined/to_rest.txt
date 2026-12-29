@@ -1,0 +1,5 @@
+% That a wiring inside has come to rest is heard, and never told.
+reader = ../printed/to_rest/reader
+event goes(n: Nat)
+goes(n) -> reader.reads(n)
+reader.comes_to_rest -> reader.comes_to_rest %= no row tells it

@@ -1,0 +1,9 @@
+% A name that the program has as a text, for a row and for a role.
+rust Text = String
+clerk = clerk.Clerk
+fun list_name: Text = "kept"
+fun other_name: Text = "50% è {t}/kept-outs"
+event opens(t: Text)
+output shown(t: Text)
+opens(t) -> clerk.reads(t) when t == list_name; out shown(other_name)
+clerk.asks(t) -> out shown(t)

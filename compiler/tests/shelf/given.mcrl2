@@ -1,0 +1,5 @@
+% What the program gives, for the model of the whole.
+sort K = struct k1 | k2; D = struct d1 | d2; Mark = struct mark_(n_: Nat);
+map  marked: Mark # K -> D; heavy: Mark -> Bool;
+var  m: Mark; k: K;
+eqn  marked(m, k) = if(n_(m) == 0 || k == k2, d1, d2); heavy(m) = n_(m) > 1;

@@ -1,0 +1,8 @@
+% One step of five parties.
+act a, b, c, d, e, all: Bool;
+proc A = sum x: Bool . a(x);
+     B = sum x: Bool . b(x);
+     C = sum x: Bool . c(x);
+     D = sum x: Bool . d(x);
+     E = e(true) . e(false);
+init allow({all}, comm({a | b | c | d | e -> all}, A || B || C || D || E));

@@ -1,0 +1,10 @@
+% Two steps for one word: one is open where the other is not; both are; or it hangs on a sum of squares.
+sort Id = struct a | b;
+act  comes, goes, leaves: Id; counts: Nat # Nat; says: Bool;  %= lost goes
+proc P(there: FSet(Id), n: Nat) =
+     sum i: Id . !(i in there) -> comes(i) . P(there = there + {i})
+   + sum i: Id . (i in there) -> comes(i) . P()
+   + sum i: Id . (i in there) -> goes(i) . P(there = there - {i})
+   + sum i: Id . (there != {}) -> goes(i) . P(n = 1)                 %= refuted Pair
+   + sum k, m: Nat . (k > 0 && k * k == 2 * m * m) -> counts(k, m) . P(n = 1)
+   + sum k, m: Nat . counts(k, m) . P(n = 2);                       %= undecided Pair

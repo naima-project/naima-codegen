@@ -1,0 +1,5 @@
+% A machine whose role is not there.
+models ../kitchen
+sort D = struct d1 | d2
+bell = bell.Clapper                                              %= no process `Clapper`
+cat = cat.Cat                                                    %= no role in the folder
