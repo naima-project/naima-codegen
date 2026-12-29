@@ -92,9 +92,7 @@ impl Met {
                 self.stage(n, asked, stages);
             }
         }
-        if let Some(n) = stages[s].also {
-            self.stage(n, asked, stages);
-        }
+        stages[s].also.iter().chain(&stages[s].more).for_each(|n| self.stage(*n, asked, stages));
     }
 }
 
@@ -686,7 +684,7 @@ impl<'s> Plan<'s> {
         let mut b = Body::new(m, Scope::without(OWN));
         b.again = true;
         self.head(&mut b, &format!("s{k}"), s.home, &s.half, s.marks, &s.known, self.asker_of(m, &self.asked[s.request], s.is_told));
-        let many = s.alts.len() + s.also.iter().len() > 1;
+        let many = s.alts.len() + s.also.iter().len() + s.more.len() > 1;
         for (n, a) in s.alts.iter().enumerate() {
             self.under(&mut b, many, n, 2, |b, deep| {
                 b.within(|b| match &a.who {
@@ -718,9 +716,10 @@ impl<'s> Plan<'s> {
                 })
             });
         }
-        if let Some(n) = s.also {
-            let call = self.call(&mut b, n, &s.also_marks);
-            self.under(&mut b, many, s.alts.len(), 2, |b, deep| {
+        let beside = s.also.iter().map(|n| (n, &s.also_marks[..])).chain(s.more.iter().map(|n| (n, &[][..])));
+        for (i, (n, marks)) in beside.enumerate() {
+            let call = self.call(&mut b, *n, marks);
+            self.under(&mut b, many, s.alts.len() + i, 2, |b, deep| {
                 b.line(deep, &format!("if {call}? {{"));
                 b.line(deep + 1, "return Ok(true);");
                 b.line(deep, "}");

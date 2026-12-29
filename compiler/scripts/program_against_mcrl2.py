@@ -343,6 +343,8 @@ fn text<A: Debug>(label: &[A]) -> String {
 WITHOUT = []
 # Whether it was asked to take a model that is the same only up to independent silent steps.
 WEAK = False
+# Whether the programs are made with `--joint`: silent steps are then offered together too, as in mCRL2.
+JOINED = False
 
 
 def main_rs(folders):
@@ -390,6 +392,7 @@ class Case:
         self.tree = None
         # Whether it may also be the same only up to independent silent steps: when it was asked, never because it is so.
         self.weak = weak
+        self.joint = JOINED
         self.verdict, self.detail, self.states = None, "", 0
 
     def say(self, verdict, detail=""):
@@ -443,7 +446,7 @@ def compare(compiler, cases, bound, tmp, library=None, jobs=JOBS):
         case.folder = folder
         (folder / "main.mcrl2").write_text(case.model)
         (folder / "spec.mcrl2").write_text(case.spec)
-        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)),
+        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)), *(["--joint"] if case.joint else []),
                       *(["--source-root", case.root, case.file, folder] if case.file else ["main.mcrl2", "."])], 60, cwd=folder)
         if result is None:
             case.say("failed", "the compiler did not finish")
@@ -627,7 +630,7 @@ def check_kept(compiler, names, bound, demand_all, tmp):
         if not demand_all and verdict == "refused" and case.name in EXPECTED_REFUSED \
                 and EXPECTED_REFUSED[case.name] in case.detail:
             verdict = "refused as expected"
-        elif not demand_all and verdict == "different" and case.name in KNOWN:
+        elif not demand_all and verdict == "different" and case.name in KNOWN and not JOINED:
             verdict = "different, a known defect"
             print(f"{case.name}: {verdict}: {KNOWN[case.name]}")
         elif not demand_all and verdict == "disputed" and DISPUTED.get(case.name, "\n") in case.detail:
@@ -637,11 +640,11 @@ def check_kept(compiler, names, bound, demand_all, tmp):
         elif verdict not in GOOD:
             bad += 1
             print(f"{case.name}: {verdict}\n    {case.detail[:900]}")
-        elif case.name in EXPECTED_REFUSED or case.name in KNOWN or case.name in DISPUTED:
+        elif case.name in EXPECTED_REFUSED or case.name in KNOWN and not JOINED or case.name in DISPUTED:
             print(f"{case.name}: agrees now, take it out of the table")
         tally[verdict] = tally.get(verdict, 0) + 1
     print(f"{len(cases)} models: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())))
-    if not WEAK and (beside := [c for c in kept(names) if c.name in KNOWN]):
+    if not WEAK and not JOINED and (beside := [c for c in kept(names) if c.name in KNOWN]):
         for case in beside:
             case.weak = True
         compare(compiler, beside, bound, tmp / "weak")
@@ -1246,13 +1249,14 @@ def main():
     parser.add_argument("--file", type=Path)
     parser.add_argument("--source-root", type=Path, help="with --file: the folder that the includes may not leave; else that of the model")
     parser.add_argument("--weak", action="store_true", help="take also what is the same only up to independent silent steps, and say which it is")
+    parser.add_argument("--joint", action="store_true", help="of programs made with `--joint`, which offer silent steps together too")
     parser.add_argument("--spec", type=Path, help="with --file: the model that mCRL2 reads, where it cannot linearise FILE")
     options = parser.parse_args()
     children.end_with_us()
     sys.stdout.reconfigure(line_buffering=True)
     WITHOUT.extend(options.without)
-    global WEAK
-    WEAK = options.weak
+    global WEAK, JOINED
+    WEAK, JOINED = options.weak, options.joint
     with TemporaryDirectory() as temporary:
         tmp = options.keep or Path(temporary)
         tmp.mkdir(parents=True, exist_ok=True)

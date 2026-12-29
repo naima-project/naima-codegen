@@ -38,7 +38,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
         return Ok((format!("--without {w}: one of {}\n", rust::OPTIMISATIONS.join(", ")), REFUSED));
     }
     let wit = args.value("--wit").map(String::as_str);
-    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit), &sources);
+    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit, args.has("--joint")), &sources);
     let mut names = vec!["program.rs"];
     names.extend(wit.map(|_| "program.wit"));
     // Where there was something to warn of, it is told again: only a compile knows it.
@@ -70,7 +70,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     if !typed.messages.is_empty() {
         return Ok((shown(&typed.messages, &source), REFUSED));
     }
-    let asks = rust::Asks { inputs: &inputs, questions: &questions, without: &without };
+    let asks = rust::Asks { inputs: &inputs, questions: &questions, without: &without, joint: args.has("--joint") };
     let (code, facts) = match rust::program(typed.core, &source, &asks) {
         Ok(made) => made,
         Err(messages) => return Ok((shown(&messages, &source), REFUSED)),

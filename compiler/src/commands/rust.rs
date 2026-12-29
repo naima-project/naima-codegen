@@ -10,7 +10,7 @@ use types::world::With;
 
 pub fn run(words: &[String]) -> Answer {
     if words.iter().any(|w| w == "--program") {
-        let args = Args::of(words, &["--program", "--text"], &["--source-root", "--input", "--ask", "--wit", "--without"]).ok_or(None)?;
+        let args = Args::of(words, &["--program", "--text", "--joint"], &["--source-root", "--input", "--ask", "--wit", "--without"]).ok_or(None)?;
         return super::program::run(args);
     }
     let args = Args::of(words, &["--trial", "--bounds", "--words"], &["--outside"]).ok_or(None)?;
