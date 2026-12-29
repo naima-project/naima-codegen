@@ -1121,6 +1121,9 @@ def check_random(compiler, number, seed, bound, tmp):
 
 PROGRAM = "crates/rust/src/print/program/"
 MUTANTS = {
+    "where all values but a few are meant, nobody is asked": (PROGRAM + "join.rs", "later.insert(many);", "let _ = many;"),
+    "a field is read of a value of another shape": ("crates/core_lang/src/walk.rs", "built(e).is_some() && !never_stops(e)", "false && !never_stops(e)"),
+    "a round forgets what it held back": ("rt/src/steps.rs", "self.held |= std::mem::replace(&mut self.before, false);", "self.before = false;"),
     "a guard is dropped": (PROGRAM + "soup.rs", "guards.push(if *so { e } else { not(&e) });", "let _ = (e, so);"),
     "operators applied in the other order": (PROGRAM + "soup.rs", "for (rule, span) in rules {",
                                              "for (rule, span) in rules.into_iter().rev() {"),
