@@ -1,0 +1,6 @@
+% One step hides three communications, whose three `f` come from one scope and whose three `e` from one process.
+act b, c, d, e, f, g, seen;
+proc P = (c|f) . seen . delta;
+     Q = (b|b) . delta;
+     R = (e|e|e) . delta;
+init hide({g}, block({e, f, c, d}, comm({e|f -> g}, rename({b -> f}, comm({b|c -> b}, P || Q)) || R)));

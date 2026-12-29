@@ -19,12 +19,8 @@ pub struct Never {
     pub removed: Vec<(&'static str, Span, Bag)>,
 }
 
-/// An operator of a scope, or the relabelling of the words of a process.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Cut {
-    Oper(Id, usize),
-    Leaf(Id),
-}
+/// An operator, by where it is written: it can stand in several scopes.
+type Cut = usize;
 /// The operators that had to let something through, and what.
 type Trail = Vec<(Cut, Bag)>;
 type Cuts = Option<BTreeSet<Cut>>;
@@ -111,11 +107,8 @@ impl Look<'_> {
     }
 
     fn told(&self, cut: Cut, bag: Bag) -> (&'static str, Span, Bag) {
-        let rules: &[Written] = match cut {
-            Cut::Oper(k, i) => &self.soup.scopes[k].origins[i].rules,
-            Cut::Leaf(l) => &self.soup.leaves[l].rules,
-        };
-        let one = rules.iter().rev().find(|r| bag.iter().any(|a| r.takes.contains(a))).unwrap_or(&rules[0]);
+        let of_scopes = self.soup.scopes.iter().flat_map(|s| &s.origins).flat_map(|o| &o.rules);
+        let one = of_scopes.chain(self.soup.leaves.iter().flat_map(|l| &l.rules)).find(|r| r.span.start == cut).expect("it was met");
         (one.rule, one.span, bag)
     }
 
@@ -132,6 +125,30 @@ impl Look<'_> {
         self.off.as_ref().is_none_or(|v| v.contains(&c))
     }
 
+    /// What an action can be outside these rules, `None` for hidden, and which had to let it through for that.
+    fn outside(&self, rules: &[Written], a: Id) -> Vec<(Option<Id>, Trail)> {
+        let mut ways = vec![(Some(a), vec![])];
+        for r in rules.iter().rev() {
+            let mut next = vec![];
+            for (now, trail) in ways {
+                let Some((b, to)) = now.and_then(|b| Some((b, r.does.get(&b)?))) else {
+                    next.push((now, trail));
+                    continue;
+                };
+                match to {
+                    To::Is(c) => next.push((Some(*c), trail.clone())),
+                    To::Hidden => next.push((None, trail.clone())),
+                    To::Blocked => {}
+                }
+                if self.is_off(r.span.start) && *to != To::Is(b) {
+                    next.push((Some(b), [trail, vec![(r.span.start, vec![b])]].concat()));
+                }
+            }
+            ways = next;
+        }
+        ways
+    }
+
     /// Before the operators of a scope from this one on: whether the parts can say these, perhaps with more.
     fn inside(&mut self, k: Id, i: usize, d: Bag) -> Option<Trail> {
         if d.is_empty() {
@@ -145,7 +162,7 @@ impl Look<'_> {
         // One that needs itself for it cannot.
         self.memo.insert(key.clone(), None);
         let d = &key.2;
-        let (soup, cut) = (self.soup, Cut::Oper(k, i));
+        let soup = self.soup;
         let found = match soup.scopes[k].ops.get(i) {
             None => self.among(k, d, &mut BTreeMap::new()),
             Some(Oper::Allow(bags)) => {
@@ -155,25 +172,27 @@ impl Look<'_> {
                     let each: Vec<Bag> = more.iter().map(|n| (0..soup.name.len()).filter(|a| soup.name[*a] == *n).collect()).collect();
                     product(&each).into_iter().find_map(|m| self.inside(k, i + 1, sorted([&d[..], &m].concat())))
                 });
+                let cut = soup.scopes[k].origins[i].rules[0].span.start;
                 whole.or_else(|| {
                     let mut t = if self.is_off(cut) { self.inside(k, i + 1, d.clone())? } else { return None };
                     t.push((cut, d.clone()));
                     Some(t)
                 })
             }
-            Some(Oper::Relabel(r)) => {
-                let is_off = self.is_off(cut);
-                let before = |w: &Id| -> Bag {
-                    let same = (is_off || !r.contains_key(w)).then_some(*w);
-                    r.iter().filter(|x| *x.1 == To::Is(*w)).map(|x| *x.0).chain(same).collect()
-                };
-                let each: Vec<Bag> = d.iter().map(before).collect();
-                product(&each).into_iter().find_map(|v| {
-                    let mut t = self.inside(k, i + 1, sorted(v.clone()))?;
-                    let lost: Bag = v.iter().zip(d).filter(|(a, w)| a == w && r.contains_key(a)).map(|x| *x.0).collect();
-                    if !lost.is_empty() {
-                        t.push((cut, lost));
-                    }
+            Some(Oper::Relabel(_)) => {
+                let rules = &soup.scopes[k].origins[i].rules;
+                let mut each = vec![];
+                for w in d {
+                    let from: BTreeSet<Id> = rules.iter().flat_map(|r| r.does.keys()).copied().chain([*w]).collect();
+                    let mut ways: Vec<(Id, Trail)> = from.into_iter().flat_map(|a| self.outside(rules, a).into_iter().map(move |x| (a, x))).filter(|x| x.1.0 == Some(*w)).map(|(a, x)| (a, x.1)).collect();
+                    ways.sort_by_key(|x| x.1.len());
+                    each.push(ways);
+                }
+                let of: Vec<Bag> = each.iter().map(|v| (0..v.len()).collect()).collect();
+                product(&of).into_iter().find_map(|v| {
+                    let all = || v.iter().zip(&each).map(|(j, ways)| &ways[*j]);
+                    let mut t = self.inside(k, i + 1, sorted(all().map(|x| x.0).collect()))?;
+                    t.extend(all().flat_map(|x| x.1.clone()));
                     Some(t)
                 })
             }
@@ -208,22 +227,13 @@ impl Look<'_> {
             let mut ways: Vec<(Bag, Trail)> = vec![];
             match p {
                 Part::Leaf(l) => {
-                    let (r, is_off) = (&soup.leaves[*l].relabel, self.is_off(Cut::Leaf(*l)));
                     for bare in &soup.leaves[*l].bare {
-                        let word = |a: &Id| match r.get(a) {
-                            None => Some(*a),
-                            Some(To::Is(b)) if !d.contains(a) || !is_off => Some(*b),
-                            Some(_) => is_off.then_some(*a),
-                        };
-                        if !is_off && bare.iter().any(|a| r.get(a) == Some(&To::Blocked)) {
-                            continue;
+                        let mut all: Vec<(Bag, Trail)> = vec![(vec![], vec![])];
+                        for a in bare {
+                            let one = self.outside(&soup.leaves[*l].rules, *a);
+                            all = all.iter().flat_map(|(says, t)| one.iter().map(move |(b, u)| (says.iter().copied().chain(*b).collect(), [&t[..], u].concat()))).collect();
                         }
-                        let says: Bag = bare.iter().filter_map(word).collect();
-                        let lost: Bag = bare.iter().copied().filter(|a| d.contains(a) && word(a) == Some(*a) && r.contains_key(a)).collect();
-                        let own = common(d, &says);
-                        if own.contains(w) {
-                            ways.push((own, if lost.is_empty() { vec![] } else { vec![(Cut::Leaf(*l), lost)] }));
-                        }
+                        ways.extend(all.into_iter().map(|(says, t)| (common(d, &says), t)).filter(|x| x.0.contains(w)));
                     }
                     ways.sort_by_key(|x| x.1.len());
                 }
@@ -264,21 +274,19 @@ impl Look<'_> {
             let around = (0..soup.scopes.len()).filter(|j| soup.scopes[*j].parts.contains(&Part::Scope(k)));
             return around.into_iter().find_map(|j| self.leaves(j, soup.scopes[j].ops.len(), w, seen));
         }
-        let cut = Cut::Oper(k, i - 1);
-        let through = |me: &mut Self, seen: &mut BTreeSet<_>| {
-            let mut t = if me.is_off(cut) { me.leaves(k, i - 1, w, seen)? } else { return None };
-            t.push((cut, vec![w]));
-            Some(t)
-        };
+        let rules = &soup.scopes[k].origins[i - 1].rules;
         match &soup.scopes[k].ops[i - 1] {
             Oper::Allow(bags) if bags.iter().any(|b| b.contains(&soup.name[w])) => self.leaves(k, i - 1, w, seen),
-            Oper::Allow(_) => through(self, seen),
-            Oper::Relabel(r) => match r.get(&w) {
-                None => self.leaves(k, i - 1, w, seen),
-                Some(To::Is(b)) => self.leaves(k, i - 1, *b, seen),
-                Some(To::Hidden) => Some(vec![]),
-                Some(To::Blocked) => through(self, seen),
-            },
+            Oper::Allow(_) => {
+                let cut = rules[0].span.start;
+                let mut t = if self.is_off(cut) { self.leaves(k, i - 1, w, seen)? } else { return None };
+                t.push((cut, vec![w]));
+                Some(t)
+            }
+            Oper::Relabel(_) => self.outside(rules, w).into_iter().find_map(|(b, trail)| {
+                let more = if let Some(b) = b { self.leaves(k, i - 1, b, seen)? } else { vec![] };
+                Some([trail, more].concat())
+            }),
             Oper::Comm(groups) => std::iter::once(w).chain(groups.iter().filter(|g| g.0.contains(&w)).map(|g| g.1)).find_map(|v| self.leaves(k, i - 1, v, seen)),
         }
     }

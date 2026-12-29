@@ -94,7 +94,7 @@ fn roots(joins: &mut Joins<'_>, asks: &Asks<'_>, at: Span) -> Check<(Vec<Root>, 
             ([], [0]) if label.len() == 1 && values(joins, 0) > 0 => (0..values(joins, 0) - 1).map(|a| (0, a)).collect(),
             _ => return Err(Message::refused(joins.core.acts[label[asked[0]]].span, "a question that is more than an answer", "an action with a value, alone in its label")),
         };
-        let k = joins.ask(Request { scope, label: label.clone(), known, later: BTreeSet::new(), same: label.iter().map(|a| label.iter().position(|b| a == b).expect("it is there")).collect(), home: false }).map_err(|mut m| {
+        let k = joins.ask(Request { scope, label: label.clone(), hidden: BTreeSet::new(), known, later: BTreeSet::new(), same: label.iter().map(|a| label.iter().position(|b| a == b).expect("it is there")).collect(), home: false }).map_err(|mut m| {
             if m.what.starts_with(ENDLESS) && !label.is_empty() {
                 let names: Vec<&str> = label.iter().map(|a| joins.core.acts[*a].name.as_str()).collect();
                 m.what += &format!(", in `{}`", names.join("|"));

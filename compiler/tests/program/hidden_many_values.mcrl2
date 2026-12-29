@@ -1,0 +1,6 @@
+% As hidden_many_meeting, with values: whether what is hidden meets somebody is told by them.
+act b, c, e, f: Bool; seen;
+proc P = (c(true)|f(true)) . seen . delta;
+     Q = (b(true)|b(true)) . delta;
+     R = e(true) . delta;
+init hide({f}, block({e}, comm({c|f -> e}, rename({b -> f}, comm({b|c -> b}, P || Q)) || R)));

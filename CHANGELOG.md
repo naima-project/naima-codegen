@@ -28,6 +28,10 @@ comparison with mCRL2 ends the tools that it started.
 actions, and which `allow`, `block`, `hide` or `rename` is in the way. The program is made all the same, and is the same. The
 manifest has them in `warnings`, a field that is there only when there are any.
 
+A step that hides the same action three times or more, said by processes that stand under operators of their own, was missing from the
+program: `hide({f}, comm(.., rename({b -> f}, comm({b|c -> b}, P || Q)) || R))`, with `c|f` said by `P` and `b|b` by `Q`. And hidden
+communications around a process that says two of the same action could keep the compiler looking without end.
+
 ### A compiler of whole mCRL2 programs, beside the generator
 
 `compiler/` is a tool of its own, in Rust, with no dependency on the generator, which is unchanged: no file outside `compiler/`

@@ -1,0 +1,6 @@
+% As hidden_many_pairs with one `e` less, so that one `f` has nobody to meet: who takes part already is not asked again.
+act b, c, d, e, f, g, seen;
+proc P = (c|f) . seen . delta;
+     Q = (b|b) . delta;
+     R = (e|e) . delta;
+init hide({g}, block({e, f, c, d}, comm({e|f -> g}, rename({b -> f}, comm({b|c -> b}, P || Q)) || R)));

@@ -1,0 +1,7 @@
+% One step hides three of the same action, which come from two processes under operators of their own: `b|b` gives one of
+% its two to `c` and the other becomes `f`, beside the `f` that is said with `c`.
+act b, c, d, e, f;
+proc P = (c|f) . delta;
+     Q = (b|b) . delta;
+     R = e . delta;
+init hide({f}, block({e}, comm({d|e -> c}, rename({b -> f}, comm({b|c -> b}, P || Q)) || R)));

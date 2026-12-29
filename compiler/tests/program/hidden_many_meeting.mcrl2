@@ -1,0 +1,6 @@
+% The same where what is hidden could meet somebody of the scope around, who is not there.
+act b, c, e, f;
+proc P = (c|f) . delta;
+     Q = (b|b) . delta;
+     R = e . delta;
+init hide({f}, block({e}, comm({c|f -> e}, rename({b -> f}, comm({b|c -> b}, P || Q)) || R)));

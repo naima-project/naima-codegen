@@ -29,12 +29,13 @@ pub enum Oper {
     Comm(Vec<(Vec<Id>, Id)>),
 }
 
-/// What was written: a rule that takes actions away or gives them another name, and which.
+/// A rule as it was written.
 #[derive(Clone)]
 pub struct Written {
     pub rule: &'static str,
     pub span: Span,
-    pub takes: BTreeSet<Id>,
+    /// What it does to actions; nothing for an `allow` and a `comm`.
+    pub does: Relabel,
 }
 /// A communication as it was written, and which of the groups of its operator are its: one for each sorts that it can have.
 pub struct Meeting {
@@ -258,15 +259,15 @@ impl Maker<'_> {
         let (mut ops, mut last) = (vec![], around.clone());
         let (mut origins, mut near) = (vec![], self.around.clone());
         for (rule, span) in rules {
-            let written = |rule, takes| Written { rule, span, takes };
+            let written = |rule, does| Written { rule, span, does };
             let (op, origin) = match rule {
                 Rule::Allow(bags) => {
-                    let origin = Origin { rules: vec![written("allow", BTreeSet::new())], meetings: vec![] };
+                    let origin = Origin { rules: vec![written("allow", Relabel::new())], meetings: vec![] };
                     (Oper::Allow(bags.iter().map(|b| self.bag(b)).collect()), origin)
                 }
                 Rule::Comm(groups) => {
                     let (groups, meetings) = self.groups(groups, span)?;
-                    (Oper::Comm(groups), Origin { rules: vec![written("comm", BTreeSet::new())], meetings })
+                    (Oper::Comm(groups), Origin { rules: vec![written("comm", Relabel::new())], meetings })
                 }
                 Rule::Block(_) | Rule::Hide(_) | Rule::Rename(_) => {
                     let one = self.relabel(rule, span)?;
@@ -275,7 +276,7 @@ impl Maker<'_> {
                         Rule::Hide(_) => "hide",
                         _ => "rename",
                     };
-                    near.push(written(name, one.keys().copied().collect()));
+                    near.push(written(name, one.clone()));
                     last = then(&one, &last);
                     continue;
                 }
