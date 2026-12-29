@@ -1086,7 +1086,8 @@ def check_random(compiler, number, seed, bound, tmp):
         if sort in seen or len(seen) >= 4:
             continue
         seen.add(sort)
-        if case.verdict == "disputed":
+        if case.verdict in ("disputed", "inconclusive"):
+            # A smaller one would tell no more, and to look for it takes as long as each took to tell nothing.
             print(f"\n{case.name}: {case.verdict}: {case.detail[:600]}\n{case.model}")
             continue
         tries = 0
