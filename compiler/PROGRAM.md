@@ -12,6 +12,22 @@ depend on rt by path. The second builds the compiler and runtime, generates
 independent fixtures, compiles the emitted modules together and runs them.
 It also checks refusal and reproducibility across source directories.
 
+## Numbers
+
+mCRL2's `Nat` and `Pos` have no greatest value. A program keeps them in 64 bits: in a field, an argument of a map or of a process,
+the result of a map, a value of an action. What is only on the way to such a place is worked out in 128 bits wherever 64 might
+not do, a name of `whr` too: `(a + b) div 2`, `(a * b) mod m`, `a + b < c + d` and `Int2Nat((a + b) - c)` are those of the model
+for all `a`, `b`, `c`, `d` that a program can have. There is nothing to declare.
+
+A number that does not fit where it is kept is the fault `Range`, with its line; never another number. Two more are that fault though
+the model has an answer: what is past 128 bits on the way (`a * b * c`), and what is past 64 bits and said to be equal to a
+variable by itself (`x == a + b`), for that is also how a `sum` finds its values.
+
+So a total that is kept has to fit. Where values from outside are added up, the model says what it does with one that would not:
+`(t + v <= most) -> ..` is asked without a fault.
+
+No alias makes a sort of a program wider: `sort Wide = Nat` is `Nat`, as in mCRL2. Only the roles of Naima have a `Wide`.
+
 ## Manifest
 
 Beside `program.rs`, every successful run writes `manifest.json`, the form of which is
@@ -26,7 +42,7 @@ It is made from the typed model and the flags, never from the printed text:
 * `sorts`: constructors, fields, the Rust type, and whether it is `given`, then with the
   traits that the `given` type must have. Names that stand for another sort are expanded
   and not listed. A list is `Vec`, a set `rt::Set`, a map `rt::Map`, `Nat` and `Pos` are
-  `u64` (the wide ones `u128`), `Int` is `rt::Int`.
+  `u64`, always, and `Int` is `rt::Int`: see [Numbers](#numbers).
 * `actions`: the Rust variant of `Action`, the sorts of its values, and `direction`:
   `input` when named by `--input`; `ask` when named by `--ask` (the last value is the answer); else `output` when the name can be in an outer label; else `inner`.
 * `functions`: those without equations, which `given` has. Each parameter says how it is

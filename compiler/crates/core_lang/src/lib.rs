@@ -5,5 +5,6 @@ pub mod flow;
 pub mod implied;
 pub mod mcrl2;
 mod print;
+pub mod room;
 pub mod tree;
 pub mod walk;

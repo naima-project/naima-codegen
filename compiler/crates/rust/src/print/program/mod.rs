@@ -34,7 +34,8 @@ pub struct Asks<'a> {
 pub const OPTIMISATIONS: &[&str] = &["indexes", "parts", "sharing", "orders"];
 
 /// Produce a complete Rust module or diagnostics. Never emit a partial program.
-pub fn program(core: Core, source: &Source, asks: &Asks<'_>) -> Result<(String, super::Facts), Vec<Message>> {
+pub fn program(mut core: Core, source: &Source, asks: &Asks<'_>) -> Result<(String, super::Facts), Vec<Message>> {
+    core_lang::room::make_room(&mut core);
     let found = Found::new(source, vec![]);
     let written = core.clone();
     let made = printed(core, &found, asks).map_err(|m| vec![m])?;

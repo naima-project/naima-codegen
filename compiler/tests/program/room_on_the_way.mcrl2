@@ -1,0 +1,20 @@
+% Numbers that are past 64 bits only on the way: a sum halved, a product and what is left of it, a difference that is added to,
+% a `whr`, and two sums compared.
+act tells: Nat; less: Bool;
+map half: Nat # Nat -> Nat;
+    turn: Nat # Nat # Pos -> Nat;
+    back: Nat # Nat # Nat -> Nat;
+    mean: Nat # Nat # Nat -> Nat;
+    most: Nat;
+var a, b, c: Nat; m: Pos;
+eqn half(a, b) = (a + b) div 2;
+    turn(a, b, m) = (a * b) mod m;
+    back(a, b, c) = Int2Nat((a + b) - c);
+    mean(a, b, c) = s div 3 whr s = a + b + c end;
+    most = 18446744073709551615;
+proc P(n: Nat) = (n == 0) -> tells(half(most, most)) . P(1)
+               + (n == 1) -> tells(turn(most, most, 1000)) . P(2)
+               + (n == 2) -> tells(back(most, most, most)) . P(3)
+               + (n == 3) -> tells(mean(most, most, 3)) . P(4)
+               + (n == 4) -> less(most + 1 < most + n) . P(0);
+init P(0);

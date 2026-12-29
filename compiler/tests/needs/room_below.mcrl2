@@ -1,0 +1,7 @@
+% Values below a sum are gone through as before, also where the sum could be past 64 bits; and a sum is compared with what is kept.
+act hears: Nat; tops: Nat # Nat; tells, tells_two: Nat; full;
+proc P(t, top: Nat) =
+  sum v: Nat . hears(v) . ((t + v <= top) -> tells(t + v) . P(t + v, top) <> full . P(t, top))
++ sum v, w: Nat . tops(v, w) . Q(v, w, t, top);
+Q(v, w, t, top: Nat) = (sum k: Nat . (k < v + 1 && k > w) -> tells(k) . P(t, top)) + (sum k: Nat . (k <= v && k + 1 > w + 1) -> tells_two(k) . P(t, top));
+init P(0, 18446744073709551615);
