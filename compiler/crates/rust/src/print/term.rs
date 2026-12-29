@@ -197,6 +197,8 @@ impl Body<'_, '_> {
             v
         } else if n.low == Range::Int {
             format!("rt::Num::int({v})")
+        } else if n.wide && from.low != Range::Int {
+            format!("({v} as u128)")
         } else {
             self.tried(format!("rt::cast::<{s}>({v}, {at})"))
         }

@@ -106,13 +106,20 @@ pub fn times<N: Num>(a: impl Num, b: impl Num, at: u32) -> Ran<N> {
     let (a, b) = (a.int(), b.int());
     seen(a.size.checked_mul(b.size).map(|n| Int::new(a.below != b.below, n)), at)
 }
+/// How often, and what is left. Most numbers have 64 bits, and those are divided faster.
+fn parts(a: u128, b: u128) -> (u128, u128) {
+    match (u64::try_from(a), u64::try_from(b)) {
+        (Ok(a), Ok(b)) => ((a / b) as u128, (a % b) as u128),
+        _ => (a / b, a % b),
+    }
+}
 /// Rounds down.
 pub fn div<N: Num>(a: impl Num, b: impl Num, at: u32) -> Ran<N> {
     let (a, b) = (a.int(), b.int().size);
     if b == 0 {
         return stop(What::Nothing, at);
     }
-    seen(Some(Int::new(a.below, if a.below { a.size.div_ceil(b) } else { a.size / b })), at)
+    seen(Some(Int::new(a.below, if a.below { a.size.div_ceil(b) } else { parts(a.size, b).0 })), at)
 }
 /// What is left, never below 0.
 pub fn left<N: Num>(a: impl Num, b: impl Num, at: u32) -> Ran<N> {
@@ -120,7 +127,7 @@ pub fn left<N: Num>(a: impl Num, b: impl Num, at: u32) -> Ran<N> {
     if b == 0 {
         return stop(What::Nothing, at);
     }
-    let r = a.size % b;
+    let r = parts(a.size, b).1;
     seen(Some(Int::new(false, if a.below && r > 0 { b - r } else { r })), at)
 }
 pub fn most<N: Num>(a: impl Num, b: impl Num, at: u32) -> Ran<N> {

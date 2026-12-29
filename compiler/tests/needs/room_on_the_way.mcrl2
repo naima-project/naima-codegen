@@ -1,0 +1,9 @@
+% What comes in may be any number: a sum is worked out whole, and must fit only where it is said.
+act hears, adds: Nat # Nat; thirds: Nat; tells: Nat;
+map half: Nat # Nat -> Nat;
+var a, b: Nat;
+eqn half(a, b) = (a + b) div 2;
+proc P = sum a, b: Nat . hears(a, b) . tells(half(a, b)) . P
+       + sum a, b: Nat . adds(a, b) . tells(a + b) . P
+       + sum a: Nat . thirds(a) . (sum k: Nat . (k == (a + a + a) div 3) -> tells(k) . P);
+init P;
