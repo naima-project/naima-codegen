@@ -1,0 +1,22 @@
+% same
+% Maps as values: made by a rule, changed at one key, read, compared; a map given to a map; a map of a map.
+sort D = struct a | b | c;
+map  flip: (D -> Bool) -> (D -> Bool); held: (D -> Bool) # FSet(D) -> Nat; pair: Nat # Nat -> (D -> Nat); zero: D -> Nat;
+     off: D -> Bool; two: D -> (Bool -> Nat);
+var  f: D -> Bool; x: D; S: FSet(D); n, m: Nat;
+eqn  flip(f) = lambda x: D . !f(x);
+     S == {} -> held(f, S) = 0;
+     S != {} -> held(f, S) = if(f(pick(S)), 1, 0) + held(f, S - {pick(S)});
+     pair(n, m)(a) = n;
+     pair(n, m)(b) = m;
+     pair(n, m)(c) = n + m;
+     zero(x) = 0;
+     off = lambda x: D . false;
+     two = lambda x: D . lambda y: Bool . if(y && x == a, 2, 0);
+act  r: D # Bool # Nat; n: Nat; e: Bool # Bool;
+proc P(f: D -> Bool, g: D -> Nat, k: Nat) =
+       sum x: D . (k < 2) -> r(x, f(x), g(x)) . P(f = flip(f)[x -> true], g = g[x -> g(x) + 1][a -> 0], k = k + 1)
+     + n(held(f, {a, b, c})) . delta
+     + (k == 2) -> e(f == off, g == zero) . delta
+     + (k == 0) -> sum x: D, y: Bool . r(x, y, pair(1, 2)(x) + two(x)(y)) . delta;
+init P(off, zero, 0);

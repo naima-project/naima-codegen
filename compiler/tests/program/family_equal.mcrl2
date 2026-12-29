@@ -1,0 +1,5 @@
+% Two members with equal data are two members.
+act birth, ack;
+proc F(k: Nat) = (k < 2) -> birth . (Child || F(k + 1));
+     Child = ack . delta;
+init allow({birth, ack, ack | ack}, F(0));

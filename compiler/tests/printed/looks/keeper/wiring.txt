@@ -1,0 +1,5 @@
+disk = ../disk
+event asks
+output goes(l: disk.Look)
+asks -> disk.asks(disk.deeper(disk.root))
+disk.goes(l) -> out goes(l)

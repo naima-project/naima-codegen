@@ -1,0 +1,3 @@
+% A lamp: pressed it shines brighter, and it says how bright.
+act press, rests; shines: Nat;
+proc Lamp(level: Nat) = press . shines(level + 1) . Lamp(level + 1) + rests . Lamp(0);

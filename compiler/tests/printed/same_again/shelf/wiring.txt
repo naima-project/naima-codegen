@@ -1,0 +1,7 @@
+% The `twice` of `file` is one with that of the desk's `file`, and has no wiring before its name here.
+file = ../file
+desk = desk
+event asks(n: Nat)
+output says(n: Nat, m: Nat)
+asks(n) -> desk.asks(file.twice(n))
+desk.says(n, m) -> out says(n, m)

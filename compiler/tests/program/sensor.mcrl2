@@ -1,0 +1,7 @@
+% A sensor heard by two listeners in one step; each then works on its own.
+act emit, log, display, sample, logged, shown: Nat;
+proc Source(n: Nat) = emit(n) . Source((n + 1) mod 3);
+     Journal = sum n: Nat . log(n) . logged(n) . Journal;
+     Panel = sum n: Nat . display(n) . shown(n) . Panel;
+init allow({sample, logged, shown},
+       comm({emit | log | display -> sample}, Source(0) || Journal || Panel));

@@ -1,0 +1,8 @@
+% The same doors, and a house that does not look: it opens one that is open, and shuts it twice. The run stops at each.
+models ../../kitchen
+sort K = struct k1 | k2
+door[k: K] = ../../house/guarded
+event rings(k: K, d: door.D)
+event leaves(k: K)
+rings(k, d) -> door[k].opens; door[k].passes(d)
+leaves(k) -> then door[k].shuts when door[k].open; then door[k].shuts when door[k].open

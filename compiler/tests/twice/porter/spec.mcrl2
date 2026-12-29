@@ -1,0 +1,7 @@
+% Another role that has written its `Kept` in the same way.
+sort Kept = struct empty | kept(thing: Thing);
+act  brings: Shelf # Thing;
+     holds: Shelf # Kept;
+proc Porter(told: Shelf -> Kept) =
+     sum s: Shelf, i: Thing . (told(s) != kept(i)) -> brings(s, i) . holds(s, kept(i)) . Porter(told = told[s -> kept(i)])
+   + sum s: Shelf, i: Thing . (told(s) == kept(i)) -> brings(s, i) . Porter();

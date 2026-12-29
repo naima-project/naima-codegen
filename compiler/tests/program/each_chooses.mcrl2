@@ -1,0 +1,10 @@
+% Nobody tells all: Told chooses the node and hears the rest from Rows, who can only answer for a node that it is told.
+act stands, looks, sees, seen: Nat # Nat # Nat; says, turn: Nat;
+map twice: Nat -> Nat;
+var n: Nat;
+eqn twice(n) = 2 * n;
+proc Rows(row: Nat) = sum n: Nat . stands(n, (row + n) mod 3, (n + 1) mod 2) . Rows(row) + turn(row) . Rows((row + 1) mod 3);
+     Looks = sum n, l: Nat, z: Nat . looks(n, l, z) . Looks;
+     Told(told: Nat, todo: FSet(Nat)) = sum n: Nat, z: Nat . (n in todo) -> sees(n, told, z) . Told(told, todo - {n})
+         + sum n, l: Nat, z: Nat . (n in todo && l != told) -> sees(n, l, z) | says(twice(n)) . Told(l, (todo - {n}) + {z});
+init allow({seen, seen | says, turn}, comm({stands | looks | sees -> seen}, Rows(0) || Looks || Told(0, {0, 1})));

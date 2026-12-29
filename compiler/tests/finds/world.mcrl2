@@ -1,0 +1,6 @@
+% The small world: no more than these come.
+map  some_sets: List(Nat);
+     bound_P: Bool -> Bool;
+var  b: Bool;
+eqn  some_sets = [0, 1, 2, 3];
+     bound_P(b) = true;

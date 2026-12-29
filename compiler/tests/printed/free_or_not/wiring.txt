@@ -1,0 +1,9 @@
+% The two roles make one `Turn`, written in the same way: also here, where `taken` has another by that name.
+lamp = lamp.Lamp
+door = door.Door
+taken = taken
+event looks(w: taken.Turn)
+output rang(t: lamp.Turn)
+looks(any) -> lamp.looks
+lamp.shines(t) -> door.met(t)
+door.rings(t) -> out rang(t)

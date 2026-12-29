@@ -1,0 +1,3 @@
+% The small world.
+map some_counts: List(Nat);
+eqn some_counts = [0, 1, 2];

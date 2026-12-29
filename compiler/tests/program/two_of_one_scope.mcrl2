@@ -1,0 +1,6 @@
+% Two of one kind of scope from the beginning, and none after: who is in one never meets who is in the other.
+act talk, hear, met: Nat # Nat; turn: Nat;
+proc Cell(k: Nat) = allow({met, turn}, comm({talk | hear -> met}, Ping(k) || Pong(k)));
+     Ping(k: Nat) = sum n: Nat . (n < 3) -> talk(n, k) . Ping(k);
+     Pong(k: Nat) = turn(k) . Pong((k + 2) mod 3) + sum j: Nat . hear(k, j) . Pong(k);
+init allow({met, turn}, Cell(0) || Cell(1));

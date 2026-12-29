@@ -212,4 +212,6 @@ rewrites the golden snapshots). Set `CARGO_TARGET_DIR` to share a build director
   [jobqueue](examples/jobqueue), [waits](examples/waits) and [scheduler](examples/scheduler), each with a README that has
   a command to run it and its expected output.
 - [docs/spec.md](docs/spec.md): the specification.
+- [compiler/PROGRAM.md](compiler/PROGRAM.md): the compiler of whole mCRL2 programs, with parallel processes and processes created while they run. It is a
+  separate tool in Rust; `cargo run --bin compiler` in `compiler/`.
 - [CHANGELOG.md](CHANGELOG.md): what changed.

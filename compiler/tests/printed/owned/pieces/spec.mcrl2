@@ -1,0 +1,17 @@
+% What comes in pieces, until it is whole: then nothing of it stays.
+sort Raw; Name;
+map size: Raw -> Nat;
+    joined_all: Name # Nat # List(Raw) -> Raw;
+act comes: Name # Nat # Raw;
+    lost;
+    whole: Name # Raw;
+proc Pieces = Empty;
+     Empty = sum b: Name, n: Nat, r: Raw . comes(b, n, r) . ((size(r) == n) -> whole(b, r) . Empty <> Partly(b, n, size(r), [r]))
+           + lost . Empty;
+     Partly(one: Name, long, so_far: Nat, pieces: List(Raw)) =
+             sum b: Name, n: Nat, r: Raw . comes(b, n, r) .
+                 ((b != one) -> Partly(b, n, size(r), [r])
+                  <> ((so_far + size(r) < long) -> Partly(so_far = so_far + size(r), pieces = pieces <| r)
+                      <> whole(one, joined_all(one, long, pieces <| r)) . Empty))
+           + lost . whole(one, joined_all(one, so_far, pieces)) . Partly(so_far = 0, pieces = []);
+init Pieces;

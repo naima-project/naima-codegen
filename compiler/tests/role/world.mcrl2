@@ -1,0 +1,10 @@
+% Three people; the numbers tried are few, and no state is left where more than 2 are waited for.
+sort Who = struct ann | bob | eve;
+map  some_answer, some_counts: List(Nat);
+     bound_Door: Nat -> Bool;
+var  n: Nat;
+eqn  porter = ann;
+     some_answer = [1, 2];
+     some_counts = [0, 1, 2];
+     bound_Door(n) = n <= 2;
+init Door({ann}, {}, 0);

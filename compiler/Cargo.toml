@@ -1,0 +1,29 @@
+[package]
+name = "compiler"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Process models and the wiring that joins them, compiled to Rust, WebAssembly and TypeScript"
+
+# No dependency from outside, on purpose: the lexer, the parsers and the printer are plain Rust, and the same input must give the same
+# bytes on every machine and in every year.
+[dependencies]
+core_lang = { path = "crates/core_lang" }
+meaning = { path = "crates/meaning" }
+prove = { path = "crates/prove" }
+running = { path = "crates/running" }
+rust = { path = "crates/rust" }
+steps = { path = "crates/steps" }
+syntax = { path = "crates/syntax" }
+trial = { path = "crates/trial" }
+types = { path = "crates/types" }
+text = { path = "crates/text" }
+whole = { path = "crates/whole" }
+wiring = { path = "crates/wiring" }
+words = { path = "crates/words" }
+
+[workspace]
+members = ["crates/*"]
+
+[profile.release]
+overflow-checks = true

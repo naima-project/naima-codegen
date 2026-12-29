@@ -1,0 +1,20 @@
+% Machines that a row makes, of processes that no line opens: they speak as any other.
+sort K = struct k1 | k2
+models ../made
+bell[k: K] = bell.Bell
+clock[k: K] = bell.Clock
+choir[k: K] = bell.Choir
+event comes(k: K)
+event asks_for(k: K, n: Nat)
+output chimed(k: K)
+output rang(k: K)
+output ticked(k: K)
+output hears(k: K, n: Nat)
+output stands(k: K)
+comes(k) -> bell[k] = new(2); clock[k] = new(true); choir[k] = new(1) when !(k in choir)
+asks_for(k, n) -> choir[k].sings(n) when k in choir
+choir[k].note(n) -> out hears(k, n)
+choir[k].stands -> out stands(k); choir[k] = none
+bell[k].chime -> out chimed(k)
+bell[k].ring -> out rang(k)
+clock[k].tick -> out ticked(k)

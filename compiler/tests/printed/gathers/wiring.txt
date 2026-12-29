@@ -1,0 +1,16 @@
+% What gathers with `for`, given to a role and used in a row too.
+rust Name = String
+sort End = struct placed | failed(why: Name)
+alias counter.End = End
+counter = counter.Counter
+table last: List(Name) = []
+fun bad(g: List(End)): List(Name) = [w for failed(w) in g]
+fun good(g: List(End)): Bool = bad(g) == []
+fun apart(l: List(Name), n: Name): FSet(Name) = {m for m in l when m != n}
+fun rest(l: List(Name)): FSet(Name) = {m for m in l when m in last}
+event ends(g: List(End))
+output says(l: List(Name))
+output parts(s: FSet(Name))
+output fine
+ends(g) -> last = bad(g); counter.ends(g); out parts(rest(bad(g)))
+counter.says(_), counter.parts(_), counter.fine -> out

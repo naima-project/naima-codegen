@@ -1,0 +1,5 @@
+words = ../words
+files = files
+files.adds(n) -> out adds(n)
+output adds(n: Nat)
+words.port(_) ->

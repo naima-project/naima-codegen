@@ -1,0 +1,7 @@
+% The key inside a ticket is found again though the ticket is wrapped by a function with one equation: written with `mine` in the place of `who` it is generated.
+sort Job = struct one(n1: Nat, n2: Nat) | two; Who = struct mine(Job) | other;
+act  over, hears, ends: Who; done: Nat;
+map who: Job -> Who; var j: Job; eqn who(j) = mine(j);
+proc B = sum h, e: Nat . hears(who(one(h, e))) . done(h + e) . B;
+     C = (over(mine(one(1,2))) + over(other)) . C;
+init allow({ends, done}, comm({over | hears -> ends}, C || B));

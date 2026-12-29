@@ -1,0 +1,16 @@
+% Tables with two keys, five, and fourteen, more than Rust compares in one: of some the last is looked for.
+sort Side = struct left | right
+table pairs[a: Side, b: Side]: Nat = 0
+table few[a: Side, b: Side, c: Side, d: Side, e: Side]: Nat = 0
+table many[a: Side, b: Side, c: Side, d: Side, e: Side, f: Side, g: Side, h: Side, i: Side, j: Side, k: Side, l: Side, m: Side, n: Side]: Nat = 0
+event goes(a: Side, b: Side, c: Side, d: Side, e: Side)
+event turns(a: Side, b: Side, c: Side, d: Side, e: Side, f: Side, g: Side, h: Side, i: Side, j: Side, k: Side, l: Side, m: Side, n: Side)
+event looks(a: Side, b: Side, c: Side, d: Side, e: Side, f: Side, g: Side, h: Side, i: Side, j: Side, k: Side, l: Side, m: Side)
+event joins(a: Side, b: Side)
+event asks_of(a: Side)
+output sees(s: FSet(Side))
+goes(a, b, c, d, e) -> few[a, b, c, d, e] = few[a, b, c, d, e] + 1
+turns(a, b, c, d, e, f, g, h, i, j, k, l, m, n) -> many[a, b, c, d, e, f, g, h, i, j, k, l, m, n] = many[a, b, c, d, e, f, g, h, i, j, k, l, m, n] + 1
+looks(a, b, c, d, e, f, g, h, i, j, k, l, m) -> out sees({n for n in many[a, b, c, d, e, f, g, h, i, j, k, l, m]})
+joins(a, b) -> pairs[a, b] = pairs[a, b] + 1
+asks_of(a) -> out sees({b for b in pairs[a]})

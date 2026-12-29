@@ -1,0 +1,5 @@
+% A member with a silent step.
+act birth, ack: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Child(k) || F(k + 1));
+     Child(n: Nat) = tau . ack(n);
+init allow({birth, ack}, F(0));

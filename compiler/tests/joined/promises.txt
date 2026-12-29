@@ -1,0 +1,13 @@
+% What cannot be promised.
+models ../kitchen
+table last: Nat = 0
+event goes(n: Nat) when n > last
+ask gives(n: Nat): m: Nat when m > last                       %= reads a table or a machine
+ask takes(n: Nat): n: Nat when n > 0                          %= the answer has the same name
+ask picks(s: FSet(Nat)): n: Nat when {x for x in s when x > n} == {}   %= what the answer promises gathers with `for`
+ask tries(s: FSet(Nat)) else goes(#{x for x in s when x > 1})   %= what is told when it fails gathers with `for`
+event comes(n: Nat) when n                                    %= a Bool is wanted here
+goes(n) -> last = n; out gives(n); out takes(n)
+gives(_) = _ ->
+takes(_) = _ ->
+comes(_) ->

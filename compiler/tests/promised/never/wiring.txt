@@ -1,0 +1,6 @@
+% A promise under which the event never comes.
+table lit: Bool
+event goes when lit
+event comes(n: Nat)
+goes ->
+comes(_) ->

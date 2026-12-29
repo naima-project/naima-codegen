@@ -1,0 +1,9 @@
+% same
+% A set by what is true of its elements: over a finite sort, and seen as a finite set by asking for each element.
+sort D = struct a | b | c;
+map  near: D # D -> Bool; all_near: FSet(D) -> Set(D);
+var  x, y: D; S: FSet(D);
+eqn  near(x, y) = x == y || x == a;
+     all_near(S) = { z: D | exists u: D . u in S && near(u, z) };
+act  has: FSet(D) # D # Bool; same: Bool;
+init sum S: FSet(D) . (sum x: D . has(S, x, x in all_near(S)) + same(all_near(S) == all_near(S + {a})) + same(all_near(S) == { x: D | true })) . delta;

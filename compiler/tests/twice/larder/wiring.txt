@@ -1,0 +1,12 @@
+% Who came last to each door: a thing is a guest.
+sort Door = struct front | back
+sort Guest = struct ann | bob | cid
+models ..
+alias keeper.Thing = Guest
+alias keeper.Shelf = Door
+keeper = keeper.Keeper
+table last[d: Door]: Kept = empty
+event comes(d: Door, g: Guest)
+output seen(d: Door, t: Kept)
+comes(d, g) -> keeper.brings(d, g)
+keeper.holds(d, t) -> last[d] = t; out seen(d, t)

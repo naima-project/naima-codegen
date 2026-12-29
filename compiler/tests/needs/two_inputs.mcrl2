@@ -1,0 +1,5 @@
+act early, late, tick, got: Nat;
+proc P(open: Bool) = tick(0) . P(open)
+                   + sum n: Nat . open -> early(n) . got(n) . P(open)
+                   + sum n: Nat . late(n) . got(n) . P(true);
+init allow({early, late, tick, got}, P(false));

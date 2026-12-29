@@ -1,0 +1,5 @@
+% The value of a sum comes from the partner, which needs a value from the first.
+act call, answer, reply: Nat # Nat; got: Nat;
+proc Client(k: Nat) = sum s: Nat . call(k, s) . got(s) . Client(k);
+     Server = sum k: Nat . answer(k, (k + 1) mod 3) . Server;
+init allow({reply, got, got | got}, comm({call | answer -> reply}, Client(0) || Client(1) || Server));

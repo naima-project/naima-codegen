@@ -1,0 +1,3 @@
+% A row reads a table when it is run, not when it was named: the bell says that it rings and takes the dish away, and who
+% hears that it rings finds no dish. In one row what is written first is done first: the bell was told after the dish was put.
+forall d, c: D . [true* . out(heard(d, {c}))] false

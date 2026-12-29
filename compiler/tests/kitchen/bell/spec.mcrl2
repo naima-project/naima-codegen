@@ -1,0 +1,4 @@
+% It rings twice for each dish, in one sequence.
+sort D;
+act press, ding, dong: D;
+proc Bell = sum d: D . press(d) . ding(d) . dong(d) . Bell;

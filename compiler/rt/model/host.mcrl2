@@ -1,0 +1,81 @@
+% The queue and the two lanes of host.rs, small. Two sources and an input that waits for no other: `stuck` is refused for ever
+% at the head of source a, `behind` could be heard and waits for it, `busy` comes again from source b as often as it likes, and
+% `late` could be heard and comes once. A step that needs no input is always enabled.
+sort Input = struct stuck | behind | late | busy;
+     Source = struct a | b | alone;
+     Waits = struct waits(input: Input, inround: Bool);
+     Queue = List(Waits);
+
+map source: Input -> Source;
+    hears: Input -> Bool;
+    has: Input # Queue -> Bool;
+    free: Source # Queue -> Bool;
+    ready: Queue # List(Source) -> Queue;
+    first: Queue -> Input;
+    marked: Queue -> Queue;
+    renew: Queue -> Queue;
+    current: Queue -> Queue;
+    remove: Input # Queue -> Queue;
+    passed: Input # Queue -> Queue;
+    byplace: Queue -> Input;
+    chosen: Queue -> Input;
+
+var i: Input; w: Waits; q: Queue; s: Source; seen: List(Source);
+eqn source(stuck) = a;
+    source(behind) = a;
+    source(busy) = b;
+    source(late) = alone;
+    hears(i) = i != stuck;
+
+    has(i, []) = false;
+    has(i, w |> q) = input(w) == i || has(i, q);
+    free(s, []) = true;
+    free(s, w |> q) = source(input(w)) != s && free(s, q);
+
+    % The inputs that the program hears now: the oldest of each source, and only if it is not refused.
+    ready([], seen) = [];
+    ready(w |> q, seen) =
+      if(!(source(input(w)) in seen) && hears(input(w)), w |> ready(q, source(input(w)) |> seen),
+         ready(q, source(input(w)) |> seen));
+
+    marked([]) = [];
+    marked(w |> q) = if(inround(w), w |> marked(q), marked(q));
+    renew([]) = [];
+    renew(w |> q) = waits(input(w), true) |> renew(q);
+    % The round goes on while one of its inputs is ready; then a new one begins with all that wait.
+    current(q) = if(marked(ready(q, [])) == [], renew(q), q);
+    first(q) = input(head(marked(ready(q, []))));
+
+    remove(i, w |> q) = if(input(w) == i, q, w |> remove(i, q));
+    % Those before the one heard are behind the round.
+    passed(i, w |> q) = if(input(w) == i, q, passed(i, q));
+
+    % The mutant: the inputs by the place of their source, from the first one each time.
+    byplace(q) = if(has(busy, q), busy, late);
+
+    chosen(q) = first(current(q));
+
+map after: Input # Queue -> Queue;
+var i: Input; q: Queue;
+eqn after(i, q) = before(i, q) ++ passed(i, q);
+map before: Input # Queue -> Queue;
+var i: Input; w: Waits; q: Queue;
+eqn before(i, w |> q) = if(input(w) == i, [], waits(input(w), false) |> before(i, q));
+
+act offer, commit, effect, holds: Input;
+    tick;
+
+% `came`: whether `late` was offered. `inputs`: whose turn it is when both lanes can step.
+proc Host(q: Queue, came: Bool, inputs: Bool) =
+      (!has(busy, q)) -> offer(busy) . Host(q <| waits(busy, false), came, inputs)
+    + (!came) -> offer(late) . Host(q <| waits(late, false), true, inputs)
+    + (inputs && ready(q, []) != []) ->
+        commit(chosen(q)) . Effect(chosen(q), after(chosen(q), current(q)), came)
+    + (!inputs || ready(q, []) == []) -> tick . Host(q, came, true)
+    + sum i: Input . has(i, q) -> holds(i) . Host(q, came, inputs);
+
+     Effect(i: Input, q: Queue, came: Bool) =
+      effect(i) . Host(q, came, false)
+    + sum j: Input . has(j, q) -> holds(j) . Effect(i, q, came);
+
+init Host([waits(stuck, false), waits(behind, false)], false, true);

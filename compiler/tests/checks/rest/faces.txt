@@ -1,0 +1,2 @@
+P: tells blinks halves
+open P({}, {}, 0)

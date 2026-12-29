@@ -1,0 +1,2 @@
+output lit(n: Nat, l: Nat)
+turns(n, l) -> lamp[n].press(l)

@@ -1,0 +1,8 @@
+% Three dining philosophers, each taking the left fork first: a deadlock is reachable.
+act get, give, take, drop, put, free: Nat # Nat;
+    eat: Nat;
+proc Fork(f: Nat) = sum p: Nat . (p < 3) -> give(p, f) . free(p, f) . Fork(f);
+     Phil(p: Nat) = take(p, p) . take(p, (p + 1) mod 3) . eat(p) . drop(p, p) . drop(p, (p + 1) mod 3) . Phil(p);
+init allow({get, put, eat},
+       comm({take | give -> get, drop | free -> put},
+         Phil(0) || Phil(1) || Phil(2) || Fork(0) || Fork(1) || Fork(2)));

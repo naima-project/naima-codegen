@@ -1,0 +1,7 @@
+sort Text;
+map list_name: Text;
+act reads: Text;
+    asks: Text;
+proc Clerk(open: Bool) = sum t: Text . (t == list_name) -> reads(t) . Clerk(true)
+     + open -> asks(list_name) . Clerk(false);
+init Clerk(true);

@@ -1,0 +1,7 @@
+% It is there from `new` to `none`, and says once that it is full.
+sort Pot = struct empty | filling | filled;
+act fills, stirs, full;
+proc Pot(is: Pot) =
+       (is == empty) -> fills . Pot(filling)
+     + (is == filling) -> full . Pot(filled)
+     + (is == filled) -> stirs . Pot();

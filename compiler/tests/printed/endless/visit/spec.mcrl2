@@ -1,0 +1,6 @@
+% `To_another` is another process, that ends: who comes to it must know `n`, and nothing says which `n` are meant.
+sort Name = struct name(of: List(Nat));
+act asks, answers, written, already: Name;
+proc Visit = sum n: Name . asks(n) . answers(n) . Visit
+           + sum n: Name . To_another(n) . Visit;
+     To_another(n: Name) = written(n) + already(n);

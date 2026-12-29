@@ -1,0 +1,4 @@
+% same
+% Truth values and the signs between them; `if`, `whr`, `==` of truth values, and their order.
+act r: Bool # Bool # Bool # Bool; n: Nat; o: Bool # Bool;
+init sum a, b: Bool . (r(a && b, a || b, a => b, !a) + n(if(a, 1, if(b, 2, 3))) + o(a < b, a == b) + n(x + y whr x = if(a, 4, 5), y = 1 end)) . delta;

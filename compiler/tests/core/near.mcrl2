@@ -1,0 +1,24 @@
+% same
+% Keys of a sort without end that a condition bounds by itself: the rows of a map, what a key is compared with, a set inside
+% a map of one equation. And a map made anew from another, key by key: it has rows, and one value elsewhere.
+sort K = struct key(num: Nat);
+     Place = struct nowhere | at(level: Nat, lit: Bool);
+act  is: Bool # Bool; finds: K; reads: Place # Place; twice: Bool # Bool; same;
+map  latest: FSet(K) # K -> Bool; some_latest: FSet(K) # Nat -> Bool;
+     beside: K # Nat # (K -> Place) -> Bool; lights: (K -> Place) # Nat -> Bool;
+     both: (K -> K -> Nat) # K # Nat -> Bool;
+var  s: FSet(K); k: K; n: Nat; p: K -> Place; r: K -> K -> Nat;
+eqn  latest(s, k) = k in s && !(exists g: K . g in s && num(k) < num(g));
+     some_latest(s, n) = exists k: K . latest(s, k) && num(k) == n;
+     beside(k, n, p) = exists j: K, b: Bool . j != k && p(j) == at(n, b);
+     lights(p, n) = exists j: K . p(j) == at(n, true) || p(j) == at(n, false) && num(j) > 0;
+     both(r, k, n) = exists j: K . r(k)(j) > n && num(j) > 1;
+proc Near(n: Nat, p: K -> Place, r: K -> K -> Nat) =
+     (n < 4) -> is(some_latest({key(1), key(n)}, n) || beside(key(n), n, p), lights(p, n)) .
+         Near(n + 1, lambda j: K . if(j == key(n), at(n, n < 2), if(p(j) == at(0, true), at(1, false), p(j))), r[key(1) -> r(key(1))[key(n) -> n]])
+   + sum k: K . (p(k) != nowhere && level(p(k)) < 3) -> finds(k) . Near(n, p[k -> nowhere], r)
+   + (n == 4) -> reads(p(key(1)), p(key(9))) . twice(both(r, key(1), 2), both(r, key(1), 3)) .
+         Near(5, lambda j: K . if(j in [key(0), key(2)] && p(j) != nowhere, at(7, true), nowhere), r)
+   + (n == 5 && lights(p, 7)) -> same . Near(6, lambda j: K . if(p(j) == at(7, true), nowhere, p(j)), r)
+   + (n == 6 && p == lambda j: K . nowhere) -> same . Near(7, p, r);
+init Near(0, lambda j: K . nowhere, lambda j: K . lambda k: K . 0);

@@ -1,0 +1,4 @@
+% Sorts alone, for other wirings to take.
+rust Path = String
+rust Mark = u64
+sort Place = struct nowhere | at(path: Path)

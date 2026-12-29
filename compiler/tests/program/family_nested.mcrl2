@@ -1,0 +1,5 @@
+act birth, sub, ack: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Group(k, 0) || F(k + 1));
+     Group(g: Nat, j: Nat) = (j < 2) -> sub(g) . (Leaf(g) || Group(g, j + 1));
+     Leaf(g: Nat) = ack(g);
+init allow({birth, sub, ack}, F(0));

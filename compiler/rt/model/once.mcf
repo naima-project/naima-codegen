@@ -1,0 +1,3 @@
+% No input is heard twice or lost: from the offer to the commit it is in the queue, after it it is not.
+forall i: Input . [true* . offer(i)] nu X . (
+  <holds(i)>true && [commit(i)]nu Y . ([!offer(i)]Y && [holds(i) || commit(i)]false) && [!commit(i)]X)

@@ -1,0 +1,12 @@
+% same
+% Processes: a choice, a choice in the middle, a condition with two sides, `tau`, `delta`, a subroutine, an end.
+sort D = struct a | b;
+act  hears: D; says: D # Nat; big, small, done;
+proc Tell(d: D, n: Nat) = (n > 0) -> says(d, n) . Tell(n = Int2Nat(n - 1)) <> tau;
+     Twice(d: D) = says(d, 7) . says(d, 8);
+     P(last: D, k: Nat) =
+        sum d: D . hears(d) . (big . Tell2(d, last, k) + small . Twice(d) . P(last = d) + (k == 0) -> tau . P(k = 1))
+      + (k == 1) -> (last == a) -> done . delta <> done . done
+      + delta;
+     Tell2(d, last: D, k: Nat) = (d == last) -> says(d, k) . P() <> (d == a) -> says(d, 3) . P(last = b);
+init P(a, 0);

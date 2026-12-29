@@ -1,0 +1,29 @@
+% A wiring with others inside: one alone, and one for each of two floors.
+models ../kitchen
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+sort Size = struct tall | low
+prim weight(d: D): Nat
+
+log = log
+floor[k: K] = log
+cook[k: K] = cook.Cook
+table last: List(log.D) = []
+table sizes: FSet(log.Size)
+
+event brings(k: K, d: D)
+event cleans(k: K)
+output full(k: K, d: D, s: floor.Size)
+output bell_of(k: K)
+
+question all_there(d: D): Bool = log.has(d) && forall_floors(d)
+question of_floor(k: K): Nat = floor[k].how_many + log.times
+fun forall_floors(d: D): Bool = floor[k1].has(d) && d in floor[k2].written
+question asked_of(k: K, d: D): List(D) = floor[k].cook[d].asked
+
+brings(k, d) -> cook[k].asks(d); floor[k].writes(d); log.writes(d) when !log.first(d) || last == []
+cleans(k) -> floor[k].empties; log.empties when all_there(d1)
+cook[k].serves(d) -> last = last <| d when #last < 3; then cleans(k)
+floor[k].wrote(d, s) -> out full(k, d, s)
+floor[k].rang(_) -> out bell_of(k)
+log.wrote(_, s) -> sizes += s

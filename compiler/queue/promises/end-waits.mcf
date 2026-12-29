@@ -1,0 +1,9 @@
+% The end of an ask is heard at rest: nothing is in the queue, no cook has a dish to serve; and what was put off waits for it.
+   (nu X(n: Nat = 0) .
+     [exists e: Event . comes(e) || names(e)] X(n + 1)
+  && [exists e: Event . resumes(e)] (X(n + 1))
+  && [exists a: Ask, e: Event . ends(a, e)] (val(n == 0) && X(n + 1))
+  && [exists e: Event . runs(e)] X(max(0, n - 1))
+  && [!(exists e: Event . comes(e) || names(e) || resumes(e) || runs(e) || exists a: Ask . ends(a, e))] X(n))
+&& (forall k: K, d: D . [true* . runs(word(cook(k), asks(d))) . (!says(cook(k), serves(d)))* . (exists a: Ask, f: Event . ends(a, f))] false)
+&& [true* . (exists f: Event . resumes(f)) . (!rests)* . (exists a: Ask, f: Event . ends(a, f))] false

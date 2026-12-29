@@ -1,0 +1,3 @@
+% The outer result does not feed an inner comm.
+act a, b, c, d, e;
+init comm({a | b -> c}, comm({c | d -> e}, a || b || d));

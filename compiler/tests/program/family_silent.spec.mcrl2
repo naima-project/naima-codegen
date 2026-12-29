@@ -1,0 +1,4 @@
+act birth, ack, mk, born: Nat;
+proc F = mk(0) . mk(1) . delta;
+     Child(n: Nat) = born(n) . tau . ack(n);
+init allow({birth, ack}, comm({mk | born -> birth}, F || Child(0) || Child(1)));

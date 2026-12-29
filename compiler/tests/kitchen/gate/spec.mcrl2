@@ -1,0 +1,4 @@
+% A process for each situation: both have `times`, and only the first has `late`.
+act opens, shuts, waits;
+proc Gate(times: Nat, late: Bool) = (!late) -> opens . Open(times + 1) + waits . shuts . Gate(times, !late);
+     Open(times: Nat) = shuts . Gate(times, times > 3);

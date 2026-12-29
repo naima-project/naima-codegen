@@ -1,0 +1,3 @@
+% hide above allow: allow sees the whole multi-action.
+act a, h;
+init hide({h}, allow({a | h}, a | h || h || a));

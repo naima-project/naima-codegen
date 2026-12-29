@@ -1,0 +1,3 @@
+act a, b;
+proc P = tau . tau . P;
+init P || hide({a, b}, a . b);

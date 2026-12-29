@@ -1,0 +1,7 @@
+% `compiler check` tells of `comes`: both summands may fit, and then a run stops. Of `goes` it says nothing: they exclude each other.
+act comes, goes: Nat;
+proc P(n: Nat) =
+     sum k: Nat . (k > 0) -> comes(k) . P(k)
+   + sum k: Nat . (k > n) -> comes(k) . P(n + k)
+   + sum k: Nat . (k == n) -> goes(k) . P(0)
+   + sum k: Nat . (k != n) -> goes(k) . P(k);

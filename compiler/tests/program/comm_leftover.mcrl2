@@ -1,0 +1,2 @@
+act a, b, c: Nat;
+init comm({a | b -> c}, a(1) || a(1) || b(1) || b(2));

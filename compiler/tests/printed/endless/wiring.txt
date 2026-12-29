@@ -1,0 +1,6 @@
+% `join` says of `visit` what the print would refuse.
+sort Name = struct name(of: List(Nat))
+one = visit.Visit
+event comes(n: Name)
+comes(n) -> one.asks(n)
+one.answers(_) ->

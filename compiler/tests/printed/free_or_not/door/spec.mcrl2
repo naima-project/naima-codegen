@@ -1,0 +1,4 @@
+sort Turn = struct first | again;
+act met, rings: Turn;
+proc Door = sum t: Turn . met(t) . rings(t) . Door;
+init Door;

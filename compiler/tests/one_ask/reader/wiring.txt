@@ -1,0 +1,9 @@
+% One request to the outside: a page of a book, or why not.
+event wants(page: Nat)
+event gone(page: Nat)
+output has(page: Nat, lines: Nat)
+output lost(page: Nat)
+ask reads(page: Nat): lines: Nat when lines > page else gone(page)
+wants(p) -> out reads(p)
+reads(p) = n -> out has(p, n)
+gone(p) -> out lost(p)

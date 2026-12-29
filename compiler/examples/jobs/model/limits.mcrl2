@@ -1,0 +1,3 @@
+eqn  workers = 2;    % attempts that run at once
+     attempts = 3;   % tries of a job
+     patience = 5;   % ticks that an attempt may take

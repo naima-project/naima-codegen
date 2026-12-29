@@ -1,0 +1,29 @@
+% A small wiring that stands inside another: what is written waits for the outside, and is told when it is there.
+models ../../kitchen
+sort D = struct d1 | d2
+sort Size = struct small | big(n: Nat)
+prim weight(d: D): Nat
+fun size(d: D): Size = if(weight(d) > 2, big(weight(d)), small)
+fun first(d: D): Bool = !(d in written)
+
+bell = bell.Bell
+cook[d: D] = cook.Cook
+table written: FSet(D)
+table times: Nat = 0
+question has(d: D): Bool = !first(d)
+question how_many(): Nat = times
+
+event writes(d: D)
+event empties
+event lost(d: D)
+output wrote(d: D, s: Size)
+output rang(d: D)
+ask puts(d: D) else lost(d)
+
+writes(d) -> out puts(d) when first(d); bell.press(d); cook[d].asks(d)
+puts(d) -> written += d; times = times + 1; out wrote(d, size(d))
+empties -> written = {}; times = none
+lost(_) ->
+bell.ding(d) -> out rang(d) when d in written
+bell.dong(_) ->
+cook[d].serves(e) -> then writes(e) when d != e

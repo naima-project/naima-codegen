@@ -1,0 +1,2 @@
+% An input that the program can hear is heard. `holds` only looks, and is not a step.
+[true* . offer(late)] mu X . ([!commit(late) && !exists i: Input . holds(i)]X && <true>true)

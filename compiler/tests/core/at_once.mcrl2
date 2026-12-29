@@ -1,0 +1,5 @@
+% same
+% Two and three words at the same time, with values, met or not; one definition that is several processes.
+act  a, b, c: Nat; d: Nat;
+proc Two = a(1) . a(2) || b(1) . b(2);
+init comm({a | b -> d}, Two || (c(1) | a(2)));

@@ -1,0 +1,22 @@
+% The program of the desk whose lamp is in `../far`: the desk runs here, and its words that cross are those of that text. The others stay
+% here, `bright` and `pushed`; `shows` crosses, and is heard here too.
+desk = ../far/desk
+through desk = ../far
+rust Raw = Vec<u8>                                  % the bytes of a word
+question is_dark: Bool = desk.is_dark
+
+event came(w: Raw)                                  % what the lamp's program sent
+event pushes(n: Nat)
+output sent(w: Raw)                                 % to the lamp's program
+output lights(n: Nat)
+output counted(n: Nat)
+output broken
+ask who: Nat
+
+came(w) -> desk.said(w); out who
+who = n -> out counted(n)
+desk.tells(w) -> out sent(w)
+desk.unread(_) -> out broken
+pushes(n) -> desk.pushed(n)
+desk.bright(n) -> out lights(n)
+desk.shows(all, _) -> out counted(#all)

@@ -1,0 +1,12 @@
+% What was said last in each room: a thing is a word with its place.
+sort Room = struct r1 | r2
+sort Said = struct said(at: Nat, loud: Bool)
+alias keeper.Thing = Said
+alias keeper.Shelf = Room
+keeper = keeper.Keeper
+models ..
+table last[r: Room]: Kept = empty
+event says(r: Room, n: Nat, b: Bool)
+output told(r: Room, t: Kept)
+says(r, n, b) -> keeper.brings(r, said(n, b))
+keeper.holds(r, t) -> last[r] = t; out told(r, t)

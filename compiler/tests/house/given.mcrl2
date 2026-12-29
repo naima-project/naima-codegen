@@ -1,0 +1,4 @@
+% What the program gives, for the model of the whole.
+sort D = struct d1 | d2;
+map  weight: D -> Nat;
+eqn  weight(d1) = 1; weight(d2) = 2;

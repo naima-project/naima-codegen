@@ -1,0 +1,6 @@
+% It takes one of them, and the other is no fault.
+words = ../words
+event goes(p: words.Place)
+output went(p: words.Path)
+goes(at(p)) -> out went(p)
+goes(nowhere) ->

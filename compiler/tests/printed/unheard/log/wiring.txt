@@ -1,0 +1,4 @@
+event writes(n: Nat)
+output wrote(n: Nat)
+output ends(n: Nat)
+writes(n) -> out wrote(n); out ends(n)

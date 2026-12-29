@@ -1,0 +1,23 @@
+% One try of a job: what runs it, and a watchdog. A result that comes too late is heard and dropped.
+%include types.mcrl2
+
+proc Runner(k, a: Nat) = begin(k, a) . arm_run(k, a) . Busy(k, a);
+
+     Busy(k, a: Nat) =
+       sum ok: Bool . finished(k, a, ok) . Say(k, a, if(ok, o_ok, o_error))
+     + ring_run(k, a) . Say(k, a, o_late)
+     + report(k, a, o_cut) . Gone(k, a);
+
+     Say(k, a: Nat, o: Outcome) = report(k, a, o) . Gone(k, a);
+
+     Gone(k, a: Nat) = sum ok: Bool . finished(k, a, ok) . Gone(k, a);
+
+     Watchdog(k, a: Nat) =
+       arm_watch(k, a) . sum t: Nat . stamp_watch(k, a, t) .
+       sum u: Nat . (u >= t + patience) -> due_watch(k, a, u) . ring_watch(k, a) . delta;
+
+     Attempt(k, a: Nat) =
+       hide({armed, rang},
+         allow({begin, report, finished, stamp_watch, due_watch, armed, rang},
+           comm({arm_run | arm_watch -> armed, ring_run | ring_watch -> rang},
+             Runner(k, a) || Watchdog(k, a))));

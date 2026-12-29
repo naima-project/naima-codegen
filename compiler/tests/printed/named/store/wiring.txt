@@ -1,0 +1,5 @@
+disk = ../disk
+event asks(d: disk.words.Path)
+output goes(d: disk.words.Path)
+asks(d) -> disk.asks(d)
+disk.goes(d) -> out goes(d)

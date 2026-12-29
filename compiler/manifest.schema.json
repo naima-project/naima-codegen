@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "manifest.json of compiler rust --program, version 1",
+  "type": "object",
+  "required": ["manifest", "abi", "compiler", "entry", "inputs", "wit", "sources", "sorts", "actions", "functions", "build", "from", "outputs", "seal"],
+  "additionalProperties": false,
+  "properties": {
+    "manifest": { "const": 1 },
+    "abi": { "const": 1 },
+    "compiler": { "type": "string" },
+    "entry": { "$ref": "#/$defs/path" },
+    "inputs": { "type": "array", "items": { "type": "string" } },
+    "wit": {
+      "type": ["object", "null"],
+      "required": ["package", "file"],
+      "additionalProperties": false,
+      "properties": { "package": { "type": "string" }, "file": { "const": "program.wit" } }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": { "path": { "$ref": "#/$defs/path" }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+      }
+    },
+    "sorts": { "type": "array", "items": { "$ref": "#/$defs/sort" } },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "functions": { "type": "array", "items": { "$ref": "#/$defs/function" } },
+    "build": { "$ref": "#/$defs/hash" },
+    "from": { "$ref": "#/$defs/hash" },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": { "path": { "enum": ["program.rs", "program.wit"] }, "sha256": { "$ref": "#/$defs/hash" } }
+      }
+    },
+    "seal": { "$ref": "#/$defs/hash" }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "path": { "type": "string", "pattern": "^[^/]" },
+    "at": {
+      "type": "object",
+      "required": ["file", "line", "column"],
+      "additionalProperties": false,
+      "properties": { "file": { "$ref": "#/$defs/path" }, "line": { "type": "integer", "minimum": 1 }, "column": { "type": "integer", "minimum": 1 } }
+    },
+    "type": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["bool", "pos", "nat", "int", "list", "set", "map", "sort", "never"] },
+        "wide": { "type": "boolean" },
+        "of": { "$ref": "#/$defs/type" },
+        "keys": { "type": "array", "items": { "$ref": "#/$defs/type" } },
+        "value": { "$ref": "#/$defs/type" },
+        "sort": { "type": "string" },
+        "rust": { "type": "string" }
+      }
+    },
+    "sort": {
+      "type": "object",
+      "required": ["name", "rust", "given", "constructors", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "rust": { "type": "string" },
+        "given": { "type": "boolean" },
+        "needs": { "type": "array", "items": { "enum": ["Clone", "Debug", "Eq", "Ord", "rt::Val"] } },
+        "constructors": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["name", "rust", "fields"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "rust": { "type": "string" },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type"],
+                  "additionalProperties": false,
+                  "properties": { "name": { "type": ["string", "null"] }, "type": { "$ref": "#/$defs/type" }, "wit": { "type": "string" } }
+                }
+              },
+              "wit": { "type": "string" }
+            }
+          }
+        },
+        "at": { "$ref": "#/$defs/at" },
+        "wit": { "type": "string" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["name", "rust", "direction", "values", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "rust": { "type": "string" },
+        "direction": { "enum": ["input", "ask", "output", "inner"] },
+        "values": { "type": "array", "items": { "$ref": "#/$defs/type" } },
+        "at": { "$ref": "#/$defs/at" },
+        "wit": { "type": "string" }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["name", "rust", "params", "result", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "rust": { "type": "string" },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "pass", "rust"],
+            "additionalProperties": false,
+            "properties": { "type": { "$ref": "#/$defs/type" }, "pass": { "enum": ["value", "ref", "slice"] }, "rust": { "type": "string" } }
+          }
+        },
+        "result": { "$ref": "#/$defs/type" },
+        "at": { "$ref": "#/$defs/at" },
+        "wit": { "type": "string" }
+      }
+    }
+  }
+}

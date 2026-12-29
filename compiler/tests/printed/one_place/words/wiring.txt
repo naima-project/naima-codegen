@@ -1,0 +1,5 @@
+rust At = std::net::SocketAddr
+prim port_of(a: At): Nat
+event comes(a: At)
+output port(n: Nat)
+comes(a) -> out port(port_of(a))

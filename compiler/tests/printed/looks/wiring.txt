@@ -1,0 +1,12 @@
+% The `Look` that is said here is that of `eye`, the only one that is named here: two wirings inside, `disk` has another. And `Path` is
+% a number here, a path there.
+rust Path = u64
+keeper = keeper
+eye = eye.Eye
+event asks(p: Path)
+output seen(p: Path)
+ask looks(n: Nat): Look
+asks(p) -> out seen(p); keeper.asks; eye.goes
+eye.looks -> out looks(1)
+looks(_) = x -> eye.looked(x)
+keeper.goes(_) ->

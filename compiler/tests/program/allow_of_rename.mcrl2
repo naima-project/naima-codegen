@@ -1,0 +1,2 @@
+act a, b;
+init allow({b}, rename({a -> b}, a || b));

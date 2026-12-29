@@ -1,0 +1,8 @@
+% same
+% The order `<` of values of every sort: numbers, constructors, lists, sets, and one inside the other.
+sort D = struct a | b(Nat) | c(D);
+     V = struct v(List(Nat), FSet(Bool));
+act  o: Bool # Bool; p: Bool # Bool; q: Bool # Bool;
+init (sum x, y: D . (x in [a, b(0), b(2), c(a), c(b(1))] && y in [a, b(1), c(b(0)), c(c(a))]) -> o(x < y, x >= y)
+    + sum x, y: List(Nat) . (x in [[], [1], [1, 1], [0, 5]] && y in [[], [1], [1, 0]]) -> p(x < y, x <= y)
+    + sum x, y: V . (x in [v([], {}), v([1], {true}), v([1], {})] && y in [v([1], {true, false}), v([1], {false}), v([], {})]) -> q(x < y, x <= y)) . delta;

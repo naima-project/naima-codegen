@@ -1,0 +1,10 @@
+% same
+% Maps whose keys have no end: the same value everywhere but at some keys, and a rule that reads its key.
+map  f: Nat -> Nat;
+var  n: Nat;
+eqn  f(n) = n * 2;
+act  r: Nat # Nat;
+proc P(g: Nat -> Nat, h: Nat -> Nat, k: Nat) =
+     sum n: Nat . (n < 3) -> r(g(n), h(n)) . P(k = k)
+   + (k < 2) -> r(k, 0) . P(g[k -> 5], (lambda n: Nat . n + k)[1 -> k], k + 1);
+init P(lambda n: Nat . 0, lambda n: Nat . f(n), 0);

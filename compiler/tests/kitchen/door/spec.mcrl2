@@ -1,0 +1,12 @@
+% It counts how often it was opened. While it is open it waits for `shuts`, in the middle of a sequence; the fourth time it
+% slams at once. Whoever asks `pairs` is told how many times two it was: equations with conditions, which may find none true;
+% or `before`, which is nothing when it was never opened: the condition stands before the number.
+act opens, shuts, knocks, slams; pairs, before: Nat;
+map  half: Nat -> Nat;
+var  n: Nat;
+eqn  n < 2  -> half(n) = 0;
+     n >= 2 -> half(n) = half(Int2Nat(n - 2)) + 1;
+%! ignored knocks -- nobody is behind it
+proc Door(times: Nat) = (times < 3) -> opens . shuts . Door(times + 1) + (times >= 3) -> opens . slams . Door(0)
+   + (times > 0) -> pairs(half(times)) . Door()
+   + (times > 0) -> before(Int2Nat(times - 1)) . Door();

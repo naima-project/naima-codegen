@@ -1,0 +1,2 @@
+% With one worker, the second job does not start while the first runs.
+[true* . start(1, 1) . (!(exists o: Outcome. ended(1, 1, o)))* . start(2, 1)]false

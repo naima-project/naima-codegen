@@ -1,0 +1,6 @@
+% A machine of which nobody says what it says would only hear, in silence: it is refused.
+models ../made
+sort K = struct k1 | k2
+bell[k: K] = mute.Bell                                            %= nobody says which words `Bell` says
+event comes(k: K)
+comes(k) -> bell[k] = new(1)

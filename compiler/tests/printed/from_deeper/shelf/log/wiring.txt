@@ -1,0 +1,6 @@
+% `size` is the `prim` of `files`, and a constructor here: what each is given tells them apart.
+files = files
+sort Found = struct nothing | size(first: Nat)
+event came(b: files.Raw)
+output length(n: Nat)
+came(b) -> out length(first(size(size(b))))

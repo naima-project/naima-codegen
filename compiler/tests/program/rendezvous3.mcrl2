@@ -1,0 +1,6 @@
+% One step of three parties that agree on a value.
+act p, q, r, meet: Nat;
+proc P = sum n: Nat . p(n) . P;
+     Q = sum n: Nat . (n < 2) -> q(n) . Q;
+     R(n: Nat) = r(n) . R((n + 1) mod 2);
+init allow({meet}, comm({p | q | r -> meet}, P || Q || R(0)));

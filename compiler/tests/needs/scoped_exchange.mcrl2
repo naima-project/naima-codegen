@@ -1,0 +1,4 @@
+act call, answer, reply: Nat # Nat;
+proc Client(k: Nat) = sum s: Nat . call(k, s) . Client(s);
+     Server = sum k: Nat . answer(k, (k + 1) mod 3) . Server;
+init allow({reply}, comm({call | answer -> reply}, allow({call}, Client(0)) || Server));

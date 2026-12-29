@@ -1,0 +1,6 @@
+act birth, a, b, mk, bornA, bornB: Nat;
+proc F = mk(0) . mk(1) . delta;
+     A(n: Nat) = bornA(n) . a(n);
+     B(n: Nat) = bornB(n) . b(n);
+init allow({birth, a, b, a | b},
+       comm({mk | bornA | bornB -> birth}, F || A(0) || B(0) || A(1) || B(1)));

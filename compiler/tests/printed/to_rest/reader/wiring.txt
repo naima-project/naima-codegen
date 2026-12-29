@@ -1,0 +1,8 @@
+% It says `found` three times: at once, when its shelf has come to rest, and with a `then` of its own. It has come to rest after all three.
+shelf = shelf
+event reads(n: Nat)
+event again(n: Nat)
+output found(n: Nat)
+reads(n) -> out found(n); shelf.looks(n); then again(n + 2)
+shelf.comes_to_rest -> out found(1)
+again(n) -> out found(n)

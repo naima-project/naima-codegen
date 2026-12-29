@@ -1,0 +1,6 @@
+% One name is asked of the program: the `prim`.
+prim room: Nat
+table last: Nat = 0
+fun share: Nat = room / 32
+event comes(n: Nat)
+comes(n) -> last = n / 2 when n > share

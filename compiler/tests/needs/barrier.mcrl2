@@ -1,0 +1,4 @@
+act done, all, go: Nat;
+proc W = done(0) . W;
+     F(k: Nat) = (k < 24) -> go(k) . (W || F(k + 1));
+init allow({go, all}, comm({done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done | done -> all}, F(0)));

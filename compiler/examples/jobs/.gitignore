@@ -1,0 +1,4 @@
+/generated/
+/app/target/
+/app/Cargo.lock
+/web/jobs.wasm

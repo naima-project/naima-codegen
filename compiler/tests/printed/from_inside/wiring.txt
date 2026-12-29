@@ -1,0 +1,3 @@
+% `Incoming` is a sort of `mux`, which the role `box` of `engine` is given by its name alone. Here it is `engine.Incoming`, since the
+% `alias` of `engine` makes its `Raw` another; and `box` still has that one.
+engine = engine

@@ -1,0 +1,3 @@
+% weak
+act h, k, done;
+init hide({h, k}, h . done || k . done || h);

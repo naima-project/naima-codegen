@@ -1,0 +1,3 @@
+% Whoever has something to say comes to say it, and all comes to rest.
+   (forall k: K, d: D . [true* . runs(word(cook(k), asks(d)))] mu X . ([!(says(cook(k), serves(d)) || exists a: Ask . stops(a))] X && <true> true))
+&& ([true* . (exists e: Event . comes(e))] mu X . ([!(rests || exists a: Ask . stops(a))] X && <true> true))

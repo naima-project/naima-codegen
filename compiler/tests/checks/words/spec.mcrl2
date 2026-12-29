@@ -1,0 +1,9 @@
+% A word that nobody takes: always taken; said to be no harm; lost.
+sort Id = struct a | b;
+act  comes, goes, drops: Id; says: Id;                               %= lost goes
+%! ignored drops(i) when !(i in there) -- it is gone already
+proc P(there: FSet(Id)) =
+     sum i: Id . !(i in there) -> comes(i) . says(i) . P(there = there + {i})
+   + sum i: Id . (i in there) -> comes(i) . P(there = {i})
+   + sum i: Id . (i in there) -> goes(i) . P(there = there - {i})
+   + sum i: Id . (i in there) -> drops(i) . P(there = {});

@@ -1,0 +1,7 @@
+% Nothing heard is lost: what comes in, is named or is told leaves the queue, in the order in which it was put there; and
+% nothing is left when all rests. What was put off is put in the queue again by itself.
+nu X(q: List(Event) = []) .
+     (forall e: Event . [comes(e) || names(e) || resumes(e) || exists a: Ask . ends(a, e)] X(q <| e))
+  && (forall e: Event . [runs(e)] (val(q != [] && head(q) == e) && X(tail(q))))
+  && [rests] (val(q == []) && X([]))
+  && [!(rests || (exists e: Event . comes(e) || names(e) || resumes(e) || runs(e) || exists a: Ask . ends(a, e)))] X(q)

@@ -1,0 +1,2 @@
+act  comes: Incoming; gives: Incoming;
+proc Box = sum x: Incoming . comes(x) . gives(x) . Box;

@@ -1,0 +1,4 @@
+act go, a: Nat;
+proc P = sum n: Nat . go(n) . ((n == 0) -> Q(3) <> Q(n) . Q(2));
+     Q(k: Nat) = (k == 0) -> tau <> a(k) . Q(Int2Nat(k - 1));
+init allow({go, a}, P);

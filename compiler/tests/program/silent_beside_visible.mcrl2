@@ -1,0 +1,5 @@
+% weak
+act a, b, h: Nat;
+proc P = a(0) . a(1) . P;
+     Q = h(0) . b(0) . Q;
+init hide({h}, P || Q);

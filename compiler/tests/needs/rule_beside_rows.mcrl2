@@ -1,0 +1,10 @@
+act see: List(Nat); put, has: Nat;
+map of: FSet(Nat) # (Nat -> List(Nat)) -> List(Nat); short: List(Nat) -> List(Nat); kept: (Nat -> List(Nat)) # Nat -> (Nat -> List(Nat));
+var z: FSet(Nat); f: Nat -> List(Nat); n: Nat; l: List(Nat);
+eqn of({}, f) = []; (z != {}) -> of(z, f) = f(pick(z)) ++ of(z - {pick(z)}, f);
+    short([]) = []; short(n |> l) = [n];
+    kept(f, n) = f[n -> n |> f(n)];
+proc P(row: Nat -> List(Nat)) = sum n: Nat . (n < 3) -> put(n) . P(kept(row, n))
+  + see(of({0, 1}, lambda n: Nat . short(short(row(n)) ++ [n]))) . P(row)
+  + sum n: Nat . (row(n) != []) -> has(n) . P(row);
+init P(lambda n: Nat . []);

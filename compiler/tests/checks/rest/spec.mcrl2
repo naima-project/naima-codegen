@@ -1,0 +1,12 @@
+% What it says alone comes to an end; or it goes round; or nobody can tell.
+sort Id = struct a | b;
+act  adds: Id; starts: Nat; tells, blinks: Id; halves: Nat;
+map  next: Nat -> Nat;
+var  n: Nat;
+eqn  next(n) = if(n mod 2 == 0, n div 2, 3 * n + 1);
+proc P(due: FSet(Id), lit: FSet(Id), n: Nat) =
+     sum i: Id . (due == {} && lit == {} && n <= 1) -> adds(i) . P(due = due + {i})
+   + sum i: Id . (i in due) -> tells(i) . P(due = due - {i}, lit = lit + {i})
+   + sum i: Id . (due == {} && i in lit) -> blinks(i) . P(lit = if(i == a, {b}, {a}))   %= refuted Rest
+   + sum k: Nat . (due == {} && lit == {} && n <= 1) -> starts(k) . P(n = k)
+   + (due == {} && lit == {} && n > 1) -> halves(n) . P(n = next(n));                   %= undecided Rest

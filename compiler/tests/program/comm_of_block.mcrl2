@@ -1,0 +1,2 @@
+act a, b, c;
+init comm({a | b -> c}, block({a}, a || b || c));

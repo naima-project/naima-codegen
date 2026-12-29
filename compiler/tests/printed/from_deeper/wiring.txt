@@ -1,0 +1,8 @@
+% `sort Raw = ..` is a line of its own, so the `Raw` of `files` has here a name with the wirings that it is in, and with it `size`. The log
+% still says `size` alone.
+shelf = shelf
+sort Raw = shelf.log.files.Raw
+event came(b: Raw)
+output length(n: Nat)
+came(b) -> shelf.came(b)
+shelf.length(n) -> out length(n)

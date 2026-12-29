@@ -1,0 +1,16 @@
+% It is given what gathers, itself and through a map of its own.
+sort Name;
+     End = struct placed | failed(why: Name);
+map bad: List(End) -> List(Name);
+    good, all_good: List(End) -> Bool;
+    apart: List(Name) # Name -> FSet(Name);
+var g: List(End);
+eqn all_good(g) = good(g) && #g > 0;
+act ends: List(End);
+    says: List(Name);
+    parts: FSet(Name);
+    fine;
+proc Counter(g: List(End)) = sum h: List(End) . ends(h) . Counter(h)
+     + (g != [] && all_good(g)) -> fine . Counter([])
+     + (g != [] && !all_good(g)) -> says(bad(g)) . parts(apart(bad(g), head(bad(g)))) . Counter([]);
+init Counter([]);

@@ -1,0 +1,5 @@
+% `R` goes on at once as `P` when a = 0, so there `P` answers the question; the answer changes no value.
+act set, see_a, set2, keep: Nat;
+proc P(a, b: Nat) = sum n: Nat . set(n) . P(a = n) + sum n: Nat . set2(n) . R(n, b) + see_a(a) . P();
+     R(a, b: Nat) = (a == 0) -> P(a, b) <> keep(a) . P(a, b);
+init allow({set, set2, see_a, keep}, P(0, 0));

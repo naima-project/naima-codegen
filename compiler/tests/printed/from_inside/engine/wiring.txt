@@ -1,0 +1,7 @@
+alias sync.Raw = Raw
+rust Raw = Vec<u8>
+sync = ../sync
+mux = ../mux
+box = box.Box
+mux.got(i) -> box.comes(i)
+box.gives(_) ->

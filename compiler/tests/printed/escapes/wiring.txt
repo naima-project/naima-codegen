@@ -1,0 +1,8 @@
+% A text with what cannot stand between the quotes as itself: `\n` `\r` `\t` `\"` `\\`, and no other.
+rust Text = String
+fun question: Text = "M-SEARCH * HTTP/1.1\r\nMAN: \"ssdp:discover\"\r\n\r\n"
+fun row: Text = "C:\\kept\t100%\n"
+fun quote: Text = "\""
+event asks
+output sends(q: Text, r: Text, s: Text)
+asks -> out sends(question, row, quote)

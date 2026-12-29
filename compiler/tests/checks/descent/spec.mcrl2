@@ -1,0 +1,20 @@
+% Maps that call themselves: with less, with more inside something that stays, by turns; or for ever.
+sort Id = struct a | b | c;
+map  len: List(Id) -> Nat; down: Nat -> Nat; up, near: FSet(Id) # FSet(Id) -> FSet(Id);
+     even, odd: List(Id) -> Bool; collatz: Nat -> Nat;
+var  i: Id; l: List(Id); n: Nat; s, d: FSet(Id);
+eqn  len([]) = 0;
+     len(i |> l) = 1 + len(l);
+     down(n) = if(n == 0, 0, down(Int2Nat(n - 1)));
+     near(s, d) = if(a in d, s * {b}, {}) + if(b in d, s * {c}, {});
+     near(s, d) - d == {} -> up(s, d) = d;
+     near(s, d) - d != {} -> up(s, d) = up(s, d + near(s, d));
+     even([]) = true;
+     even(i |> l) = odd(l);
+     odd([]) = false;
+     odd(i |> l) = even(l);
+     collatz(n) = if(n <= 1, n, if(n mod 2 == 0, collatz(n div 2), collatz(3 * n + 1)));   %= undecided Descent
+act  asks: Nat; lists: List(Id); says: Nat # Bool;  %= lost lists
+proc P(n: Nat, s: FSet(Id)) =
+     sum k: Nat . asks(k) . says(down(k) + collatz(k), true) . P()
+   + sum l: List(Id) . (n < 2) -> lists(l) . says(len(l), even(l)) . P(n = n + 1, s = up(s, s));

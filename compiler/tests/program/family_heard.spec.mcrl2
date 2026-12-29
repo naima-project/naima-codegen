@@ -1,0 +1,6 @@
+act birth, say, hear, got, mk, born: Nat;
+proc F(k: Nat) = (k < 2) -> mk(k) . F(k + 1) + sum n: Nat . (n < 2) -> hear(n) . F(k);
+     Child(n: Nat) = born(n) . say(n);
+init allow({birth, got},
+       comm({say | hear -> got},
+         comm({mk | born -> birth}, F(0) || Child(0) || Child(1))));

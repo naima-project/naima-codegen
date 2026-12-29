@@ -1,0 +1,7 @@
+% Time is the ticks heard so far. A watchdog asks it when it starts, and is told when its time is over.
+%include types.mcrl2
+
+proc Clock(now: Nat) =
+       tick . Clock(now + 1)
+     + sum k, a: Nat . stamp_clock(k, a, now) . Clock(now)
+     + sum k, a: Nat . due_clock(k, a, now) . Clock(now);

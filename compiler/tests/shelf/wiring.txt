@@ -1,0 +1,84 @@
+% What a row can say, on machines of the kitchen: tables with keys, sets that are made, questions, and runs that stop.
+models ../kitchen
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+sort Order = struct plain(d: D) | special(d: D, n: Nat)
+sort Counted = struct none_yet | counted(n: Nat)
+
+rust Mark = u64
+prim marked(m: Mark, k: K): D
+prim heavy(m: Mark): Bool
+
+cook[k: K] = cook.Cook
+pot[k: K, d: D] = pot.Pot
+bell = bell.Bell
+door = door.Door
+boy[k: K] = cook.Boy
+
+table orders_of[k: K]: List(Order)
+table on[k: K, d: D]: Bool
+table marks[k: K]: FSet(Mark)
+table count[d: D]: Nat
+table opened: Nat = 0 + 1
+table left[k: K]: Nat = 2
+
+fun next(c: Counted): Nat = 0 if c == none_yet else n(c) + 1
+fun how_many(d: D): Counted = if(d in count, counted(count[d]), none_yet)
+question waiting(k: K): List(D) = cook[k].asked
+question busy(): FSet(K) = {k for k in {k1, k2} when cook[k].asked != []}
+question on_the_shelf(k: K): FSet(D) = {d for d in {d1, d2} when on[k, d]}
+question light(k: K): FSet(Mark) = {m for m in marks[k] when !heavy(m)}
+question all_marked(): FSet(D) = {marked(m, k) for k in marks for m in marks[k]}
+question names_of(k: K): List(D) = [d(o) for o in orders_of[k]] ++ [d1]
+question in_the_pot(k: K, d: D): Bool = (k, d) in pot && pot[k, d].is == filled
+
+event comes(k: K, o: Order)
+event marks_it(k: K, m: Mark, on_: Bool)
+event clears(k: K)
+event heats(k: K, d: D)
+event looks(k: K, d: D)
+event cools(k: K)
+event tells(d: D)
+event goes_out
+event comes_in
+event knocks
+event visits(k: K, d: D)
+event unknown(k: K, n: Nat)
+event knocks_at(k: K, n: Nat)
+ask keeps(k: K, m: Mark)
+ask looks_in(k: K, n: Nat): FSet(Order) else unknown(k, n + 1)
+event hands(k: K, s: FSet(D))
+output special_one(k: K, d: D, n: Nat)
+output seen(k: K, l: List(D))
+output count_is(d: D, n: Nat)
+output hot(k: K, d: D)
+output times(n: Nat)
+output light_one(k: K, m: Mark)
+output found(k: K, o: Order, n: Nat)
+
+comes(k, plain(d)) -> cook[k].asks(d); orders_of[k] = [plain(d)]; on[k, d] = true
+comes(k, special(d, n)) -> out special_one(k, d, n) when n > 0; count[d] = n; orders_of[k] = orders_of[k] <| special(d, n) when k in orders_of
+comes(k, _) -> out seen(k, cook[k].asked)
+marks_it(k, m, true) -> marks[k] += m; out light_one(j, x) for j in marks for x in light(j) when j != k
+marks_it(k, m, false) -> marks[k] -= m
+clears(k) -> orders_of[k] = none; on[k, x] = false for x in on_the_shelf(k)
+heats(k, d) -> pot[k, d] = new(empty); pot[k, d].fills; bell.press(d) when pot[k, d].is == empty
+looks(k, d) -> out hot(k, d) when in_the_pot(k, d); count[d] = count[d] + 1
+cools(k) -> pot[j, d] = none for d in {d1, d2} for j in {k}
+tells(d) -> then clears(k1); out count_is(d, next(how_many(d)))
+goes_out -> door.opens
+comes_in -> door.shuts; out times(door.times)
+knocks -> door.knocks; out times(door.times) when door.times != 1
+door.slams -> out times(0)
+bell.ding(d) -> cook[k].asks(d) for k in busy()
+bell.dong(_) ->
+cook[k].serves(d) -> on[k, d] = false; tells(d) when k == k1
+hands(k, s) -> boy[k] = new; boy[k].hands(s)
+boy[k].calls(d) -> cook[k].asks(d); boy[k] = none
+visits(k, d) -> opened = opened + 1; bell.press(d); out looks_in(j, opened) for j in {k1, k2}; out keeps(k, m) for m in marks[k]; tells(d)
+looks_in(k, n) = s -> out found(k, o, n) for o in s; cook[k].asks(d2) when n == opened
+looks_in(_, _) = s -> out times(opened) when s == {}
+keeps(k, m) -> marks[k] -= m
+unknown(k, n) -> knocks_at(k, left[k]); left[k] = n; left[k1] = none when left[k1] > 4
+knocks_at(k, n) -> out times(n) when k == k1
+pot[k, d].full -> out hot(k, d)

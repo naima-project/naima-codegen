@@ -1,0 +1,7 @@
+act birth, sub, ack, mkg, borng, mkl, bornl: Nat;
+proc F = mkg(0) . mkg(1) . delta;
+     Group(g: Nat) = borng(g) . mkl(g) . mkl(g) . delta;
+     Leaf(g: Nat) = bornl(g) . ack(g);
+init allow({birth, sub, ack},
+       comm({mkg | borng -> birth, mkl | bornl -> sub},
+         F || Group(0) || Group(1) || Leaf(0) || Leaf(0) || Leaf(1) || Leaf(1)));

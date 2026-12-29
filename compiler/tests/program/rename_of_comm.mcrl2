@@ -1,0 +1,2 @@
+act a, b, c, d;
+init rename({c -> d}, comm({a | b -> c}, a || b || c));

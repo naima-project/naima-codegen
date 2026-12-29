@@ -1,0 +1,3 @@
+act a: Nat;
+proc P = sum n: Nat . (n < 3 && n != 1) -> a(n) . P;
+init P;

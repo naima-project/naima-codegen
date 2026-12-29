@@ -1,0 +1,9 @@
+% One name for two words: told as a warning by this version of the compiler, at the line of the second.
+sort Hub = struct hub(n: Nat)
+sort Ev = struct ev(at_: Nat)
+table opened: Nat = 0
+event opens(h: Hub)
+output shown(n: Nat)
+question read_of(h: Hub, l: List(Ev)): Nat = opened + #l
+fun read_of(h: Hub, e: Ev): Nat = h.n + e.at_
+opens(h) -> opened = read_of(h, ev(1)); out shown(h.n)

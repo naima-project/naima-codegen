@@ -1,0 +1,2 @@
+% With `prompt` a cook asked twice serves the first dish before it hears of the second; without, after.
+forall k: K . [true* . comes(both(k)) . (!says(cook(k), serves(d1)))* . runs(word(cook(k), asks(d2)))] false

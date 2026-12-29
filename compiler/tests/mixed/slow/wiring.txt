@@ -1,0 +1,9 @@
+% The same without `prompt`.
+models ../../kitchen
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+cook[k: K] = cook.Cook
+event both(k: K)
+output dish(k: K, d: D)
+both(k) -> cook[k].asks(d1); cook[k].asks(d2)
+cook[k].serves(d) -> out dish(k, d)

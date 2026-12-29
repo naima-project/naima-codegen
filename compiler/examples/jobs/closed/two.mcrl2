@@ -1,0 +1,24 @@
+% Two jobs and one worker, one try each: the line, and who may run.
+%include common.mcrl2
+
+eqn  workers = 1;
+     attempts = 1;
+     patience = 2;
+
+proc Job(k, p: Nat) =
+       hide({spawned},
+         allow({born, enter_job, take | begin, record | report, leave_job, cancel, closed, status,
+                finished, stamp_watch, due_watch, spawned},
+           comm({new_job | new_family -> spawned},
+             Life(k, p, 0) || Ready(k) || Attempt(k, 1))));
+
+init hide({stamped, due},
+       allow({cancel, finished, ticked, born, queued, start, ended, left, closed, stamped, due},
+         comm({tick | env_tick -> ticked,
+               enter_job | enter_line -> queued,
+               grant | take | begin -> start,
+               free | record | report -> ended,
+               leave_job | leave_line -> left,
+               stamp_clock | stamp_watch -> stamped,
+               due_clock | due_watch -> due},
+           Job(1, 1) || Job(2, 2) || Queue([], []) || Clock(0) || Ticks(0))));

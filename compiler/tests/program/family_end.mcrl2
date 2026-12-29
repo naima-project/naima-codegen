@@ -1,0 +1,5 @@
+% Children that have steps after the first and then end.
+act birth, a, b: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Child(k) || F(k + 1));
+     Child(n: Nat) = a(n) . b(n);
+init allow({birth, a, b, a | a, a | b, b | b}, F(0));

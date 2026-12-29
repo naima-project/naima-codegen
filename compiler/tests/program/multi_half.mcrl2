@@ -1,0 +1,4 @@
+% One process says two actions at once; one of them communicates.
+act a, b, c, d: Nat;
+proc P = sum n: Nat . (a(n) | d(n)) . P;
+init allow({c | d}, comm({a | b -> c}, P || b(1) . b(0)));

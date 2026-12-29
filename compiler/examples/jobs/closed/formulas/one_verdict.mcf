@@ -1,0 +1,2 @@
+% A job has one verdict: never both cancelled and done.
+[true* . (exists v: Phase. closed(1, v)) . true* . (exists w: Phase. closed(1, w))]false

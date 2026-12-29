@@ -1,0 +1,1 @@
+fun twice(n: Nat): Nat = n * 2

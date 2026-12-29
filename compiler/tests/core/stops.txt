@@ -1,0 +1,48 @@
+% stops: 18446744073709551616 is not a `Pos` | tool: a(18446744073709551616)
+% A `Nat` has 64 bits here, and never wraps.
+act a: Nat; proc P(n: Nat) = a(n) . a(n + 1) . delta; init P(18446744073709551615);
+---
+% stops: a number of more than 128 bits | tool: a(340282366920938463463374607431768211456)
+sort Wide = Nat; act a: Wide; proc P(w: Wide) = a(w * 2); init P(170141183460469231731687303715884105728) . delta;
+---
+% stops: -1 is not a `Nat` | tool: a(Int2Nat(-1))
+% A partial function out of its range: the tools go on with the term as it stands.
+act a: Nat; proc P(n: Nat) = a(Int2Nat(n - 1)) . delta; init P(0);
+---
+% stops: `head` of nothing | tool: a(head([]))
+act a: Nat; proc P(l: List(Nat)) = a(head(l)) . delta; init P([]);
+---
+% stops: `pick` of nothing | tool: a(pick({}))
+act a: Bool; proc P(s: FSet(Bool)) = a(pick(s)) . delta; init P({});
+---
+% stops: `y` has no `of` | tool: a(of(y))
+sort D = struct x(of: Nat) | y; act a: Nat; proc P(d: D) = a(of(d)) . delta; init P(y);
+---
+% stops: no equation says what `f(2)` is | tool: a(f(2))
+map f: Nat -> Nat; eqn f(0) = 0; f(1) = 1; act a: Nat; init sum n: Nat . (n < 3) -> a(f(n)) . delta;
+---
+% stops: for `f(1)` an equation before says 1, and this one 2 | tool: a(1)
+% Two equations that fit and differ: the tools take one of them. Here also `f(0)` is said, and only `f(1)` stops.
+map f: Nat -> Nat; var n: Nat; eqn f(1) = 1; n > 0 -> f(n) = 2; act a: Nat; init a(f(1)) . delta;
+---
+% stops: `y` has no `of` | tool: b
+% A condition protects what stands after it, not before. The tools look at both sides of `&&`.
+sort D = struct x(of: Nat)?is_x | y; act a, b; proc P(d: D) = (of(d) == 1 && is_x(d)) -> a . delta <> b . delta; init P(y);
+---
+% stops: `k` is given from outside, and no world says what it is | tool: a(k)
+map k: Nat; act a: Nat; init a(k) . delta;
+---
+% stops: the fact `small` is false here | tool: a(3)
+act a: Nat;
+%! fact small: n < 3 -- it is counted up to 3 only
+proc P(n: Nat) = (n < 5) -> a(n) . P(n + 1); init P(0);
+---
+% stops: no element 1 in a list of 1 | tool: a([] . 0)
+act a: Nat; proc P(l: List(Nat)) = a(l . 1) . delta; init P([0]);
+---
+% stops: `P` comes back to itself with no word on the way | tools refuse
+act a; proc P = P + a; init P;
+---
+% stops: `j` can be any `K`: no condition here says of which finite set it is | tool: b
+% Every key without a row is meant: there is one, but the rows are not where to look for it.
+sort K = struct key(num: Nat); act a, b; proc P(p: K -> Nat) = (exists j: K . p(j) == 0) -> b . delta <> a . delta; init P(lambda k: K . 0);

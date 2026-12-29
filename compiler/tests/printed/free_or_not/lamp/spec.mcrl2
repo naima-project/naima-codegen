@@ -1,0 +1,4 @@
+sort Turn = struct first | again;
+act looks; shines: Turn;
+proc Lamp = looks . shines(first) . Lamp;
+init Lamp;

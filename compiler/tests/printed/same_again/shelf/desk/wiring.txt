@@ -1,0 +1,6 @@
+% `file.twice` is not its own `twice`.
+file = ../../file
+fun twice(n: Nat): Nat = n * 3
+event asks(n: Nat)
+output says(n: Nat, m: Nat)
+asks(n) -> out says(file.twice(n), twice(n))

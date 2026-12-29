@@ -1,0 +1,3 @@
+% The small world.
+map some_asks: List(Nat); some_tells: List(K);
+eqn some_asks = [0, 1, 2, 3, 4]; some_tells = [none, some(1)];

@@ -1,0 +1,19 @@
+% What the outside promises: the light is lit once and put out after; a number drawn is one of those given.
+models ../kitchen
+sort D = struct d1 | d2 | d3
+table lit: Bool
+table wanted: FSet(D) = {}
+event lights(d: D) when !lit
+event wants(d: D)
+event puts_out(why: Nat) when lit && why > 0
+event none_left when {d for d in wanted when d in wanted} == {} && lit
+ask draws(c: FSet(D)): d: D when d in c
+ask counts(c: FSet(D), n: Nat): m: Nat when m >= n else none_left
+output drawn(d: D)
+output counted(n: Nat)
+lights(d) -> lit = true; wanted += d; out draws(wanted)
+wants(d) -> wanted += d; out draws(wanted); out counts(wanted, #wanted)
+draws(_) = d -> out drawn(d); wanted -= d
+counts(_, _) = m -> out counted(m)
+puts_out(_) -> lit = false
+none_left ->

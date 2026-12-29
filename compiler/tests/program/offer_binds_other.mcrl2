@@ -1,0 +1,5 @@
+% The value that one communication of an offer brings is required by another.
+act x, y, p, q, u, v: Nat;
+proc P = sum n: Nat . (x(n) | y(n)) . delta;
+     Q = q(1) + q(2);
+init allow({u | v}, comm({x | p -> u, y | q -> v}, P || p(1) || Q));

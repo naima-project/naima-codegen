@@ -1,0 +1,7 @@
+% The one born first answers in the step in which the second is born. The alphabet reduction
+% of mcrl22lps loses that step, so this is settled against a reference made without it.
+act birth: Nat; call, answer, reply: Nat # Nat; got: Nat;
+proc F(k: Nat) = (k < 2) -> birth(k) . (Server || F(k + 1));
+     Server = sum k: Nat . answer(k, (k + 1) mod 3) . Server;
+     Client = sum s: Nat . call(1, s) . got(s) . Client;
+init allow({birth, birth | reply}, comm({call | answer -> reply}, F(0) || Client));

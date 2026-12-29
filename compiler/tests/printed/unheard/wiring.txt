@@ -1,0 +1,6 @@
+% What a wiring inside says and no row here hears goes out of the whole: `log_wrote`. `log.ends(_) ->` hears it and wants nothing, and
+% then it is no word of `Out`.
+log = log
+event opens(n: Nat)
+opens(n) -> log.writes(n)
+log.ends(_) ->

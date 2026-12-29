@@ -1,0 +1,5 @@
+% The same exchange with the asking side under an `allow` of its own.
+act call, answer, reply: Nat # Nat;
+proc Client = sum s: Nat . call(0, s);
+     Server = sum k: Nat . answer(k, (k + 1) mod 3);
+init allow({reply}, comm({call | answer -> reply}, allow({call}, Client) || Server));

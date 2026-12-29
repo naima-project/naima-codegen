@@ -1,0 +1,5 @@
+words = ../words
+event asks(d: words.Path)
+output goes(d: words.Path)
+fun deeper(within: words.Path): words.Path = words.within(words.within(within))
+asks(d) -> out goes(words.within(d)); out goes(deeper(d))

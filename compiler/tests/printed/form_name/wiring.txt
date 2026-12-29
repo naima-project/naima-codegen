@@ -1,0 +1,9 @@
+% The name of the form of a value, as the line of its sort writes it, whatever it is made with.
+rust Name = String
+sort Step = struct stands | type(what: Name) | goes(from: Nat, to: Nat)?is_going
+sort Wrote = struct a_line(n: Nat)
+fun step_name(s: Step): Name = form_name(s)
+fun line_name(w: Wrote): Name = form_name(w)
+event does(s: Step, w: Wrote)
+output told(n: Name, l: List(Name), m: Name)
+does(s, w) -> out told(step_name(s), [form_name(x) for x in [s, stands]], line_name(w))

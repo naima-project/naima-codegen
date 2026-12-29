@@ -1,0 +1,7 @@
+% Two wirings in one queue: `prompt` is said in one of them alone.
+sort K = struct k1 | k2
+sort D = struct d1 | d2
+quick = quick
+slow = slow
+event both(k: K)
+both(k) -> quick.both(k); slow.both(k)

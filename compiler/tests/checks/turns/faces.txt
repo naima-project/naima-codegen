@@ -1,0 +1,2 @@
+P: tells warns
+open P({}, false)

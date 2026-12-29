@@ -1,0 +1,4 @@
+% What the program gives, with a map that has other sorts than in the wiring: it would not be used, and that is told.
+map  weight: Nat -> Nat;
+var  n: Nat;
+eqn  weight(n) = n + 1;

@@ -1,0 +1,14 @@
+% same
+% A sort with constructors: its fields, of one constructor or of several; what made a value; equality and order.
+sort Shape = struct dot | line(len: Nat)?is_line | box(len: Nat, tall: Colour)?is_box;
+     Colour = struct red | blue;
+map  size: Shape -> Nat;
+var  n: Nat; c: Colour;
+eqn  size(dot) = 0;
+     size(line(n)) = n;
+     size(box(n, red)) = n * 2;
+     size(box(n, blue)) = n * 3;
+act  r: Shape # Nat; k: Bool # Bool; o: Bool # Bool # Bool; f: Nat; t: Colour;
+init sum s: Shape . (s in [dot, line(2), box(1, red), box(1, blue), line(1)]) -> (
+        r(s, size(s)) + k(is_line(s), is_box(s)) + (is_line(s) || is_box(s)) -> f(len(s)) + is_box(s) -> t(tall(s))
+      + sum u: Shape . (u in [dot, line(2), box(1, blue)]) -> o(s == u, s < u, s <= u)) . delta;

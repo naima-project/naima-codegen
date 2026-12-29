@@ -1,0 +1,16 @@
+% The alternating bit protocol with channels that may lose a frame.
+sort Frame = struct frame(data: Nat, bit: Bool);
+act inp, outp: Nat;
+    sK, rK, cK, sM, rM, cM: Frame;
+    sL, rL, cL, sN, rN, cN: Bool;
+    lose, timeout, tl, to, lost;
+proc Send(b: Bool) = sum d: Nat . (d < 2) -> inp(d) . Sending(d, b);
+     Sending(d: Nat, b: Bool) = sK(frame(d, b)) . (rN(b) . Send(!b) + timeout . Sending(d, b));
+     K = sum f: Frame . rK(f) . (sM(f) . K + lose . K);
+     L = sum b: Bool . rL(b) . (sN(b) . L + lose . L);
+     Recv(b: Bool) = sum d: Nat . rM(frame(d, b)) . outp(d) . sL(b) . Recv(!b)
+                   + sum d: Nat . rM(frame(d, !b)) . sL(!b) . Recv(b);
+init hide({cK, cM, cL, cN, lose, timeout},
+       allow({inp, outp, cK, cM, cL, cN, lose, timeout},
+         comm({sK | rK -> cK, sM | rM -> cM, sL | rL -> cL, sN | rN -> cN},
+           Send(true) || K || L || Recv(true))));

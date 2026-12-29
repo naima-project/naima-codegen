@@ -1,0 +1,3 @@
+% It counts what it sees, and is tired after three.
+act sees: Nat; tired;
+proc Desk(seen: Nat) = sum n: Nat . sees(n) . Desk(seen + 1) + (seen > 3) -> tired . Desk(0);

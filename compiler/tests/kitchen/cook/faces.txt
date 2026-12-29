@@ -1,0 +1,3 @@
+Cook: serves
+Boy: calls
+open Cook([])

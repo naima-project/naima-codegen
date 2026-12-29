@@ -1,0 +1,10 @@
+sort Tree = struct leaf | node(left: Tree, value: Nat, right: Tree);
+     Ask = struct ask_of(Name) | ask_none;
+     Name = struct plain(Nat) | asked(Ask);
+act  hears: Name # Nat;  says: Name # Nat;
+map  size: Tree -> Nat;  put: Tree # Nat -> Tree;
+var  l, r: Tree;  n, k: Nat;
+eqn  size(leaf) = 0;  size(node(l, n, r)) = size(l) + 1 + size(r);
+     put(leaf, n) = node(leaf, n, leaf);  put(node(l, k, r), n) = if(n < k, node(put(l, n), k, r), node(l, k, put(r, n)));
+proc P(t: Tree) = sum w: Name, n: Nat . hears(w, n) . says(w, size(put(t, n))) . P(put(t, n));
+init allow({hears, says}, P(leaf));

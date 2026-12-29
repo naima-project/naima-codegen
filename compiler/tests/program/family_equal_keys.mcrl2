@@ -1,0 +1,6 @@
+% Two members made with the same value, each asked for by it.
+act birth, call, answer, reply, got: Nat # Nat;
+proc F(j: Nat) = (j < 2) -> birth(j, j) . (Member(0) || F(j + 1));
+     Member(k: Nat) = sum s: Nat . call(k, s) . got(k, s) . delta;
+     Server = sum k: Nat . answer(k, (k + 1) mod 3) . Server;
+init allow({birth, reply, got}, comm({call | answer -> reply}, F(0) || Server));

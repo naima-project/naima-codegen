@@ -1,0 +1,13 @@
+[package]
+name = "rt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a compiled machine stands on: numbers that cannot wrap, maps as values, and the loop that runs a machine"
+
+[dependencies]
+
+[workspace]
+
+[profile.release]
+overflow-checks = true

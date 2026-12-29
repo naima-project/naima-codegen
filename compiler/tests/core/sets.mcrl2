@@ -1,0 +1,6 @@
+% same
+% Finite sets: made, joined, taken away, met; what is in them; part of; counted; the least of them; sets of sets.
+sort D = struct a | b | c;
+act  s: FSet(D); b: Bool # Bool # Bool; n: Nat; d: D; t: FSet(FSet(D));
+init sum S, T: FSet(D) . (s(S + T) + s(S - T) + s(S * T) + b(S == T, S < T, S <= T)
+      + (T == {}) -> (n(#S) + (S != {}) -> d(pick(S)) + sum x: D . (x in S) -> d(x) + t({S, {a}}) + sum x: D . b(x in S, x in {a, b}, {} == S))) . delta;

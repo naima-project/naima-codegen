@@ -1,0 +1,10 @@
+% It keeps the dishes that it is asked for, and serves them when it may speak.
+sort D;
+act asks, serves, calls: D;  hands: FSet(D);
+proc Cook(asked: List(D)) =
+       sum d: D . asks(d) . Cook(asked <| d)
+     + (asked != []) -> serves(head(asked)) . Cook(tail(asked));
+
+% A boy, of whom a row makes one: it calls each dish that it is handed, before it hears more.
+proc Boy = sum s: FSet(D) . hands(s) . CallsEach(s) . Boy;
+     CallsEach(s: FSet(D)) = (s == {}) -> tau <> sum d: D . (d in s) -> calls(d) . CallsEach(s - {d});

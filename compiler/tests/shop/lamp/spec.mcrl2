@@ -1,0 +1,5 @@
+% A lamp.
+sort Level = Nat;
+act press: Level;
+    shows: Level;
+proc Lamp(level: Level) = sum l: Level . press(l) . shows(l) . Lamp(l);

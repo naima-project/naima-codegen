@@ -1,0 +1,2 @@
+act a, b, c;
+init comm({a | b -> c}, hide({a}, a || b));
