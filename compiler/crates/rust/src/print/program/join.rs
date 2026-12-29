@@ -48,6 +48,8 @@ pub struct Asked {
     unsure: bool,
     /// The communications that some step of it has: the operator of its scope, and which of its groups.
     pub made: BTreeSet<(usize, usize)>,
+    /// A scope and an action that is hidden outside it: a step in which the scope says it more often may not be here.
+    pub unsaid: BTreeSet<(Id, Id)>,
 }
 
 pub struct Stage {
@@ -145,8 +147,8 @@ pub struct Index {
     pub by: Vec<Slot>,
 }
 
-/// Of how many words every choice is tried.
-const MANY: usize = 12;
+/// Of how many words besides every choice is tried, for the text grows with the choices; past that it is told.
+const MANY: usize = 4;
 
 /// So many are looked through as fast as an index is asked, and an index has to be kept.
 const FEW: usize = 32;
@@ -294,7 +296,7 @@ impl<'s> Joins<'s> {
         }
         let k = self.asked.len();
         self.ids.insert(r.clone(), k);
-        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, made: BTreeSet::new() });
+        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, made: BTreeSet::new(), unsaid: BTreeSet::new() });
         let all: Vec<Slot> = r.label.iter().enumerate().flat_map(|(t, a)| (0..self.sorts(*a).len()).map(move |j| (t, j))).collect();
         self.asked[k].label = all.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].known = r.known.iter().map(|s| self.slot_var(&r.label, *s)).collect();
@@ -723,9 +725,16 @@ impl<'s> Joins<'s> {
         others.remove(others.iter().position(|a| *a == act).expect("it is one of them"));
         // What is hidden may be there more than once, for some that met inside; what `hidden` has is not said here again.
         let open: BTreeSet<Id> = shape.free.iter().skip(s.from).filter(|f| !self.is_any(k, f)).flat_map(|f| &f.words).copied().filter(|a| shown.contains(a)).collect();
-        let more: Bag = open.iter().flat_map(|a| std::iter::repeat_n(*a, self.wants.most(n, *a).saturating_sub(others.iter().filter(|b| *b == a).count() + (*a == act) as usize))).collect();
-        if others.len() + more.len() <= MANY {
-            others.extend(more);
+        let most: Vec<(Id, usize, bool)> = open.iter().map(|a| (*a, self.wants.most(n, *a))).map(|(a, (m, is_sure))| (a, m, is_sure)).collect();
+        self.asked[k].unsaid.extend(most.iter().filter(|m| !m.2).map(|m| (n, m.0)));
+        for (a, most, _) in most {
+            let has = others.iter().filter(|b| **b == a).count() + (a == act) as usize;
+            let more = most.saturating_sub(has);
+            let fits = more.min(MANY.saturating_sub(others.len()));
+            others.extend(std::iter::repeat_n(a, fits));
+            if fits < more {
+                self.asked[k].unsaid.insert((n, a));
+            }
         }
         let mut all = BTreeSet::from([vec![act]]);
         for a in others {

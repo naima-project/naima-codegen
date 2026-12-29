@@ -188,52 +188,62 @@ impl<'s> Wants<'s> {
         Ok(bags)
     }
 
-    /// How often at most a scope says an action in one step of which no part is a step by itself. Where nothing says how many
-    /// processes there are, as often as one of each kind does.
-    pub fn most(&self, scope: Id, act: Id) -> usize {
-        let has_comm = |k: Id| self.soup.scopes[k].ops.iter().any(|o| matches!(o, Oper::Comm(_)));
+    /// How often at most a scope says an action in one step of which no part is a step by itself, and whether that is sure. Where
+    /// nothing says how many processes there are it is not: then it is as often as one of each kind does.
+    pub fn most(&self, scope: Id, act: Id) -> (usize, bool) {
         let (mut seen, mut todo) = (BTreeSet::from([scope]), vec![scope]);
         while let Some(k) = todo.pop() {
             todo.extend(self.soup.scopes[k].parts.iter().filter_map(|p| if let Part::Scope(j) = p { Some(*j) } else { None }).filter(|j| seen.insert(*j)));
         }
-        if seen.iter().any(|k| has_comm(*k)) { self.count(scope, act, &mut BTreeSet::new()) } else { 1 }
-    }
-    fn count(&self, scope: Id, act: Id, on: &mut BTreeSet<Id>) -> usize {
-        if !on.insert(scope) {
-            return 0;
+        let parts = || seen.iter().flat_map(|k| &self.soup.scopes[*k].parts);
+        let says_one = |p: &Part| !matches!(p, Part::Leaf(l) if self.soup.leaves[*l].offers.iter().any(|o| o.says.len() > 1));
+        // Nobody meets, or all that meet once say nothing else.
+        if !seen.iter().any(|k| self.soup.scopes[*k].ops.iter().any(|o| matches!(o, Oper::Comm(_)))) {
+            let each = |l: &Id| self.soup.leaves[*l].offers.iter().map(|o| o.says.len()).max().unwrap_or(0);
+            return (parts().filter_map(|p| if let Part::Leaf(l) = p { Some(each(l)) } else { None }).max().unwrap_or(1).max(1), true);
         }
-        let ops = &self.soup.scopes[scope].ops;
-        let mut n = BTreeMap::from([(act, 1)]);
-        // What each action here gives outside, at most.
-        for op in ops {
-            match op {
-                Oper::Allow(_) => {}
-                Oper::Relabel(r) => n = self.shown_as(r, &n),
-                Oper::Comm(groups) => {
-                    for (from, to) in groups {
-                        if let Some(m) = n.get(to).copied() {
-                            n.entry(from[0]).and_modify(|x| *x = m.max(*x)).or_insert(m);
-                        }
-                    }
+        if parts().all(says_one) {
+            return (1, true);
+        }
+        match self.count(scope, 0, act, true, &mut vec![]) {
+            Some(n) => (n, true),
+            None => (self.count(scope, 0, act, false, &mut vec![]).unwrap_or(1), false),
+        }
+    }
+    /// How many of an action there are just outside this operator of a scope, at most; `None` where there is no bound. If not
+    /// `is_sure`, of a kind of which there can be any number there is one, and a scope in one of its own kind is not there.
+    fn count(&self, scope: Id, k: usize, act: Id, is_sure: bool, on: &mut Vec<Id>) -> Option<usize> {
+        let mut inner = |a: Id| self.count(scope, k + 1, a, is_sure, on);
+        match self.soup.scopes[scope].ops.get(k) {
+            Some(op) if !self.inside[scope][k].contains(&act) && !matches!(op, Oper::Relabel(_) | Oper::Comm(_)) => Some(0),
+            Some(Oper::Allow(_)) => inner(act),
+            Some(Oper::Relabel(r)) => self.inside[scope][k].iter().filter(|a| shows(r, **a) == Some(act)).map(|a| inner(*a)).sum(),
+            Some(Oper::Comm(groups)) => {
+                let mut all = if self.inside[scope][k].contains(&act) { inner(act)? } else { 0 };
+                for (from, _) in groups.iter().filter(|g| g.1 == act && g.0.iter().all(|a| self.inside[scope][k].contains(a))) {
+                    // As often as the one that is there least.
+                    all += from.iter().filter_map(|a| inner(*a)).min()?;
                 }
+                Some(all)
+            }
+            None if on.contains(&scope) => (!is_sure).then_some(0),
+            None => {
+                on.push(scope);
+                let one = |p: &Part, on: &mut Vec<Id>| match p {
+                    Part::Leaf(l) => {
+                        let leaf = &self.soup.leaves[*l];
+                        let each = leaf.offers.iter().map(|o| o.says.iter().filter(|s| s.0 == act).count()).max().unwrap_or(0);
+                        if each == 0 { Some(0) } else { Some(each * if is_sure { leaf.most? } else { leaf.most.unwrap_or(1) }) }
+                    }
+                    Part::Scope(j) if !self.shown[*j].contains(&act) => Some(0),
+                    Part::Scope(j) if is_sure && !self.soup.scopes[*j].one => None,
+                    Part::Scope(j) => self.count(*j, 0, act, is_sure, on),
+                };
+                let all = self.soup.scopes[scope].parts.iter().map(|p| one(p, on)).sum();
+                on.pop();
+                all
             }
         }
-        let mut all = 0;
-        for p in &self.soup.scopes[scope].parts {
-            all += match p {
-                Part::Leaf(l) => {
-                    let one = |o: &super::soup::Offer| o.says.iter().filter_map(|s| n.get(&s.0)).sum::<usize>();
-                    self.soup.leaves[*l].offers.iter().map(one).max().unwrap_or(0) * self.soup.leaves[*l].most.unwrap_or(1)
-                }
-                Part::Scope(j) => n.iter().map(|(a, m)| m * self.count(*j, *a, on)).sum(),
-            };
-        }
-        on.remove(&scope);
-        all
-    }
-    fn shown_as(&self, r: &Relabel, n: &BTreeMap<Id, usize>) -> BTreeMap<Id, usize> {
-        let same = n.iter().filter(|(a, _)| !r.contains_key(a)).map(|(a, m)| (*a, *m));
-        r.iter().filter_map(|(a, to)| if let To::Is(b) = to { Some((*a, *n.get(b)?)) } else { None }).chain(same).collect()
     }
 
     /// Every bag that the parts can say at one time, where nothing says which are meant.

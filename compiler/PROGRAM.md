@@ -65,6 +65,13 @@ never happen; an `inner` action is never seen.
 Check with `python3 scripts/accept_manifest.py`, and `accept_never.py`, which counts the steps of random compositions out by the
 definition of the operators, and finds the same communications missing.
 
+Another kind of warning, `hidden-steps-may-be-missing`, tells a limit of the compiler, and then the program may have fewer steps than the
+model. One step can hide the same action several times, said by processes under operators of their own (a `comm` inside, and a `hide`
+further out). Every such step is in the program where the hidden action has no values or nobody outside to meet, and otherwise for up to
+four hidden words at once; where there can be more, or nothing says how many processes there are, it is told: the operator, and the
+action. That a step is missing is not said, only that one may be. An `allow` right around those processes, with the joint actions that are
+meant, says how many there can be, and then none is missing.
+
 ## Compiling again
 
 The manifest ends with `build`, a hash of the compiler's own sources (`build.rs`;

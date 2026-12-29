@@ -29,9 +29,9 @@
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "functions": { "type": "array", "items": { "$ref": "#/$defs/function" } },
     "warnings": {
-      "description": "Only where there are any. The program is what the model says, and may not be what was meant.",
+      "description": "Only where there are any: the program is what the model says and may not be what was meant, or may lack steps of it, as `kind` tells.",
       "type": "array",
-      "items": { "$ref": "#/$defs/warning" }
+      "items": { "oneOf": [{ "$ref": "#/$defs/warning" }, { "$ref": "#/$defs/missing" }] }
     },
     "build": { "$ref": "#/$defs/hash" },
     "from": { "$ref": "#/$defs/hash" },
@@ -54,6 +54,17 @@
       "required": ["file", "line", "column"],
       "additionalProperties": false,
       "properties": { "file": { "$ref": "#/$defs/path" }, "line": { "type": "integer", "minimum": 1 }, "column": { "type": "integer", "minimum": 1 } }
+    },
+    "missing": {
+      "description": "A limit of the compiler. The processes under the operator at `at` may say `action`, which is hidden outside, more often in one step than was looked for: such steps are not in the program.",
+      "type": "object",
+      "required": ["kind", "at", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "hidden-steps-may-be-missing" },
+        "at": { "$ref": "#/$defs/at" },
+        "action": { "type": "string" }
+      }
     },
     "warning": {
       "description": "A communication that is written and that no step ever has. `at`: where it is written. `present`: whether a process under that `comm` says the action. `removed_by`: operators that are in the way, each with the actions, by the names that they have there, that it does not let through; it can be empty.",
