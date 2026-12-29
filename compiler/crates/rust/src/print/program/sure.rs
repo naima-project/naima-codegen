@@ -3,7 +3,8 @@
 //! partner who tells `k`, if any does, and the condition only judges it.
 //!
 //! So such an offer is asked in two halves: where its values are few, by itself; and where they are not, after somebody who
-//! tells them. What has no such partner has steps without end, and stops the program where it is so.
+//! tells them. What has no such partner has steps without end, and stops the program where it is so; where it is not, the few
+//! are all there are, and whoever hears them is told.
 use core_lang::tree::*;
 use core_lang::walk::free;
 use std::collections::BTreeSet;
@@ -23,6 +24,8 @@ pub enum Takes {
 #[derive(Default)]
 pub struct Sure {
     pub takes: Takes,
+    /// Whether an offer may be taken before those who hear its value, for nobody tells it. Only when no other order is found.
+    pub dares: bool,
     /// Whether an offer was not taken for that, since this was last asked; and whether the last one was not.
     pub met: bool,
     pub bare: bool,

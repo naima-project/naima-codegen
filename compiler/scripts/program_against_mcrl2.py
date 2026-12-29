@@ -1121,6 +1121,7 @@ def check_random(compiler, number, seed, bound, tmp):
 
 PROGRAM = "crates/rust/src/print/program/"
 MUTANTS = {
+    "who does not know a value is never told it first": (PROGRAM + "join.rs", "self.sure.dares = true;\n            let dared", "let dared"),
     "a sum on the way is cut to 64 bits": ("crates/core_lang/src/room.rs", "a.max(b) + 1,", "*a.max(b),"),
     "what a scope says besides is not hidden": (PROGRAM + "join.rs", "(bag, &self.hidden(k, shape, s.from, *n, bag))", "(bag, &BTreeSet::new())"),
     "a hidden word is looked for once only": (PROGRAM + "join.rs", "others.extend(std::iter::repeat_n(a, fits));", "let _ = fits;"),
