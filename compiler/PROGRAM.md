@@ -149,7 +149,8 @@ Of `sum k: Nat . (f(k) == 0) -> say(k)`, where `f` is a map, the keys of `f` are
 not a key, every other `k` is meant too, and that is known only when it runs. There the partner who tells `k` is asked first, and
 the condition only judges what it tells: no value that both allow is left out, and with nobody to meet there is no step and no
 fault (`tests/program/sum_told_or_counted.mcrl2`, `tests/needs/told_by_partner.mcrl2`). A step that nobody tells and that has a
-value without end stops the program there with `Endless`, for its steps have no end.
+value without end stops the program there with `Endless`, for its steps have no end. Where the values are the few at which
+a function was changed, whoever hears them need not know them (`tests/needs/told_to_hearer.mcrl2`).
 
 Two values made by different constructors differ, whatever their fields are. So `w == moved(place(w))` is false of a `w` that has no
 `place`, and `place(w)` is not worked out. This holds of `==` and `!=` with a term written with a constructor; `<`, `<=` and `in` a

@@ -1,0 +1,7 @@
+% The keys at which a function was changed are told to one who does not know them, and to one who knows one. With bounds, for lps2lts.
+act  says, hears, told: Nat # Nat; seen: Nat; turn: Nat;
+map  none: Nat -> Nat; var k: Nat; eqn none(k) = 0;
+proc Holder(f, g: Nat -> Nat) = sum k: Nat . (k < 6 && f(k) != 0) -> says(k, f(k)) . Holder(f[k -> 0], g) + turn(0) . Holder(g, f);
+     Hearer = sum k, l: Nat . (k < 6 && l < 7) -> hears(k, l) . seen(k) . Hearer;
+     Owner = sum l: Nat . (l < 7) -> hears(5, l) . Owner;
+init allow({told, seen, turn}, comm({says | hears -> told}, Holder(none[2 -> 3][5 -> 6], none[1 -> 4]) || Hearer || Owner));

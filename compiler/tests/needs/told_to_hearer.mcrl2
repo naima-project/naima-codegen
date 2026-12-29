@@ -1,0 +1,16 @@
+% A few values, known from where a function was changed, and heard by one who does not know them: they are gone through. The other
+% hearer knows the key, and is asked first; and a third stands in a scope of its own.
+sort Row = struct row(items: List(Nat));
+act  says, hears, told: Nat # List(Nat); put: Nat # Nat; owns: Nat;
+     asks, knows, answered: Nat # List(Nat); near, far, passed: Nat # List(Nat);
+map  empty: Nat -> Row; var k: Nat; eqn empty(k) = row([]);
+proc Holder(rows: Nat -> Row) =
+       sum k, n: Nat . put(k, n) . Holder(rows[k -> row([n])])
+     + sum k: Nat . (items(rows(k)) != []) -> says(k, items(rows(k))) . Holder(rows[k -> row([])])
+     + sum k: Nat . (items(rows(k)) != []) -> asks(k, items(rows(k))) . Holder(rows[k -> row([])])
+     + sum k: Nat . (items(rows(k)) != []) -> near(k, items(rows(k))) . Holder(rows[k -> row([])]);
+     Hearer = sum k: Nat, l: List(Nat) . hears(k, l) . Hearer;
+     Owner = sum k: Nat . owns(k) . sum l: List(Nat) . knows(k, l) . Owner;
+     Far = sum k: Nat, l: List(Nat) . far(k, l) . Far;
+init allow({put, owns, told, answered, passed}, comm({says | hears -> told, asks | knows -> answered, near | far -> passed},
+     allow({put, says, asks, near}, Holder(empty)) || Hearer || Owner || allow({far}, Far)));

@@ -46,6 +46,8 @@ pub struct Asked {
     pub twice: bool,
     /// Whether a value can turn out, when it runs, to be anything, and nobody asked here tells it.
     unsure: bool,
+    /// The same, where those who are asked for hear the value and do not tell it.
+    dares: bool,
     /// The communications that some step of it has: the operator of its scope, and which of its groups.
     pub made: BTreeSet<(usize, usize)>,
     /// A scope and an action that is hidden outside it: a step in which the scope says it more often may not be here.
@@ -165,7 +167,7 @@ pub struct Joins<'s> {
     /// The requests that are being worked out: a scope can hold another of its kind.
     open: BTreeSet<usize>,
     pub stages: Vec<Stage>,
-    memo: BTreeMap<(usize, State), Check<Option<usize>>>,
+    memo: BTreeMap<(usize, State, bool), Check<Option<usize>>>,
     pub indexes: Vec<Index>,
     vars: BTreeMap<(Slot, Sort), Id>,
     /// The scopes that can hold one of their own kind; and in which kinds each scope can be.
@@ -296,15 +298,15 @@ impl<'s> Joins<'s> {
         }
         let k = self.asked.len();
         self.ids.insert(r.clone(), k);
-        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, made: BTreeSet::new(), unsaid: BTreeSet::new() });
+        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, dares: false, made: BTreeSet::new(), unsaid: BTreeSet::new() });
         let all: Vec<Slot> = r.label.iter().enumerate().flat_map(|(t, a)| (0..self.sorts(*a).len()).map(move |j| (t, j))).collect();
         self.asked[k].label = all.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].known = r.known.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].later = r.later.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.open.insert(k);
-        let takes = self.sure.takes;
+        let (takes, dares) = (self.sure.takes, std::mem::take(&mut self.sure.dares));
         let done = self.work_out(k, &r);
-        self.sure.takes = takes;
+        (self.sure.takes, self.sure.dares) = (takes, dares);
         self.open.remove(&k);
         if let Err(m) = &done {
             self.ids.remove(&r);
@@ -346,7 +348,18 @@ impl<'s> Joins<'s> {
     fn begin(&mut self, k: usize, shape: &Shape, s: State) -> Check<()> {
         let acts: BTreeSet<Id> = s.words.iter().map(|w| w.0).collect();
         self.asked[k].twice |= acts.len() < s.words.len();
-        if let Some(b) = self.stage(k, shape, s, true)? {
+        let mut made = self.stage(k, shape, s.clone(), true);
+        // Without the parts not every order is looked for, so that nobody tells the value is not known.
+        if made.as_ref().is_err_and(is_endless) && !self.without.contains("parts") {
+            self.sure.dares = true;
+            let dared = self.stage(k, shape, s, true);
+            self.sure.dares = false;
+            if dared.is_ok() {
+                self.asked[k].dares = true;
+                made = dared;
+            }
+        }
+        if let Some(b) = made? {
             self.asked[k].begins.push(b);
         }
         Ok(())
@@ -356,7 +369,7 @@ impl<'s> Joins<'s> {
         let scope = &self.soup.scopes[self.asked[k].request.scope];
         let mut found = vec![];
         // Nobody else is there to tell a value.
-        self.sure.takes = Takes::Always;
+        (self.sure.takes, self.sure.dares) = (Takes::Always, true);
         for p in &scope.parts {
             match *p {
                 Part::Leaf(l) => {
@@ -368,6 +381,7 @@ impl<'s> Joins<'s> {
                 Part::Scope(n) => found.extend(self.scope(k, n, (&vec![], &BTreeSet::new()), &[], s.clone(), BTreeSet::new())?),
             }
         }
+        self.sure.dares = false;
         let mut alts = vec![];
         for r in found {
             self.asked[k].keyed &= r.keyed;
@@ -386,7 +400,17 @@ impl<'s> Joins<'s> {
     /// The stage that answers this question, or none where nobody ever can.
     fn stage(&mut self, k: usize, shape: &Shape, mut s: State, first: bool) -> Check<Option<usize>> {
         self.forget(k, shape, &mut s)?;
-        let key = (k, s.clone());
+        let dares = self.sure.dares;
+        if dares {
+            // An order in which every value is told goes first.
+            self.sure.dares = false;
+            let made = self.stage(k, shape, s.clone(), first);
+            self.sure.dares = true;
+            if !made.as_ref().is_err_and(is_endless) {
+                return made;
+            }
+        }
+        let key = (k, s.clone(), dares);
         if let Some(done) = self.memo.get(&key).filter(|_| !self.without.contains("sharing")) {
             return done.clone();
         }
@@ -433,8 +457,12 @@ impl<'s> Joins<'s> {
         let mut made = self.make_now(k, shape, s.clone(), first);
         if self.sure.met && made.as_ref().is_err_and(|m| m.what.starts_with(ENDLESS)) {
             self.sure.takes = Takes::Last;
-            made = self.make_now(k, shape, s, first);
+            made = self.make_now(k, shape, s.clone(), first);
             self.asked[k].unsure |= made.is_ok();
+            if self.sure.dares && made.as_ref().is_err_and(is_endless) {
+                self.sure.takes = Takes::Always;
+                made = self.make_now(k, shape, s, first);
+            }
         }
         (self.sure.takes, self.sure.met) = (takes, met);
         made
@@ -953,7 +981,7 @@ impl<'s> Joins<'s> {
         if self.is_dead(asks) {
             return Ok(None);
         }
-        if self.asked[asks].unsure && self.sure.takes == Takes::Never {
+        if self.asked[asks].unsure && self.sure.takes == Takes::Never || self.asked[asks].dares && !self.sure.dares {
             self.sure.met = true;
             return Err(Message::refused(self.soup.scopes[n].span, format!("{ENDLESS}what stands under this operator"), "a partner that tells the value"));
         }
@@ -1018,4 +1046,7 @@ impl State {
     }
 }
 
+fn is_endless(m: &Message) -> bool {
+    m.what.starts_with(ENDLESS)
+}
 pub const ENDLESS: &str = "an unbounded sum over ";
