@@ -40,7 +40,14 @@ of whose names are there and keeps those, `allow` keeps the names that are in on
 bags. Data, conditions and numbers of occurrences are not looked at, so an `output` may
 never happen; an `inner` action is never seen.
 
-Check with `python3 scripts/accept_manifest.py`.
+* `warnings`, only where there are any: each communication that is written in a `comm` around processes that can begin, and that
+  no step of the program ever has. Its place; its actions, and whether a process there says each; what it makes; and operators
+  that are in its way, with what they do not let through. The same is told on the error output, at each compile, and the exit
+  status is 0: mCRL2 gives the model the same meaning, without the communication. Told are only those that no choice of values
+  can bring about: whether data can ever agree is not asked. That a listed operator is in the way is sure; that nothing else is, is not.
+
+Check with `python3 scripts/accept_manifest.py`, and `accept_never.py`, which counts the steps of random compositions out by the
+definition of the operators, and finds the same communications missing.
 
 ## Compiling again
 

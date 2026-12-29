@@ -28,6 +28,11 @@
     "sorts": { "type": "array", "items": { "$ref": "#/$defs/sort" } },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "functions": { "type": "array", "items": { "$ref": "#/$defs/function" } },
+    "warnings": {
+      "description": "Only where there are any. The program is what the model says, and may not be what was meant.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/warning" }
+    },
     "build": { "$ref": "#/$defs/hash" },
     "from": { "$ref": "#/$defs/hash" },
     "outputs": {
@@ -49,6 +54,35 @@
       "required": ["file", "line", "column"],
       "additionalProperties": false,
       "properties": { "file": { "$ref": "#/$defs/path" }, "line": { "type": "integer", "minimum": 1 }, "column": { "type": "integer", "minimum": 1 } }
+    },
+    "warning": {
+      "description": "A communication that is written and that no step ever has. `at`: where it is written. `present`: whether a process under that `comm` says the action. `removed_by`: operators that are in the way, each with the actions, by the names that they have there, that it does not let through; it can be empty.",
+      "type": "object",
+      "required": ["kind", "at", "participants", "result", "removed_by"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "communication-never-happens" },
+        "at": { "$ref": "#/$defs/at" },
+        "participants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["action", "present"],
+            "additionalProperties": false,
+            "properties": { "action": { "type": "string" }, "present": { "type": "boolean" } }
+          }
+        },
+        "result": { "type": "string" },
+        "removed_by": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operator", "at", "actions"],
+            "additionalProperties": false,
+            "properties": { "operator": { "enum": ["allow", "block", "hide", "rename"] }, "at": { "$ref": "#/$defs/at" }, "actions": { "type": "array", "items": { "type": "string" } } }
+          }
+        }
+      }
     },
     "type": {
       "type": "object",

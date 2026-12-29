@@ -24,6 +24,8 @@ pub struct Shape {
     pub free: Vec<Free>,
     /// Of `free`: those before this one are not taken, for they were tried first.
     pub from: usize,
+    /// The communications that it is made with: the operator, and which of its groups.
+    pub made: Vec<(usize, usize)>,
 }
 
 /// Words of one tuple that end up hidden.
@@ -31,6 +33,7 @@ pub struct Shape {
 pub struct Free {
     pub words: Bag,
     pub alone: Vec<(usize, Id)>,
+    pub made: Vec<(usize, usize)>,
 }
 
 impl Shape {
@@ -41,6 +44,7 @@ impl Shape {
         s.tuples.push(f.words[0]);
         s.words.extend(f.words.iter().map(|a| (*a, t)));
         s.alone.extend(f.alone.iter().map(|(k, a)| (*k, *a, t)));
+        s.made.extend(&f.made);
         s
     }
 }
@@ -263,10 +267,10 @@ impl<'s> Wants<'s> {
         // What is called this outside.
         let before = |a: Id| -> Vec<Id> { here.iter().copied().filter(|b| shows(r, *b) == Some(a)).collect() };
         let each: Vec<Vec<Id>> = s.words.iter().map(|w| before(w.0)).collect();
-        let mut free: BTreeSet<Free> = here.iter().filter(|a| r.get(a) == Some(&To::Hidden)).map(|a| Free { words: vec![*a], alone: vec![] }).collect();
+        let mut free: BTreeSet<Free> = here.iter().filter(|a| r.get(a) == Some(&To::Hidden)).map(|a| Free { words: vec![*a], ..Free::default() }).collect();
         for f in &s.free {
             let each: Vec<Vec<Id>> = f.words.iter().map(|a| before(*a)).collect();
-            free.extend(product(&each).into_iter().map(|words| Free { words, alone: f.alone.clone() }));
+            free.extend(product(&each).into_iter().map(|words| Free { words, ..f.clone() }));
         }
         let with = |v: Vec<Id>| Shape { words: v.into_iter().zip(&s.words).map(|(a, w)| (a, w.1)).collect(), free: free.iter().cloned().collect(), ..s.clone() };
         product(&each).into_iter().map(with).collect()
@@ -275,18 +279,18 @@ impl<'s> Wants<'s> {
 
 /// Each word stands alone, or was made by some that met.
 fn apart(s: &Shape, k: usize, groups: &[(Bag, Id)], here: &BTreeSet<Id>, budget: &mut Budget, at: Span, out: &mut Vec<Shape>) -> Check<()> {
-    let of = |a: Id| groups.iter().filter(move |g| g.1 == a && g.0.iter().all(|b| here.contains(b)));
+    let of = |a: Id| groups.iter().enumerate().filter(move |(_, g)| g.1 == a && g.0.iter().all(|b| here.contains(b)));
     let mut free = BTreeSet::new();
     for f in &s.free {
-        let mut ways = vec![Free { words: vec![], alone: f.alone.clone() }];
+        let mut ways = vec![Free { words: vec![], ..f.clone() }];
         for a in &f.words {
             let mut next = vec![];
             for w in &ways {
                 budget.spend(at)?;
                 if here.contains(a) {
-                    next.push(Free { words: [&w.words[..], &[*a]].concat(), alone: [&w.alone[..], &[(k, *a)]].concat() });
+                    next.push(Free { words: [&w.words[..], &[*a]].concat(), alone: [&w.alone[..], &[(k, *a)]].concat(), made: w.made.clone() });
                 }
-                next.extend(of(*a).map(|g| Free { words: [&w.words[..], &g.0].concat(), alone: w.alone.clone() }));
+                next.extend(of(*a).map(|(j, g)| Free { words: [&w.words[..], &g.0].concat(), alone: w.alone.clone(), made: [&w.made[..], &[(k, j)]].concat() }));
             }
             ways = next;
         }
@@ -303,8 +307,9 @@ fn apart(s: &Shape, k: usize, groups: &[(Bag, Id)], here: &BTreeSet<Id>, budget:
                 w.alone.push((k, *a, *t));
                 next.push(w);
             }
-            for g in of(*a) {
+            for (j, g) in of(*a) {
                 let mut w = w.clone();
+                w.made.push((k, j));
                 w.words.extend(g.0.iter().map(|b| (*b, *t)));
                 next.push(w);
             }
@@ -343,18 +348,18 @@ pub fn differ(soup: &Soup, scope: Id, s: &Shape, has_values: impl Fn(usize) -> b
 }
 
 /// One of each, in every way.
-fn product(each: &[Vec<Id>]) -> Vec<Vec<Id>> {
+pub fn product(each: &[Vec<Id>]) -> Vec<Vec<Id>> {
     each.iter().fold(vec![vec![]], |all, one| all.iter().flat_map(|v: &Vec<Id>| one.iter().map(move |a| [&v[..], &[*a]].concat())).collect())
 }
 /// A sorted bag without another; `None` where that is no part of it.
-fn less(bag: &[Id], other: &[Id]) -> Option<Bag> {
+pub fn less(bag: &[Id], other: &[Id]) -> Option<Bag> {
     let mut out = bag.to_vec();
     for a in other {
         out.remove(out.iter().position(|b| b == a)?);
     }
     Some(out)
 }
-fn sorted(mut b: Bag) -> Bag {
+pub fn sorted(mut b: Bag) -> Bag {
     b.sort_unstable();
     b
 }

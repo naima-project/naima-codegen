@@ -2,6 +2,8 @@
 //! out here, and in which order the others are looked for; who is there, is known when the program runs.
 mod emit;
 mod join;
+mod never;
+pub use never::Never;
 mod soup;
 mod sure;
 mod want;
@@ -62,7 +64,9 @@ fn printed(mut core: Core, found: &std::rc::Rc<Found<'_>>, asks: &Asks<'_>) -> C
         }
     }
     let out = [m.types(), m.maps(), m.values(), plan.print(&m), m.locations(true)].concat();
-    Ok((headed(out, Given::Module), super::manifest::facts(&m)))
+    let mut facts = super::manifest::facts(&m);
+    facts.tell(plan.never(), &m);
+    Ok((headed(out, Given::Module), facts))
 }
 
 /// The joint actions that the whole can show, each asked of the outermost scope.

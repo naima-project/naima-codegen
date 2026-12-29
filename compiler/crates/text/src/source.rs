@@ -102,6 +102,8 @@ pub enum Kind {
     Fault,
     /// The text is in the language, and this compiler does not compile it.
     Refused,
+    /// The text is compiled as it is, and may not be what was meant.
+    Warning,
 }
 
 /// What is wrong, where, and a way to write it.
@@ -122,6 +124,10 @@ impl Message {
         Message { kind: Kind::Refused, span, what: what.into(), write: write.into() }
     }
 
+    pub fn warning(span: Span, what: impl Into<String>, write: impl Into<String>) -> Message {
+        Message { kind: Kind::Warning, span, what: what.into(), write: write.into() }
+    }
+
     pub fn show<'a>(&'a self, source: &'a Source) -> Shown<'a> {
         Shown { message: self, source }
     }
@@ -139,6 +145,7 @@ impl fmt::Display for Shown<'_> {
         let kind = match m.kind {
             Kind::Fault => "fault",
             Kind::Refused => "refused",
+            Kind::Warning => "warning",
         };
         writeln!(f, "{}:{line}:{column}: {kind}: {}", s.file(m.span.start).1, m.what)?;
         // The line, cut around the place when it is long, with a mark under the first character.

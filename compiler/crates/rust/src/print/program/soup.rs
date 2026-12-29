@@ -29,9 +29,31 @@ pub enum Oper {
     Comm(Vec<(Vec<Id>, Id)>),
 }
 
+/// What was written: a rule that takes actions away or gives them another name, and which.
+#[derive(Clone)]
+pub struct Written {
+    pub rule: &'static str,
+    pub span: Span,
+    pub takes: BTreeSet<Id>,
+}
+/// A communication as it was written, and which of the groups of its operator are its: one for each sorts that it can have.
+pub struct Meeting {
+    pub from: Vec<String>,
+    pub to: String,
+    pub span: Span,
+    pub groups: Vec<usize>,
+}
+/// Where an operator comes from: the rules that it is, the outermost first; and what meets in a `comm`.
+pub struct Origin {
+    pub rules: Vec<Written>,
+    pub meetings: Vec<Meeting>,
+}
+
 /// The outermost operator first; the last one is no relabelling, for that is done in the parts already.
 pub struct Scope {
     pub ops: Vec<Oper>,
+    /// Of each operator.
+    pub origins: Vec<Origin>,
     pub parts: BTreeSet<Part>,
     pub span: Span,
     /// Whether there is never more than one.
@@ -48,6 +70,10 @@ pub enum Part {
 pub struct Leaf {
     pub scope: Id,
     pub relabel: Relabel,
+    /// The rules that `relabel` is made of, the outermost first.
+    pub rules: Vec<Written>,
+    /// The words of its steps before `relabel`, also of those that it blocks.
+    pub bare: BTreeSet<Vec<Id>>,
     pub name: String,
     pub span: Span,
     /// Of the first place: which of the arguments each of its variables is.
@@ -95,6 +121,8 @@ pub struct Soup {
     pub root: Id,
     /// By action: the first one with the same name.
     pub name: Vec<Id>,
+    /// By action: how it is written.
+    pub acts: Vec<String>,
 }
 
 type Env = Vec<(Id, E)>;
@@ -123,14 +151,16 @@ struct Maker<'c> {
     todo: Vec<(Id, Id)>,
     /// The compositions that are being opened: one that comes back with no action between has no end.
     over: Vec<Id>,
+    /// The rules around what is planted now that no operator of its scope is made of.
+    around: Vec<Written>,
     /// Keeps every process alive whose address is a key above.
     kept: Vec<Rc<Proc>>,
 }
 
 pub fn soup(core: &mut Core, init: &Rc<Proc>) -> Check<Soup> {
     let name = (0..core.acts.len()).map(|a| core.acts.iter().position(|b| b.name == core.acts[a].name).unwrap_or(a)).collect();
-    let root = Scope { ops: vec![], parts: BTreeSet::new(), span: init.span, one: true };
-    let mut m = Maker { core, name, scopes: vec![root], leaves: vec![], of_scope: BTreeMap::new(), of_leaf: BTreeMap::new(), bodies: BTreeMap::new(), todo: vec![], over: vec![], kept: vec![] };
+    let root = Scope { ops: vec![], origins: vec![], parts: BTreeSet::new(), span: init.span, one: true };
+    let mut m = Maker { core, name, scopes: vec![root], leaves: vec![], of_scope: BTreeMap::new(), of_leaf: BTreeMap::new(), bodies: BTreeMap::new(), todo: vec![], over: vec![], around: vec![], kept: vec![] };
     let mut begins = m.plant(init, 0, &Relabel::new(), &vec![])?;
     while let Some((leaf, proc)) = m.todo.pop() {
         m.offers(leaf, proc)?;
@@ -144,7 +174,7 @@ pub fn soup(core: &mut Core, init: &Rc<Proc>) -> Check<Soup> {
             begins = *inner;
         }
     }
-    let mut soup = Soup { scopes: m.scopes, leaves: m.leaves, begins, root, name: m.name };
+    let mut soup = Soup { scopes: m.scopes, leaves: m.leaves, begins, root, name: m.name, acts: m.core.acts.iter().map(|a| a.name.clone()).collect() };
     soup.count();
     Ok(soup)
 }
@@ -211,7 +241,7 @@ impl Maker<'_> {
         self.scopes[scope].parts.insert(Part::Leaf(k));
         let proc = self.core.procs.len();
         self.core.procs.push(ProcDef { name: name.into(), span: body.span, params, body: body.clone(), says: None, told: vec![] });
-        self.leaves.push(Leaf { scope, relabel: relabel.clone(), name: name.into(), span: body.span, begins: vec![], places: vec![], offers: vec![], most: None });
+        self.leaves.push(Leaf { scope, relabel: relabel.clone(), rules: self.around.clone(), bare: BTreeSet::new(), name: name.into(), span: body.span, begins: vec![], places: vec![], offers: vec![], most: None });
         self.todo.push((k, proc));
         k
     }
@@ -226,23 +256,43 @@ impl Maker<'_> {
         }
         // Relabellings that follow one another are one.
         let (mut ops, mut last) = (vec![], around.clone());
+        let (mut origins, mut near) = (vec![], self.around.clone());
         for (rule, span) in rules {
-            let op = match rule {
-                Rule::Allow(bags) => Oper::Allow(bags.iter().map(|b| self.bag(b)).collect()),
-                Rule::Comm(groups) => Oper::Comm(self.groups(groups, span)?),
-                _ => {
+            let written = |rule, takes| Written { rule, span, takes };
+            let (op, origin) = match rule {
+                Rule::Allow(bags) => {
+                    let origin = Origin { rules: vec![written("allow", BTreeSet::new())], meetings: vec![] };
+                    (Oper::Allow(bags.iter().map(|b| self.bag(b)).collect()), origin)
+                }
+                Rule::Comm(groups) => {
+                    let (groups, meetings) = self.groups(groups, span)?;
+                    (Oper::Comm(groups), Origin { rules: vec![written("comm", BTreeSet::new())], meetings })
+                }
+                Rule::Block(_) | Rule::Hide(_) | Rule::Rename(_) => {
                     let one = self.relabel(rule, span)?;
+                    let name = match rule {
+                        Rule::Block(_) => "block",
+                        Rule::Hide(_) => "hide",
+                        _ => "rename",
+                    };
+                    near.push(written(name, one.keys().copied().collect()));
                     last = then(&one, &last);
                     continue;
                 }
             };
             if !last.is_empty() {
                 ops.push(Oper::Relabel(std::mem::take(&mut last)));
+                origins.push(Origin { rules: std::mem::take(&mut near), meetings: vec![] });
             }
+            near.clear();
             ops.push(op);
+            origins.push(origin);
         }
         if ops.is_empty() {
-            return self.plant(body, scope, &last, env);
+            let outer = std::mem::replace(&mut self.around, near);
+            let made = self.plant(body, scope, &last, env);
+            self.around = outer;
+            return made;
         }
         let key = (Rc::as_ptr(p), around.clone());
         let known = self.of_scope.get(&key).copied();
@@ -250,10 +300,13 @@ impl Maker<'_> {
         if known.is_none() {
             self.kept.push(p.clone());
             self.of_scope.insert(key, k);
-            self.scopes.push(Scope { ops, parts: BTreeSet::new(), span: p.span, one: false });
+            self.scopes.push(Scope { ops, origins, parts: BTreeSet::new(), span: p.span, one: false });
         }
         self.scopes[scope].parts.insert(Part::Scope(k));
-        Ok(Plant::Scope(k, Box::new(self.plant(body, k, &last, env)?)))
+        let outer = std::mem::replace(&mut self.around, near);
+        let inner = self.plant(body, k, &last, env);
+        self.around = outer;
+        Ok(Plant::Scope(k, Box::new(inner?)))
     }
 
     /// A name that no action has stands in no label, so it is left out.
@@ -287,21 +340,23 @@ impl Maker<'_> {
         }
         Ok(out)
     }
-    fn groups(&self, groups: &[(Vec<String>, String)], span: Span) -> Check<Vec<(Vec<Id>, Id)>> {
-        let (mut out, mut used) = (vec![], BTreeSet::new());
-        for (from, to) in groups {
+    fn groups(&self, groups: &[(Vec<String>, String, Span)], span: Span) -> Check<(Vec<(Vec<Id>, Id)>, Vec<Meeting>)> {
+        let (mut out, mut used, mut meetings) = (vec![], BTreeSet::new(), vec![]);
+        for (from, to, at) in groups {
+            let first = out.len();
             if from.iter().collect::<BTreeSet<_>>().into_iter().any(|a| !used.insert(a)) {
                 return Err(Message::refused(span, "an action that meets others in two ways", "each action on the left of one `->`"));
             }
-            for first in self.named(&from[0]).collect::<Vec<_>>() {
-                let all: Option<Vec<Id>> = from.iter().map(|n| self.alike(n, first, span).ok()).collect();
+            for one in self.named(&from[0]).collect::<Vec<_>>() {
+                let all: Option<Vec<Id>> = from.iter().map(|n| self.alike(n, one, span).ok()).collect();
                 if let Some(mut all) = all {
                     all.sort_unstable();
-                    out.push((all, self.alike(to, first, span)?));
+                    out.push((all, self.alike(to, one, span)?));
                 }
             }
+            meetings.push(Meeting { from: from.clone(), to: to.clone(), span: *at, groups: (first..out.len()).collect() });
         }
-        Ok(out)
+        Ok((out, meetings))
     }
 
     // Leaves.
@@ -320,6 +375,8 @@ impl Maker<'_> {
             return Err(Message::refused(self.leaves[k].span, "a variable with no value at the beginning", "a parameter, or a `sum`"));
         };
         let relabel = self.leaves[k].relabel.clone();
+        self.leaves[k].bare = found.iter().map(|o| super::want::sorted(o.actions.iter().map(|a| a.0).collect())).collect();
+        self.around.clone_from(&self.leaves[k].rules);
         let mut offers = vec![];
         for o in found {
             offers.extend(self.offer(o, k, &places, &whole, &relabel)?);

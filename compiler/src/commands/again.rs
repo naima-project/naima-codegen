@@ -8,6 +8,9 @@ use std::time::Duration;
 /// Which compiler this is: see `build.rs`.
 const BUILD: &str = env!("COMPILER_BUILD");
 
+/// A name of the outermost object: nothing else has it at this depth.
+const WARNS: &str = "\n  \"warnings\": [";
+
 const SEAL: &str = ",\n  \"seal\": \"";
 
 /// One hash for all that the outputs depend on. `asked` holds the flags, `sources` each file read with its hash.
@@ -28,12 +31,12 @@ pub fn sealed(manifest: &str, from: &str, outputs: &[(&str, String)]) -> String 
     format!("{body}{SEAL}{seal}\"\n}}\n")
 }
 
-/// Whether the folder holds, untouched, what a compile from `from` wrote: the manifest and each of `names`.
+/// Whether the folder holds, untouched, what a compile from `from` wrote, with no warning: the manifest and each of `names`.
 pub fn fresh(folder: &Path, from: &str, names: &[&str]) -> bool {
     let Ok(manifest) = std::fs::read_to_string(folder.join("manifest.json")) else { return false };
     let Some((body, seal)) = manifest.rsplit_once(SEAL) else { return false };
     let found: io::Result<Vec<_>> = names.iter().map(|n| Ok((*n, sha256(&std::fs::read(folder.join(n))?)))).collect();
-    seal == format!("{}\"\n}}\n", sha256(body.as_bytes())) && found.is_ok_and(|f| body.ends_with(&record(from, &f)))
+    !body.contains(WARNS) && seal == format!("{}\"\n}}\n", sha256(body.as_bytes())) && found.is_ok_and(|f| body.ends_with(&record(from, &f)))
 }
 
 /// Puts each text in its file and says which files changed: all of them, or, with an error, none. A file that holds its

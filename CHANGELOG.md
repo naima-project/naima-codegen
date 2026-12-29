@@ -24,6 +24,10 @@ the program with `Endless`, also when there was nobody to meet. A round of the c
 goes on with them in the next also when another kind of step came after them; it could leave them out for good. An interrupted
 comparison with mCRL2 ends the tools that it started.
 
+`compiler rust --program` warns of each communication that is written in a `comm` and that no step ever has: where it is, who says its
+actions, and which `allow`, `block`, `hide` or `rename` is in the way. The program is made all the same, and is the same. The
+manifest has them in `warnings`, a field that is there only when there are any.
+
 ### A compiler of whole mCRL2 programs, beside the generator
 
 `compiler/` is a tool of its own, in Rust, with no dependency on the generator, which is unchanged: no file outside `compiler/`

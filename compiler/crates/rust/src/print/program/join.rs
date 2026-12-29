@@ -44,6 +44,8 @@ pub struct Asked {
     pub twice: bool,
     /// Whether a value can turn out, when it runs, to be anything, and nobody asked here tells it.
     unsure: bool,
+    /// The communications that some step of it has: the operator of its scope, and which of its groups.
+    pub made: BTreeSet<(usize, usize)>,
 }
 
 pub struct Stage {
@@ -189,6 +191,8 @@ struct State {
     /// Which of the shapes this is of, and from where on hidden words are taken.
     shape: usize,
     from: usize,
+    /// The communications that made its words: see `Asked::made`.
+    made: BTreeSet<(usize, usize)>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -285,7 +289,7 @@ impl<'s> Joins<'s> {
         }
         let k = self.asked.len();
         self.ids.insert(r.clone(), k);
-        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false });
+        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, made: BTreeSet::new() });
         let all: Vec<Slot> = r.label.iter().enumerate().flat_map(|(t, a)| (0..self.sorts(*a).len()).map(move |j| (t, j))).collect();
         self.asked[k].label = all.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].known = r.known.iter().map(|s| self.slot_var(&r.label, *s)).collect();
@@ -312,7 +316,7 @@ impl<'s> Joins<'s> {
         for (n, shape) in shapes.into_iter().enumerate() {
             let first = |s: &Shape| State {
                 words: s.words.clone(), tuples: s.tuples.clone(), alone: s.alone.clone(), todo: (0..s.words.len()).collect(), half: vec![], is_told: false, known: r.known.clone(), home: r.home,
-                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from,
+                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from, made: s.made.iter().copied().collect(),
             };
             if !shape.words.is_empty() {
                 self.begin(k, &shape, first(&shape))?;
@@ -586,6 +590,7 @@ impl<'s> Joins<'s> {
                 let scope = self.asked[k].request.scope;
                 let Some(differ) = differ(self.soup, scope, &done, |t| !self.sorts(r.next.tuples[t]).is_empty()) else { continue };
                 let tuples = r.next.tuples.clone();
+                self.asked[k].made.extend(&r.next.made);
                 Go::Done(differ.into_iter().map(|same| self.are_not(&tuples, &same)).collect())
             } else {
                 match self.stage(k, shape, r.next, false)? {
@@ -943,6 +948,7 @@ impl<'s> Joins<'s> {
                     next.tuples.push(f.words[0]);
                     next.words.extend(f.words.iter().map(|b| (*b, t)));
                     next.alone.extend(f.alone.iter().map(|(k, b)| (*k, *b, t)));
+                    next.made.extend(&f.made);
                     let own = n + f.words.iter().position(|b| b == a).expect("it is one of them");
                     next.todo.extend((n..next.words.len()).filter(|v| *v != own));
                     more.push(([&share[..], &[own]].concat(), next));
