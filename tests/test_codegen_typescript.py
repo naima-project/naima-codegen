@@ -102,7 +102,7 @@ class _Example:
 
         rnd = random.Random(seed)
         gen = Gen(self.types, self.py, seed + 1)
-        insts = {p.stem: p.read_text() for p in (self.root / "model" / "instances").glob("*.mcrl2")}
+        insts = {p.stem: p.read_text(encoding="utf-8") for p in (self.root / "model" / "instances").glob("*.mcrl2")}
         ids = self.proj.cfg.systems["ids"]
         out = []
         for group in self.groups:
@@ -147,7 +147,7 @@ class Modules(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="naima-ts-") as d:
             mini = Path(d) / "mini.ts"
-            mini.write_text(tsback.emit(_mini(), None, "mini")["mini.ts"])
+            mini.write_text(tsback.emit(_mini(), None, "mini")["mini.ts"], encoding="utf-8")
             mods = [mini] + [p for n in EXAMPLES for p in (_example(n).plain, _example(n).svelte)]
             r = ts.check(*mods)
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-3000:])
@@ -165,7 +165,7 @@ class Modules(unittest.TestCase):
     def test_the_plain_module_imports_nothing_and_the_svelte_module_only_it(self):
         for n in EXAMPLES:
             e = _example(n)
-            plain, svelte = e.plain.read_text(), e.svelte.read_text()
+            plain, svelte = e.plain.read_text(encoding="utf-8"), e.svelte.read_text(encoding="utf-8")
             self.assertEqual(re.findall(r"(?m)^\s*import\b.*", plain), [])
             self.assertEqual(set(re.findall(r'(?m)^import .* from "([^"]+)";', svelte)), {"./%s.ts" % e.module})
             self.assertNotIn("$state", plain)
@@ -180,7 +180,7 @@ class Modules(unittest.TestCase):
 
         for n in EXAMPLES:
             e = _example(n)
-            svelte, cn = e.svelte.read_text(), class_name(e.module)
+            svelte, cn = e.svelte.read_text(encoding="utf-8"), class_name(e.module)
             self.assertIn("export interface %sOutputs {" % cn, svelte, n)
             self.assertIn("constructor(config: Config, outputs: %sOutputs) {" % cn, svelte, n)
             self.assertRegex(svelte, r"/\*\* @deprecated [^\n]*\*/\nexport type %sPort = %sOutputs;" % (cn, cn), n)
@@ -224,7 +224,7 @@ class _Maps:
                          "points": None if pts is None else [ts.py2ts(p, t.resolve(m.sort[2])[1][0], t) for _, p in pts]})
         with tempfile.TemporaryDirectory(prefix="naima-ts-") as d:
             mod = Path(d) / "m.ts"
-            mod.write_text(tsback.emit(self.model, None, "m")["m.ts"])
+            mod.write_text(tsback.emit(self.model, None, "m")["m.ts"], encoding="utf-8")
             lines = ts.run_json("maps.ts", data, mod).splitlines()
         self.assertEqual(len(lines), len(self.cases))
         for (m, pyargs, pts, rsort, n, first), line in zip(self.cases, lines):
@@ -260,24 +260,24 @@ def _refined_lts(e: _Example, config: dict, ids: dict, d: Path) -> Path:
     from naima_codegen.refine import matching, refine
     from naima_codegen.systems import IdBounds, finite_ids
 
-    core = (e.root / "model" / "core.mcrl2").read_text()
-    suffix = refine(core, read_policy((e.root / "model" / "policy.toml").read_text())[0]).init_suffix
-    text, _ = finite_ids((e.gen / "model" / "core-refined.mcrl2").read_text(),
+    core = (e.root / "model" / "core.mcrl2").read_text(encoding="utf-8")
+    suffix = refine(core, read_policy((e.root / "model" / "policy.toml").read_text(encoding="utf-8"))[0]).init_suffix
+    text, _ = finite_ids((e.gen / "model" / "core-refined.mcrl2").read_text(encoding="utf-8"),
                          [(s, p, ids[s]) for s, p, _, _ in IdBounds(e.model.config.id_sorts, e.proj.cfg.systems["ids"]).sorts])
-    env = (e.root / "model" / "env.mcrl2").read_text()
+    env = (e.root / "model" / "env.mcrl2").read_text(encoding="utf-8")
     k = env.index("proc CoreStart")
     start = env[k:env.index(";", k) + 1]
     c = start.index("Core(")
     end = matching(start, c + 4)
     start = start[:end - 1] + suffix + start[end - 1:]
     cfg = [p.name for p in e.model.params if p.role == "config"]
-    (d / "m.mcrl2").write_text(text + "\n" + start + "\n\ninit CoreStart(%s);\n" % ", ".join(_mcrl2_value(config[n]) for n in cfg))
+    (d / "m.mcrl2").write_text(text + "\n" + start + "\n\ninit CoreStart(%s);\n" % ", ".join(_mcrl2_value(config[n]) for n in cfg), encoding="utf-8")
     for cmd in (["mcrl22lps", "-q", "m.mcrl2", "m.lps"], ["lps2lts", "-q", "m.lps", "raw.aut"]):
-        r = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             raise AssertionError(r.stderr[-2000:])
-    lines = (d / "raw.aut").read_text().splitlines()
-    (d / "model.aut").write_text("\n".join(lines[:1] + [unbind_ids(x, e.model, e.proj.cfg.systems["ids"]) for x in lines[1:]]) + "\n")
+    lines = (d / "raw.aut").read_text(encoding="utf-8").splitlines()
+    (d / "model.aut").write_text("\n".join(lines[:1] + [unbind_ids(x, e.model, e.proj.cfg.systems["ids"]) for x in lines[1:]]) + "\n", encoding="utf-8")
     return d / "model.aut"
 
 
@@ -369,7 +369,7 @@ def _py_lts(e: _Example, config: dict, ids: dict, out: Path):
                         m._refresh(c)
                         edges.append('(%d,"%s",%d)' % (i, _py_label(a, args, e), ident(c)))
         i += 1
-    out.write_text("\n".join(["des (0,%d,%d)" % (len(edges), len(index))] + edges) + "\n")
+    out.write_text("\n".join(["des (0,%d,%d)" % (len(edges), len(index))] + edges) + "\n", encoding="utf-8")
     return len(index)
 
 
@@ -389,12 +389,12 @@ class StateSpace(unittest.TestCase):
             with tempfile.TemporaryDirectory(prefix="naima-lts-") as d:
                 d = Path(d)
                 model = _refined_lts(e, config, ids, d)
-                (d / "config.json").write_text(json.dumps(config))
-                (d / "domains.json").write_text(json.dumps({"ids": ids, "ints": [0, 3]}))
+                (d / "config.json").write_text(json.dumps(config), encoding="utf-8")
+                (d / "domains.json").write_text(json.dumps({"ids": ids, "ints": [0, 3]}), encoding="utf-8")
                 got = json.loads(ts.run("explore.ts", e.plain, d / "config.json", d / "domains.json", d / "ts.aut"))
                 n_py = _py_lts(e, config, ids, d / "py.aut")
                 for aut in ("ts.aut", "py.aut"):
-                    r = subprocess.run(["ltscompare", "-q", "-ebisim", aut, "model.aut"], cwd=d, capture_output=True, text=True)
+                    r = subprocess.run(["ltscompare", "-q", "-ebisim", aut, "model.aut"], cwd=d, capture_output=True, text=True, encoding="utf-8")
                     self.assertEqual(r.stdout.strip(), "true", "%s %r %r: %s against the refined Core: %s"
                                      % (name, config, ids, aut, r.stdout + r.stderr[-2000:]))
                 self.assertEqual(n_py, got["states"])

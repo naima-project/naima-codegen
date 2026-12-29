@@ -1,0 +1,17 @@
+% core.mcrl2 -- a lock whose clients only report to it: two inputs and no output.
+% A model with no output has an empty policy order.
+
+sort Client = struct c1 | c2 | c3;
+sort Phase = struct IDLE | WAITING | HOLDING;
+
+act  c_ask, c_release: Client;
+
+proc Core(phase: Client -> Phase, free: Bool) =
+%@input
+    sum c: Client . (phase(c) == IDLE) ->
+      c_ask(c) . Core(phase = phase[c -> WAITING])
+%@input
+  + sum c: Client . (phase(c) == WAITING) ->
+      c_release(c) . Core(phase = phase[c -> IDLE], free = true)
+%@observers
+  + delta;

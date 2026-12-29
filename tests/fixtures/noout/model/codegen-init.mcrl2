@@ -1,0 +1,2 @@
+% codegen-init.mcrl2 -- every client idle, the lock free.
+init Core(lambda c: Client . IDLE, true);

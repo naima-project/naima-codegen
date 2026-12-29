@@ -47,7 +47,7 @@ def _load(src: str):
 
 def _mini():
     d = FIX / "mini"
-    return check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), (d / "lps.aterm").read_text(), [])
+    return check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), (d / "lps.aterm").read_text(encoding="utf-8"), [])
 
 
 class MiniAcceptor(unittest.TestCase):
@@ -145,13 +145,13 @@ def _cargo(d: Path, lib: str, main: str | None = None, name: str = "cases") -> s
 
     (d / "src").mkdir()
     extra = '\n[[bin]]\nname = "%s"\npath = "src/main.rs"\n' % name if main is not None else ""
-    (d / "Cargo.toml").write_text(rustback.cargo_toml(CRATE, False) + extra + "\n[workspace]\n")
-    (d / "src" / "lib.rs").write_text(lib)
+    (d / "Cargo.toml").write_text(rustback.cargo_toml(CRATE, False) + extra + "\n[workspace]\n", encoding="utf-8")
+    (d / "src" / "lib.rs").write_text(lib, encoding="utf-8")
     if main is not None:
-        (d / "src" / "main.rs").write_text(main)
+        (d / "src" / "main.rs").write_text(main, encoding="utf-8")
     shutil.copyfile(ROOT / "rust-toolchain.toml", d / "rust-toolchain.toml")
     cmd = ["cargo", "run", "--quiet", "--offline", "--bin", name] if main is not None else ["cargo", "clippy", "--offline", "--quiet"]
-    return subprocess.run(cmd, cwd=d, capture_output=True, text=True, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
+    return subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
 
 
 class _Maps:
@@ -263,7 +263,7 @@ def _cases_and_mcrl2(model, mod, types, root, per_map):
             cases.append((m, [b for _, b in args], pts, rsort, len(terms), first))
     from naima_codegen.project import load
 
-    spec = load(root).path(load(root).m("core.mcrl2")).read_text()
+    spec = load(root).path(load(root).m("core.mcrl2")).read_text(encoding="utf-8")
     # One state with a choice of every labelled value: linear to linearise.
     spec += "\nact %s;\ninit %s;\n" % (
         "; ".join("%s: Nat # %s" % (n, sort_text(s)) for n, s in acts.values()), " + ".join(seq))
@@ -471,11 +471,11 @@ def _group_walks(model, types, group, example=EXAMPLE, config=_w_config):
         p = Path(d)
         shutil.copyfile(example / "generated" / "model" / "systems" / ("%s-model.mcrl2" % group), p / "m.mcrl2")
         for cmd in (["mcrl22lps", "--lin-method=regular", "-n", "m.mcrl2", "m.lps"], ["lps2lts", "--max=200000", "m.lps", "m.aut"]):
-            r = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+            r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
                 raise AssertionError(r.stderr[-2000:])
         edges: dict = {}
-        for line in (p / "m.aut").read_text().splitlines()[1:]:
+        for line in (p / "m.aut").read_text(encoding="utf-8").splitlines()[1:]:
             mm = re.match(r'\((\d+),"(.*)",(\d+)\)$', line.strip())
             edges.setdefault(int(mm.group(1)), []).append((mm.group(2), int(mm.group(3))))
     inputs = sorted((a for a in model.actions if a.kind == "input"), key=lambda a: a.label)
@@ -494,7 +494,7 @@ def _group_walks(model, types, group, example=EXAMPLE, config=_w_config):
             e = _entry(unbind_ids(lbl, model, load(example).cfg.systems["ids"]), inputs, outputs, types)
             if e is not None:
                 entries.append(e)
-        text = (example / "model" / "instances" / ("%s.mcrl2" % inst)).read_text()
+        text = (example / "model" / "instances" / ("%s.mcrl2" % inst)).read_text(encoding="utf-8")
         walks.append((inst, config(text), entries))
     return walks
 
@@ -549,15 +549,15 @@ def _labels(spec: str) -> list:
     """The values printed by `o<k>(i, value)` transitions, by i (lps2lts)."""
     with tempfile.TemporaryDirectory() as d:
         p = Path(d)
-        (p / "m.mcrl2").write_text(spec)
-        r = subprocess.run(["mcrl22lps", "--lin-method=regular", "-n", "m.mcrl2", "m.lps"], cwd=d, capture_output=True, text=True)
+        (p / "m.mcrl2").write_text(spec, encoding="utf-8")
+        r = subprocess.run(["mcrl22lps", "--lin-method=regular", "-n", "m.mcrl2", "m.lps"], cwd=d, capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             raise AssertionError(r.stderr[-2000:])
-        r = subprocess.run(["lps2lts", "m.lps", "m.aut"], cwd=d, capture_output=True, text=True)
+        r = subprocess.run(["lps2lts", "m.lps", "m.aut"], cwd=d, capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             raise AssertionError(r.stderr[-2000:])
         out = {}
-        for line in (p / "m.aut").read_text().splitlines()[1:]:
+        for line in (p / "m.aut").read_text(encoding="utf-8").splitlines()[1:]:
             m = re.match(r'\(\s*\d+\s*,\s*"o\d+\((\d+),\s*(.*)\)"\s*,\s*\d+\s*\)$', line.strip())
             if m is None and "Terminate" in line:
                 continue

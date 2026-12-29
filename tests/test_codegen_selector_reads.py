@@ -26,7 +26,7 @@ class SelectorReads(unittest.TestCase):
             proj = Path(d) / "proj"
             shutil.copytree(FIXTURE, proj)
             r = subprocess.run([sys.executable, "-B", "-m", "naima_codegen", "generate", "--project", str(proj)],
-                               capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+                               capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, PYTHONPATH=str(ROOT)))
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             self.assertNotIn("G10", r.stdout + r.stderr)
 

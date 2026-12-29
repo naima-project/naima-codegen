@@ -35,7 +35,7 @@ PIN = "202607.0"
 
 
 def _read(p: Path) -> str:
-    return gzip.decompress(p.read_bytes()).decode() if p.suffix == ".gz" else p.read_text()
+    return gzip.decompress(p.read_bytes()).decode() if p.suffix == ".gz" else p.read_text(encoding="utf-8")
 
 
 def _pinned() -> bool:
@@ -57,7 +57,7 @@ def _make_module():
 
 def _codes(d: Path, aterm_text: str) -> set:
     try:
-        check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), aterm_text, read_catalogue(d / "catalogue"))
+        check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), aterm_text, read_catalogue(d / "catalogue"))
     except GeneratorError as e:
         return e.codes
     return set()
@@ -79,9 +79,9 @@ class FakeTools:
 def _root_with(core: str, init: str, toml: str) -> str:
     d = tempfile.mkdtemp(prefix="naima-codegen-test-")
     (Path(d) / "model").mkdir()
-    (Path(d) / "model" / "core.mcrl2").write_text(core)
-    (Path(d) / "model" / "codegen-init.mcrl2").write_text(init)
-    (Path(d) / "model" / "codegen.toml").write_text(toml)
+    (Path(d) / "model" / "core.mcrl2").write_text(core, encoding="utf-8")
+    (Path(d) / "model" / "codegen-init.mcrl2").write_text(init, encoding="utf-8")
+    (Path(d) / "model" / "codegen.toml").write_text(toml, encoding="utf-8")
     return d
 
 
@@ -142,8 +142,8 @@ class Accepted(unittest.TestCase):
     def test_mini_is_accepted_and_matches_its_snapshot(self):
         d = FIX / "mini"
         a = _read(d / "lps.aterm")
-        model = check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), a, [])
-        self.assertEqual(render_lps(model.lps) + render_refusals(None), (d / "expected.txt").read_text())
+        model = check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), a, [])
+        self.assertEqual(render_lps(model.lps) + render_refusals(None), (d / "expected.txt").read_text(encoding="utf-8"))
         self.assertEqual(model.summand_kind["c_submit"], "input")
         self.assertEqual(model.summand_kind["c_finish#3"], "output")
         self.assertEqual([p.role for p in model.params],
@@ -152,7 +152,7 @@ class Accepted(unittest.TestCase):
 
     def test_walks_and_function_sorted_maps(self):
         d = FIX / "mini"
-        model = check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), _read(d / "lps.aterm"), [])
+        model = check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), _read(d / "lps.aterm"), [])
         self.assertEqual(sorted(model.walks), ["anyBusy", "bump"])
         bump, any_busy = model.walks["bump"], model.walks["anyBusy"]
         self.assertEqual((bump.pos, bump.op, bump.ret_pos, bump.overlays), (1, None, 0, []))
@@ -166,19 +166,19 @@ class Accepted(unittest.TestCase):
         # c_start(job(x, uses(x))): x is bound by projecting job's first field (§3.5.5);
         # c_halt(y) carries the union Why (§3.5.7).
         d = FIX / "mini"
-        model = check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), _read(d / "lps.aterm"), [])
+        model = check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), _read(d / "lps.aterm"), [])
         self.assertEqual(model.summand_kind["c_start"], "output")
         self.assertEqual(model.summand_kind["c_halt"], "input")
 
     def test_init_is_computed_from_the_configuration(self):
         d = FIX / "mini"
-        model = check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), _read(d / "lps.aterm"), [])
+        model = check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), _read(d / "lps.aterm"), [])
         self.assertEqual(sorted(model.inits), ["slots"])
         self.assertEqual(model.inits["slots"].name, "gen_init_slots")
 
     def test_a_catalogue_entry_copied_verbatim_is_accepted(self):
         d = FIX / "cases" / "ok-catalogue"
-        model = check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), _read(d / "lps.aterm"),
+        model = check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), _read(d / "lps.aterm"),
                       read_catalogue(d / "catalogue"))
         self.assertEqual(model.catalogue_entries, ["capacity"])
         self.assertEqual([m.name for m in model.catalogue_maps], ["cap"])
@@ -188,7 +188,7 @@ class Example(unittest.TestCase):
     """The golden test: the example model's parsed form and its refusals (none)."""
 
     def _texts(self):
-        return (EXAMPLE / "model" / "core.mcrl2").read_text(), (EXAMPLE / "codegen.toml").read_text()
+        return (EXAMPLE / "model" / "core.mcrl2").read_text(encoding="utf-8"), (EXAMPLE / "codegen.toml").read_text(encoding="utf-8")
 
     def test_example_matches_its_snapshot(self):
         a = _read(FIX / "jobqueue" / "lps.aterm")
@@ -197,7 +197,7 @@ class Example(unittest.TestCase):
             check(*self._texts(), a, [])
         except GeneratorError as e:
             err = e
-        self.assertEqual(render_lps(read_lps(a)) + render_refusals(err), (FIX / "jobqueue" / "expected.txt").read_text())
+        self.assertEqual(render_lps(read_lps(a)) + render_refusals(err), (FIX / "jobqueue" / "expected.txt").read_text(encoding="utf-8"))
 
     def test_example_is_read_whole(self):
         lps = read_lps(_read(FIX / "jobqueue" / "lps.aterm"))
@@ -220,7 +220,7 @@ class Example(unittest.TestCase):
         lps = read_lps(_read(FIX / "jobqueue" / "lps.aterm"))
         from naima_codegen.config import read_config
 
-        cfg, _ = read_config((EXAMPLE / "codegen.toml").read_text())
+        cfg, _ = read_config((EXAMPLE / "codegen.toml").read_text(encoding="utf-8"))
         rep = _Report()
         walks, fun_maps = _check_maps(lps, cfg, [m for m in lps.maps if not m.name.startswith("gen_init_")], rep)
         self.assertEqual(rep.items, [])
@@ -234,7 +234,7 @@ class Projects(unittest.TestCase):
         d = Path(tempfile.mkdtemp(prefix="naima-codegen-project-"))
         self.addCleanup(shutil.rmtree, d, True)
         (d / where).parent.mkdir(parents=True, exist_ok=True)
-        (d / where).write_text('mcrl2_version = "202607.0"\n' + toml)
+        (d / where).write_text('mcrl2_version = "202607.0"\n' + toml, encoding="utf-8")
         return d
 
     def test_the_defaults(self):
@@ -261,7 +261,7 @@ class Projects(unittest.TestCase):
     def test_one_declaration_only(self):
         d = self._project("")
         (d / "model").mkdir()
-        (d / "model" / "codegen.toml").write_text("")
+        (d / "model" / "codegen.toml").write_text("", encoding="utf-8")
         with self.assertRaises(GeneratorError) as cm:
             load(d)
         self.assertEqual(cm.exception.codes, {"G6"})
@@ -272,7 +272,7 @@ class Projects(unittest.TestCase):
         from naima_codegen import outputs
 
         d = FIX / "mini"
-        root = Path(_root_with((d / "core.mcrl2").read_text(), (d / "codegen-init.mcrl2").read_text(), (d / "codegen.toml").read_text()))
+        root = Path(_root_with((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen-init.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8")))
         self.addCleanup(shutil.rmtree, root, True)
         proj = load(root)
         model = run(proj, FakeTools(PIN, _read(d / "lps.aterm")))
@@ -301,7 +301,7 @@ class Refusals(unittest.TestCase):
     def test_every_case_gives_exactly_its_code(self):
         seen = set()
         for d in sorted((FIX / "cases").iterdir()):
-            want = (d / "expect").read_text().strip()
+            want = (d / "expect").read_text(encoding="utf-8").strip()
             if want == "G2":
                 continue
             # A case mcrl22lps refuses (§3.5.8) is judged from its source with mini's LPS.
@@ -309,7 +309,7 @@ class Refusals(unittest.TestCase):
             with self.subTest(case=d.name):
                 got = set()
                 try:
-                    check((d / "core.mcrl2").read_text(), (d / "codegen.toml").read_text(), a, read_catalogue(d / "catalogue"))
+                    check((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"), a, read_catalogue(d / "catalogue"))
                 except GeneratorError as e:
                     got = e.codes
                     for diag in e.diagnostics:
@@ -320,7 +320,7 @@ class Refusals(unittest.TestCase):
 
     def test_g1_toolset_version_differs_from_the_pin(self):
         d = FIX / "mini"
-        root = _root_with((d / "core.mcrl2").read_text(), (d / "codegen-init.mcrl2").read_text(), (d / "codegen.toml").read_text())
+        root = _root_with((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen-init.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"))
         try:
             for version, words in (("201808.0", "201808.0"), (None, "not installed")):
                 with self.assertRaises(GeneratorError) as cm:
@@ -336,7 +336,7 @@ class Refusals(unittest.TestCase):
         if not _pinned():
             self.skipTest("the pinned mCRL2 toolset %s is not installed" % PIN)
         d = FIX / "cases" / "g2-type-error"
-        root = _root_with((d / "core.mcrl2").read_text(), (d / "codegen-init.mcrl2").read_text(), (d / "codegen.toml").read_text())
+        root = _root_with((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen-init.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"))
         try:
             with self.assertRaises(GeneratorError) as cm:
                 run(root)
@@ -353,7 +353,7 @@ class Refusals(unittest.TestCase):
                 raise AssertionError("linearised")
 
         d = FIX / "cases" / "g4-sum-variable-shadows-parameter"
-        root = _root_with((d / "core.mcrl2").read_text(), (d / "codegen-init.mcrl2").read_text(), (d / "codegen.toml").read_text())
+        root = _root_with((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen-init.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"))
         try:
             with self.assertRaises(GeneratorError) as cm:
                 run(root, NoLinearise(PIN))
@@ -363,7 +363,7 @@ class Refusals(unittest.TestCase):
             shutil.rmtree(root)
 
     def test_every_front_end_code_has_a_case(self):
-        cases = {(d / "expect").read_text().strip() for d in (FIX / "cases").iterdir()} - {""}
+        cases = {(d / "expect").read_text(encoding="utf-8").strip() for d in (FIX / "cases").iterdir()} - {""}
         # G1 has its own test above; G9 and G13, the policy's, are test_codegen_stepper.Policy's;
         # G10 is the construction's, G11 (the catalogue's layout limit) is not implemented yet
         # (G8's case is §3.4.8's in-place rule; its cost classes are not implemented yet).
@@ -385,14 +385,14 @@ class WithTheToolset(unittest.TestCase):
                 rel = p.relative_to(t)
                 if rel.parts[0] == "cases" and rel.parts[1] in make.UNSTABLE and p.name == "lps.aterm":
                     d = FIX / rel.parent
-                    self.assertEqual(_codes(d, p.read_text()), _codes(d, (FIX / rel).read_text()), str(rel))
+                    self.assertEqual(_codes(d, p.read_text(encoding="utf-8")), _codes(d, (FIX / rel).read_text(encoding="utf-8")), str(rel))
                 else:
-                    self.assertEqual(p.read_text(), (FIX / rel).read_text(), str(rel))
+                    self.assertEqual(p.read_text(encoding="utf-8"), (FIX / rel).read_text(encoding="utf-8"), str(rel))
         self.assertEqual(make.example_lps(), _read(FIX / "jobqueue" / "lps.aterm"))
 
     def test_mini_through_the_toolset_is_accepted(self):
         d = FIX / "mini"
-        root = _root_with((d / "core.mcrl2").read_text(), (d / "codegen-init.mcrl2").read_text(), (d / "codegen.toml").read_text())
+        root = _root_with((d / "core.mcrl2").read_text(encoding="utf-8"), (d / "codegen-init.mcrl2").read_text(encoding="utf-8"), (d / "codegen.toml").read_text(encoding="utf-8"))
         try:
             self.assertEqual([s.name for s in run(root).lps.summands], [s.name for s in read_lps(_read(d / "lps.aterm")).summands])
         finally:
@@ -406,18 +406,18 @@ class WithTheToolset(unittest.TestCase):
         cmd = [sys.executable, "-m", "naima_codegen"]
         self.assertEqual(subprocess.run(cmd + ["generate", "--nope"], capture_output=True, cwd=ROOT).returncode, 2)
         self.assertEqual(subprocess.run(cmd + ["nope"], capture_output=True, cwd=ROOT).returncode, 2)
-        r = subprocess.run(cmd + ["generate", "--front-end", "--project", str(EXAMPLE)], capture_output=True, text=True, cwd=ROOT)
+        r = subprocess.run(cmd + ["generate", "--front-end", "--project", str(EXAMPLE)], capture_output=True, text=True, encoding="utf-8", cwd=ROOT)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("6 summands (3 input, 3 output)", r.stdout)
         r = subprocess.run([sys.executable, "-m", "naima_codegen", "generate", "--front-end"], cwd=EXAMPLE,
-                           env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True)
+                           env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_generated_is_what_the_generator_writes(self):
         # §3.15.3: each example's generated/ is regenerated byte for byte from its committed inputs.
         for ex in (EXAMPLE, ROOT / "examples" / "form", ROOT / "examples" / "waits"):
             cmd = [sys.executable, "-m", "naima_codegen", "generate", "--check", "--project", str(ex)]
-            r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=ROOT)
             self.assertEqual(r.returncode, 0, r.stderr)
 
 
@@ -431,7 +431,7 @@ class Headers(unittest.TestCase):
                  for f in sorted((ex / "generated").rglob("*")) if f.is_file() and f.name != "MANIFEST.json"]
         self.assertTrue(files)
         for f in files:
-            text, head = f.read_text(), block(prefix[f.suffix])
+            text, head = f.read_text(encoding="utf-8"), block(prefix[f.suffix])
             with self.subTest(f=str(f.relative_to(ROOT))):
                 if f.name.endswith("-model.mcrl2"):  # the plain Core in a system: the system's own header only
                     self.assertTrue(text.startswith("% GENERATED by naima-codegen"))

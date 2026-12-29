@@ -17,7 +17,7 @@ def run(env_extra: dict) -> subprocess.CompletedProcess:
         cmd = ["cmd.exe", "/c", str(ROOT / "naima-codegen.cmd"), "--version"]
     else:
         cmd = [str(ROOT / "naima-codegen"), "--version"]
-    return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=600)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=600)
 
 
 class Launcher(unittest.TestCase):
@@ -33,7 +33,7 @@ class Launcher(unittest.TestCase):
         self.assertTrue(r.stdout.startswith("naima-codegen "), r.stdout)
         py = subprocess.run(
             ["uv", "run", "--project", str(ROOT), "--no-dev", "--frozen", "--quiet", "python", "-c", "import sys; print(sys.version_info[:2])"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8",
         )
         self.assertEqual(py.stdout.strip(), "(3, 13)")
 

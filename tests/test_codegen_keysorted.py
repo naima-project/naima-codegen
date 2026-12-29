@@ -154,16 +154,16 @@ class EndToEnd(unittest.TestCase):
         proj = cls.dir / "proj"
         shutil.copytree(FIXTURE, proj)
         r = subprocess.run([sys.executable, "-m", "naima_codegen", "generate", "--project", str(proj)],
-                           capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+                           capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, PYTHONPATH=str(ROOT)))
         if r.returncode:
             raise AssertionError(r.stdout[-2000:] + r.stderr[-2000:])
         crate = proj / "generated" / "rust" / "keyqueue"
-        cls.lib = (crate / "src" / "lib.rs").read_text()
+        cls.lib = (crate / "src" / "lib.rs").read_text(encoding="utf-8")
         d = cls.dir / "main"
         (d / "src").mkdir(parents=True)
         (d / "Cargo.toml").write_text('[package]\nname = "kq-main"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
-                                      '[dependencies]\nkeyqueue = { path = "%s" }\n\n[workspace]\n' % crate)
-        (d / "src" / "main.rs").write_text(MAIN)
+                                      '[dependencies]\nkeyqueue = { path = "%s" }\n\n[workspace]\n' % crate, encoding="utf-8")
+        (d / "src" / "main.rs").write_text(MAIN, encoding="utf-8")
         shutil.copyfile(ROOT / "rust-toolchain.toml", d / "rust-toolchain.toml")
         cls.env = dict(os.environ, CARGO_TARGET_DIR=os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target" / "codegen-tests")))
 
@@ -173,7 +173,7 @@ class EndToEnd(unittest.TestCase):
 
     def run_main(self, args, release, stdin=None):
         cmd = ["cargo", "run", "--quiet", "--offline"] + (["--release"] if release else []) + ["--"] + args
-        r = subprocess.run(cmd, cwd=self.dir / "main", input=stdin, capture_output=True, text=True, env=self.env)
+        r = subprocess.run(cmd, cwd=self.dir / "main", input=stdin, capture_output=True, text=True, encoding="utf-8", env=self.env)
         if r.returncode:
             raise AssertionError(r.stderr[-4000:])
         return r.stdout

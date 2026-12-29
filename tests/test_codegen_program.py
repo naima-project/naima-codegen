@@ -23,7 +23,7 @@ PARTS = """proc Producer(k: Nat) = put(k) . Producer((k + 1) mod %d);
 
 def check(*argv):
     return subprocess.run([sys.executable, "-B", "-m", "naima_codegen", "check-program", *map(str, argv)],
-                          cwd=ROOT, capture_output=True, text=True, timeout=900)
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=900)
 
 
 class Usage(unittest.TestCase):
@@ -44,8 +44,8 @@ class Program(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             at = Path(folder)
             for name, n in (("three", 3), ("four", 4)):
-                (at / f"{name}.parts.mcrl2").write_text(PARTS % (n, n))
-                (at / f"{name}.mcrl2").write_text(BUFFER % f"{name}.parts.mcrl2")
+                (at / f"{name}.parts.mcrl2").write_text(PARTS % (n, n), encoding="utf-8")
+                (at / f"{name}.mcrl2").write_text(BUFFER % f"{name}.parts.mcrl2", encoding="utf-8")
             r = check(at / "three.mcrl2")
             self.assertEqual((r.returncode, r.stdout.split(",")[0]), (0, "three.mcrl2: same"), r.stdout + r.stderr)
             r = check("--against", at / "four.mcrl2", at / "three.mcrl2")

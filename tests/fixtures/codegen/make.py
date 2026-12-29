@@ -132,7 +132,7 @@ def _edit(text: str, edits: list) -> str:
 def case_files(name: str) -> dict:
     """The files of a case: core, init, toml texts and the catalogue entries."""
     _, edits = CASES[name]
-    base = {k: (HERE / "mini" / f).read_text() for k, f in (("core", "core.mcrl2"), ("init", "codegen-init.mcrl2"), ("toml", "codegen.toml"))}
+    base = {k: (HERE / "mini" / f).read_text(encoding="utf-8") for k, f in (("core", "core.mcrl2"), ("init", "codegen-init.mcrl2"), ("toml", "codegen.toml"))}
     out = {k: _edit(v, edits.get(k, [])) for k, v in base.items()}
     out["catalogue"] = edits.get("catalogue", {})
     return out
@@ -153,41 +153,41 @@ def linearise(core: str, init: str, toml: str) -> str | None:
 
     with tempfile.TemporaryDirectory() as d:
         p = Path(d)
-        (p / "m.mcrl2").write_text(linearisation_input(core, init, toml))
+        (p / "m.mcrl2").write_text(linearisation_input(core, init, toml), encoding="utf-8")
         r = subprocess.run(LINEARISE + ["m.mcrl2", "m.lps"], cwd=d, capture_output=True)
         if r.returncode != 0:
             return None
         subprocess.run(PRETTY + ["m.lps", "m.aterm"], cwd=d, check=True, capture_output=True)
-        return (p / "m.aterm").read_text()
+        return (p / "m.aterm").read_text(encoding="utf-8")
 
 
 def example_lps() -> str | None:
-    return linearise(*((EXAMPLE / f).read_text() for f in EXAMPLE_FILES))
+    return linearise(*((EXAMPLE / f).read_text(encoding="utf-8") for f in EXAMPLE_FILES))
 
 
 def build(out: Path) -> None:
     """Write every generated fixture file under out (a copy of this directory's layout)."""
     (out / "mini").mkdir(parents=True, exist_ok=True)
     mini = HERE / "mini"
-    mc, mi, mt = ((mini / f).read_text() for f in ("core.mcrl2", "codegen-init.mcrl2", "codegen.toml"))
-    (out / "mini" / "lps.aterm").write_text(linearise(mc, mi, mt))
+    mc, mi, mt = ((mini / f).read_text(encoding="utf-8") for f in ("core.mcrl2", "codegen-init.mcrl2", "codegen.toml"))
+    (out / "mini" / "lps.aterm").write_text(linearise(mc, mi, mt), encoding="utf-8")
     for name, (codes, _) in sorted(CASES.items()):
         d = out / "cases" / name
         d.mkdir(parents=True, exist_ok=True)
         f = case_files(name)
-        (d / "core.mcrl2").write_text(f["core"])
-        (d / "codegen-init.mcrl2").write_text(f["init"])
-        (d / "codegen.toml").write_text(f["toml"])
-        (d / "expect").write_text(codes + "\n")
+        (d / "core.mcrl2").write_text(f["core"], encoding="utf-8")
+        (d / "codegen-init.mcrl2").write_text(f["init"], encoding="utf-8")
+        (d / "codegen.toml").write_text(f["toml"], encoding="utf-8")
+        (d / "expect").write_text(codes + "\n", encoding="utf-8")
         for entry, text in sorted(f["catalogue"].items()):
             (d / "catalogue" / entry).mkdir(parents=True, exist_ok=True)
-            (d / "catalogue" / entry / "reference.mcrl2").write_text(text)
+            (d / "catalogue" / entry / "reference.mcrl2").write_text(text, encoding="utf-8")
         own = linearisation_input(f["core"], f["init"], f["toml"]) != linearisation_input(mc, mi, mt)
         if own and name not in UNLINEARISABLE:
             a = linearise(f["core"], f["init"], f["toml"])
             if a is None:
                 raise SystemExit("case %s: mcrl22lps refused it" % name)
-            (d / "lps.aterm").write_text(a)
+            (d / "lps.aterm").write_text(a, encoding="utf-8")
 
 
 def snapshots() -> None:
@@ -198,13 +198,13 @@ def snapshots() -> None:
 
     for d, src, toml in ((HERE / "mini", HERE / "mini" / "core.mcrl2", HERE / "mini" / "codegen.toml"),
                          (HERE / "jobqueue", EXAMPLE / EXAMPLE_FILES[0], EXAMPLE / EXAMPLE_FILES[2])):
-        aterm = (d / "lps.aterm").read_text()
+        aterm = (d / "lps.aterm").read_text(encoding="utf-8")
         err = None
         try:
-            check(src.read_text(), toml.read_text(), aterm, [])
+            check(src.read_text(encoding="utf-8"), toml.read_text(encoding="utf-8"), aterm, [])
         except GeneratorError as e:
             err = e
-        (d / "expected.txt").write_text(render_lps(read_lps(aterm)) + render_refusals(err))
+        (d / "expected.txt").write_text(render_lps(read_lps(aterm)) + render_refusals(err), encoding="utf-8")
 
 
 def main(argv: list) -> int:
@@ -221,7 +221,7 @@ def main(argv: list) -> int:
     a = example_lps()
     if a is None:
         raise SystemExit("jobqueue: mcrl22lps refused it")
-    (ex / "lps.aterm").write_text(a)
+    (ex / "lps.aterm").write_text(a, encoding="utf-8")
     if "--snapshots" in argv:
         snapshots()
     return 0

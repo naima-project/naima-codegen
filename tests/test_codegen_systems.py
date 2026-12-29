@@ -32,7 +32,7 @@ PIN = "202607.0"
 def _linearises(test, text: str, d: Path, name: str) -> Path:
     src, lps = d / (name + ".mcrl2"), d / (name + ".lps")
     src.write_text(text, encoding="utf-8")
-    p = subprocess.run(["mcrl22lps", str(src), str(lps)], capture_output=True, text=True)
+    p = subprocess.run(["mcrl22lps", str(src), str(lps)], capture_output=True, text=True, encoding="utf-8")
     test.assertEqual(p.returncode, 0, "%s does not linearise: %s" % (name, p.stderr.strip()[:400]))
     return lps
 
@@ -106,7 +106,7 @@ class Systems(unittest.TestCase):
         for kind in ("model", "refined", "probe"):
             lps = _linearises(self, (gen / "systems" / ("small-%s.mcrl2" % kind)).read_text(encoding="utf-8"), root, kind)
         p = subprocess.run(["lps2pbes", "-f", str(gen / "probe.mcf"), str(lps), str(root / "probe.pbes")],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, "probe.mcf does not type-check on the probe system: " + p.stderr[:400])
         return gen
 

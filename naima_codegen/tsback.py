@@ -1266,7 +1266,7 @@ def _plain(model, st, module: str) -> str:
             rows.append("  | { readonly type: %s%s }" % (
                 _q(camel(a.label)), "".join("; readonly %s: %s" % (f, em.ts_type(s)) for f, s in zip(fs, a.sorts))))
         return ["", "/** %s */" % kind, "export type %s =" % ("Event" if side is inputs else "Action")] + (
-            rows or ["  never"])
+            rows or ["  { readonly type: never }"])
     lines += ["", "// ---- events, actions and entries (docs/spec.md §3.8.10)"]
     lines += union(inputs, "An event: one per input label, named after the label without c_, fields from args.")
     lines[-1] += ";"
@@ -1549,7 +1549,7 @@ def _emit_stepper(em: Emitter, model, st, inputs, outputs) -> list:
     # One list of each: the step, the output loop and the transition table all read these.
     lines += ["", "const _INS: [string, V, V][] = ["]
     lines += ["  [%s, _match_s%d, _fire_s%d]," % (_q(camel(a.label)), k, k) for s, a, k in table_in]
-    lines += ["];", "", "const _OUTS = [%s];" % ", ".join("_out%d" % j for j in range(len(st.outputs))), "",
+    lines += ["];", "", "const _OUTS%s = [%s];" % ("" if st.outputs else ": ((s: V, out: Action[]) => boolean)[]", ", ".join("_out%d" % j for j in range(len(st.outputs)))), "",
               "const _STEP: Record<string, [V, V][]> = {};", "for (const [type, match, fire] of _INS) (_STEP[type] ??= []).push([match, fire]);"]
     # The state's encoding, for comparing the backends.
     lines += ["", "/** Every parameter's value, encoded as entries are: equal in every backend for equal states. */",

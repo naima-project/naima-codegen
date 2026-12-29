@@ -41,16 +41,16 @@ def _app_project(dst: Path, example: str, with_loop: bool = True) -> Path:
     src = ROOT / "examples" / example
     shutil.rmtree(dst / "model", ignore_errors=True)
     shutil.copytree(src / "model", dst / "model")
-    toml = (src / "codegen.toml").read_text()
+    toml = (src / "codegen.toml").read_text(encoding="utf-8")
     toml = re.sub(r"^\[project\]\n(?:.*\n)*?(?=\n|\[)", "", toml, count=1, flags=re.M)
     head = 'backends = ["rust"]\nrust_crate = "model"\n' + ('rust_loop = "app_loop"\n' if with_loop else "")
-    (dst / "codegen.toml").write_text(toml.replace("[widths]", "[project]\n" + head + "\n[widths]", 1))
+    (dst / "codegen.toml").write_text(toml.replace("[widths]", "[project]\n" + head + "\n[widths]", 1), encoding="utf-8")
     return dst
 
 
 def _cargo(app: Path, *args: str, target: Path) -> subprocess.CompletedProcess:
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
-    return subprocess.run([CARGO, *args], cwd=app, capture_output=True, text=True, env=env, timeout=900)
+    return subprocess.run([CARGO, *args], cwd=app, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900)
 
 
 FORM_MAIN = '''
@@ -102,8 +102,8 @@ def _write_app(project: Path, main: str) -> Path:
     (app / "src").mkdir(parents=True, exist_ok=True)
     (app / "Cargo.toml").write_text(
         '[package]\nname = "app"\nversion = "0.0.0"\nedition = "2024"\n\n'
-        '[dependencies]\napp_loop = { path = "../generated/rust/app_loop" }\n\n[workspace]\n')
-    (app / "src" / "main.rs").write_text(main)
+        '[dependencies]\napp_loop = { path = "../generated/rust/app_loop" }\n\n[workspace]\n', encoding="utf-8")
+    (app / "src" / "main.rs").write_text(main, encoding="utf-8")
     return app
 
 
@@ -115,7 +115,7 @@ class Loop(unittest.TestCase):
             for ex in ("form", "jobqueue"):
                 (Path(d) / ex).mkdir()
                 texts.add(_files(_app_project(Path(d) / ex, ex))["rust/app_loop/src/event_loop.rs"])
-        texts.add((ROOT / "examples" / "scheduler" / "generated" / "rust" / "scheduler_loop" / "src" / "event_loop.rs").read_text())
+        texts.add((ROOT / "examples" / "scheduler" / "generated" / "rust" / "scheduler_loop" / "src" / "event_loop.rs").read_text(encoding="utf-8"))
         self.assertEqual(len(texts), 1)
 
     def test_the_stepper_is_the_same_with_and_without_the_loop(self):
@@ -142,8 +142,8 @@ class Loop(unittest.TestCase):
                                             ("jobqueue", JOBS_MAIN, "start 0\nretry 0\nstart 0\ngive up 0\n")):
                 _app_project(project, example)
                 self.assertEqual(subprocess.run([sys.executable, "-m", "naima_codegen", "generate", "--project", str(project)],
-                                                cwd=ROOT, capture_output=True, text=True).returncode, 0)
-                loop[example] = (project / "generated/rust/app_loop/src/event_loop.rs").read_text()
+                                                cwd=ROOT, capture_output=True, text=True, encoding="utf-8").returncode, 0)
+                loop[example] = (project / "generated/rust/app_loop/src/event_loop.rs").read_text(encoding="utf-8")
                 app = _write_app(project, main)
                 r = _cargo(app, "run", "--quiet", target=target)
                 self.assertEqual((r.returncode, r.stdout), (0, expected), r.stderr[-2000:])
@@ -157,7 +157,7 @@ def _holds(model: Path, formula: Path, work: Path) -> bool:
         return find(name)
 
     def sh(*cmd):
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=900)
         assert r.returncode == 0, (cmd[0], r.stderr[-500:])
         return r.stdout
     lps, lts, pbes = work / (model.stem + ".lps"), work / (model.stem + ".lts"), work / "p.pbes"

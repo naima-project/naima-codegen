@@ -27,11 +27,11 @@ def c_start(reads: int) -> tuple:
     """The c_start summand of the refined Core when its condition reads j `reads`
     times more, its selection the three-case choice: (the summand's text, the
     occurrences of j in its source)."""
-    core = (EXAMPLE / "model" / "core.mcrl2").read_text()
+    core = (EXAMPLE / "model" / "core.mcrl2").read_text(encoding="utf-8")
     more = "".join(" && st(j) != QUEUED" if k % 2 else " && tries(j) < 1000" for k in range(reads))
     assert COND in core
     edited = core.replace(COND, "(j in Q && slots > 0%s) ->\n      c_start(j)" % more)
-    policy = (EXAMPLE / "model" / "policy.toml").read_text()
+    policy = (EXAMPLE / "model" / "policy.toml").read_text(encoding="utf-8")
     chosen = policy.replace('j = { term = "least(Q)", when = "Q != {}" }',
                             'j = { term = "%s", when = "Q != {}" }' % CHOICE)
     assert chosen != policy

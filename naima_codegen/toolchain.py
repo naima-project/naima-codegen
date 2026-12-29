@@ -30,7 +30,7 @@ class Toolchain:
         exe = shutil.which("mcrl22lps")
         if exe is None:
             return None
-        p = subprocess.run([exe, "--version"], capture_output=True, text=True)
+        p = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         m = _VERSION.search(p.stdout + p.stderr)
         return m.group(1) if m else None
 
@@ -40,7 +40,7 @@ class Toolchain:
             src, lps, out = Path(d, "input.mcrl2"), Path(d, "input.lps"), Path(d, "input.aterm")
             src.write_text(text, encoding="utf-8")
             for cmd in (LINEARISE + [str(src), str(lps)], PRETTY + [str(lps), str(out)]):
-                p = subprocess.run(cmd, capture_output=True, text=True)
+                p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
                 if p.returncode != 0:
                     msg = (p.stderr or p.stdout).strip().replace(d + "/", "")
                     raise GeneratorError([Diagnostic("G2", name, cmd[0], "§3.2.2", "%s failed: %s" % (cmd[0], msg))])
