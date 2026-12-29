@@ -9,6 +9,8 @@ checked too, and with it the difference between an end and a deadlock.
     program_against_mcrl2.py [NAME ...]           the models in tests/program
     program_against_mcrl2.py --random N --seed S  random models, a difference is shrunk
     program_against_mcrl2.py --mutants            a broken compiler must be noticed
+    program_against_mcrl2.py --file FILE [--spec SPEC]  a model from anywhere, with its includes; exits 0 when the steps are
+                                                  the same, 1 when they are not, 2 when this cannot be told
 
 `NAME.mcrl2` is what is compiled. Where mCRL2 cannot linearise it (a process that
 creates others), `NAME.spec.mcrl2` says the same with all members there from the
@@ -555,6 +557,27 @@ def kept(names=()):
         spec = path.with_suffix("").with_suffix(".spec.mcrl2")
         cases.append(Case(path.stem, path.read_text(), spec.read_text() if spec.exists() else None))
     return cases
+
+
+def whole(path, met=None):
+    """A model with the files that it includes, each at the first place that asks for it, as the compiler reads them."""
+    met = set() if met is None else met
+    met.add(path.resolve())
+    out = []
+    for line in path.read_text().splitlines():
+        words = line.split()
+        if words[:1] != ["%include"] or len(words) < 2:
+            out.append(line)
+        elif (path.parent / words[1]).resolve() not in met:
+            out.append(whole(path.parent / words[1], met))
+    return "\n".join(out) + "\n"
+
+
+def check_file(compiler, path, spec, bound, tmp):
+    case = Case(path.stem, whole(path), whole(spec) if spec else None)
+    compare(compiler, [case], bound, tmp)
+    print(f"{path.name}: {case.verdict}" + (f", {case.states} states" + notes([case]) if case.verdict == "same" else f"\n{case.detail[:2000]}"))
+    return 0 if case.verdict == "same" else 1 if case.verdict in ("different", "failed") else 2
 
 
 def notes(cases):
@@ -1160,6 +1183,8 @@ def main():
     parser.add_argument("--without", action="append", default=[], metavar="OPTIMISATION", help="see PROGRAM.md; refusals are then no failure")
     parser.add_argument("--max-states", type=int, default=20000)
     parser.add_argument("--keep", type=Path, help="leave the generated files in this new directory")
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--spec", type=Path, help="with --file: the model that mCRL2 reads, where it cannot linearise FILE")
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     WITHOUT.extend(options.without)
@@ -1168,6 +1193,8 @@ def main():
         tmp = options.keep or Path(temporary)
         tmp.mkdir(parents=True, exist_ok=True)
         tmp = tmp.resolve()
+        if options.file:
+            sys.exit(check_file(compiler, options.file, options.spec, options.max_states, tmp))
         if options.mutants:
             bad = check_mutants(options.names, options.max_states, tmp)
         elif options.random:

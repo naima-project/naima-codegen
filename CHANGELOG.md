@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### `check-program`: a compiled program against mCRL2
+
+`naima-codegen check-program MODEL` compiles a whole mCRL2 program with the compiler of `compiler/` and compares its steps with
+those that mCRL2 gives, up to independent silent steps. `tests/test_codegen_program.py` shows that a model agrees, that another
+does not agree with it, and that what cannot be told is said so. The generated code of a project does not change; the manifest's
+hash of the generator's command line does, so a project runs `generate` once.
+
 ### A compiler of whole mCRL2 programs, beside the generator
 
 `compiler/` is a tool of its own, in Rust, with no dependency on the generator, which is unchanged: no file outside `compiler/`
