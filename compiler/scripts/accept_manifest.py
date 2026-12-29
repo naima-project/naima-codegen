@@ -158,6 +158,63 @@ fn main() {{
 """
 
 
+NEVER = """act a, b, c, d;
+proc P = a . P; Q = b . Q; R = c . R;
+init allow({d}, comm({a|b|c -> d}, P || allow({b, c}, Q || R)));
+"""
+
+
+def warns(compiler, tmp):
+    """What is told of communications that no step has: compiled all the same, and told again when nothing changed."""
+    def told(name, text, **more):
+        folder = tmp / name
+        folder.mkdir(parents=True)
+        for file, body in {"main.mcrl2": text, **more}.items():
+            (folder / file).write_text(body)
+        runs = [run([compiler, "rust", "--program", folder / "main.mcrl2", folder / "out"], capture_output=True, text=True) for _ in range(2)]
+        assert [r.returncode for r in runs] == [0, 0] and runs[0].stderr == runs[1].stderr, (name, runs)
+        assert runs[1].stdout.count("same ") == 2, (name, runs[1].stdout)
+        manifest = json.loads((folder / "out/manifest.json").read_text())
+        validate(manifest, SCHEMA)
+        found = manifest.get("warnings", [])
+        assert len(found) == runs[0].stderr.count(": warning: ") and "warnings" in manifest or runs[0].stderr == "", (name, runs[0].stderr)
+        return found, runs[0].stderr, (folder / "out/program.rs").read_bytes()
+
+    def place(line, column, file="main.mcrl2"):
+        return {"file": file, "line": line, "column": column}
+
+    def people(**present):
+        return [{"action": a, "present": is_there} for a, is_there in present.items()]
+
+    found, text, code = told("never", NEVER)
+    assert found == [{"kind": "communication-never-happens", "at": place(3, 23), "participants": people(a=True, b=True, c=True), "result": "d",
+                      "removed_by": [{"operator": "allow", "at": place(3, 41), "actions": ["b", "c"]}]}], found
+    assert text.startswith("main.mcrl2:3:23: warning: no step ever has the communication `a|b|c -> d`: the `allow` at main.mcrl2:3:41 does not let `b|c` through\n"), text
+    # With what was missing there is nothing to tell.
+    assert told("happens", NEVER.replace("{b, c}", "{b, c, b|c}"))[:2] == ([], "")
+    # What it makes does not leave.
+    found, text, _ = told("outside", NEVER.replace("{b, c}", "{b|c}").replace("allow({d}", "allow({a}"))
+    assert [r["operator"] for r in found[0]["removed_by"]] == ["allow"] and found[0]["removed_by"][0] == {"operator": "allow", "at": place(3, 6), "actions": ["d"]}, found
+    # One that nobody says, and one that a `block` takes away.
+    found, text, _ = told("nobody", NEVER.replace("Q || R", "Q"))
+    assert [p["present"] for p in found[0]["participants"]] == [True, True, False] and found[0]["removed_by"] == [] and "nobody says `c`" in text, (found, text)
+    found, text, _ = told("blocked", NEVER.replace("allow({b, c}, ", "block({b}, "))
+    assert found[0]["removed_by"] == [{"operator": "block", "at": place(3, 41), "actions": ["b"]}] and not found[0]["participants"][1]["present"], found
+    # A hidden one happens, also in one step with something that is seen.
+    assert told("hidden", "act a, b, c, x;\nproc P = (a|x) . P; Q = b . Q;\ninit allow({x}, hide({c}, comm({a|b -> c}, P || Q)));\n")[:2] == ([], "")
+    # Processes that never begin are no news: neither those that nobody names, nor those after a step that nobody can take.
+    apart = "allow({d}, comm({a|b -> d}, P || P))"
+    assert told("unnamed", f"act a, b, d;\nproc P = a . P; N = {apart};\ninit P;\n")[:2] == ([], "")
+    found, _, _ = told("after", f"act a, b, d, e, f, g;\nproc P = a . P; Q = e . {apart};\ninit allow({{g}}, comm({{e|f -> g}}, Q || P));\n")
+    assert [w["result"] for w in found] == ["g"], found
+    # In two places, and in one of them it happens.
+    both = "act a, b, d, n, s: Nat;\nproc A(k: Nat) = a(k) . A(k); B(k: Nat) = b(k) . B(k);\n     Two(l: Bool) = comm({a|b -> d}, A(1) || (l -> B(1) <> A(2)));\n"
+    assert told("twice", both + "init allow({d}, Two(true) || Two(false));\n")[:2] == ([], "")
+    # In an included file.
+    found, text, _ = told("included", "%include more\ninit All;\n", more=NEVER.replace("init", "     All ="))
+    assert found[0]["at"] == place(3, 29, "more") and found[0]["removed_by"][0]["at"]["file"] == "more" and text.startswith("more:3:29: warning"), (found, text)
+
+
 def main(tmp):
     under_test.cargo_build(ROOT / "rt")
     compiler = under_test.compiler()
@@ -228,6 +285,7 @@ def main(tmp):
     for bad in ["nocolon", "a:B", "a:b@1", "record:b"]:
         out = generate(tmp / "bad" / str(len(bad)), {"main.mcrl2": "act a; init a;"}, "--wit", bad, refuse=True)
         assert "--wit" in out, out
+    warns(compiler, tmp / "warns")
     # A refusal leaves the previous output as it is.
     folder = tmp / "kept"
     before = generate(folder, {"main.mcrl2": "act a; init a;"})
@@ -235,7 +293,7 @@ def main(tmp):
     assert result.returncode > 0 and {p.name: p.read_bytes() for p in (folder / "out").iterdir()} == before
 
     checked = "WIT accepted by wasm-tools" if wasm_tools else "WIT NOT checked: no wasm-tools (see compiler/WIT.md)"
-    print(f"manifest: 4 models, schema, same bytes, consumers compiled and run; {checked}")
+    print(f"manifest: 4 models, schema, warnings, same bytes, consumers compiled and run; {checked}")
 
 
 if __name__ == "__main__":

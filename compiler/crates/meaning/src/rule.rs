@@ -21,7 +21,7 @@ pub fn allowed(rule: &Rule, words: &mut Words) -> bool {
         }
         Rule::Comm(v) => {
             let mut made: Words = vec![];
-            while let Some((at, to)) = v.iter().find_map(|(from, to)| meet(words, from).map(|at| (at, to))) {
+            while let Some((at, to)) = v.iter().find_map(|(from, to, _)| meet(words, from).map(|at| (at, to))) {
                 made.push((to.clone(), words[at[0]].1.clone()));
                 let mut places = 0..;
                 words.retain(|_| places.next().is_some_and(|k| !at.contains(&k)));

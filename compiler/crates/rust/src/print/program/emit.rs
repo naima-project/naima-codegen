@@ -3,6 +3,7 @@
 //! puts it in its place.
 use super::super::{body::{bare, Body}, list_of, name::Scope, Module};
 use super::join::{Alt, Asked, Go, Half, Index, Stage, Turn, Who};
+use super::never::{never, Never};
 use super::soup::{After, Leaf, Offer, Plant, Soup};
 use crate::low::{Do, Meet, Waits};
 use core_lang::tree::*;
@@ -246,6 +247,12 @@ impl<'s> Plan<'s> {
         let mut met = Met::default();
         roots.iter().map(|r| r.asks).chain(questions.iter().map(|q| q.asks)).for_each(|k| met.ask(k, &asked, &stages));
         Plan { soup, homes, asked, stages, indexes, roots, questions, met, fates: RefCell::default() }
+    }
+
+    /// The communications of the model that no step has.
+    pub fn never(&self) -> Vec<Never> {
+        let used = self.met.asked.iter().flat_map(|k| self.asked[*k].made.iter().map(|(i, g)| (self.asked[*k].request.scope, *i, *g))).collect();
+        never(self.soup, &used, &self.met.offers)
     }
 
     /// Whether a process at this place can ever have a share in something.

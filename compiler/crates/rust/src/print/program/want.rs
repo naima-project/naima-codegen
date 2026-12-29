@@ -24,6 +24,8 @@ pub struct Shape {
     pub free: Vec<Free>,
     /// Of `free`: those before this one are not taken, for they were tried first.
     pub from: usize,
+    /// The communications that it is made with: the operator, and which of its groups.
+    pub made: Vec<(usize, usize)>,
 }
 
 /// Words of one tuple that end up hidden.
@@ -31,6 +33,7 @@ pub struct Shape {
 pub struct Free {
     pub words: Bag,
     pub alone: Vec<(usize, Id)>,
+    pub made: Vec<(usize, usize)>,
 }
 
 impl Shape {
@@ -41,6 +44,7 @@ impl Shape {
         s.tuples.push(f.words[0]);
         s.words.extend(f.words.iter().map(|a| (*a, t)));
         s.alone.extend(f.alone.iter().map(|(k, a)| (*k, *a, t)));
+        s.made.extend(&f.made);
         s
     }
 }
@@ -184,6 +188,54 @@ impl<'s> Wants<'s> {
         Ok(bags)
     }
 
+    /// How often at most a scope says an action in one step of which no part is a step by itself. Where nothing says how many
+    /// processes there are, as often as one of each kind does.
+    pub fn most(&self, scope: Id, act: Id) -> usize {
+        let has_comm = |k: Id| self.soup.scopes[k].ops.iter().any(|o| matches!(o, Oper::Comm(_)));
+        let (mut seen, mut todo) = (BTreeSet::from([scope]), vec![scope]);
+        while let Some(k) = todo.pop() {
+            todo.extend(self.soup.scopes[k].parts.iter().filter_map(|p| if let Part::Scope(j) = p { Some(*j) } else { None }).filter(|j| seen.insert(*j)));
+        }
+        if seen.iter().any(|k| has_comm(*k)) { self.count(scope, act, &mut BTreeSet::new()) } else { 1 }
+    }
+    fn count(&self, scope: Id, act: Id, on: &mut BTreeSet<Id>) -> usize {
+        if !on.insert(scope) {
+            return 0;
+        }
+        let ops = &self.soup.scopes[scope].ops;
+        let mut n = BTreeMap::from([(act, 1)]);
+        // What each action here gives outside, at most.
+        for op in ops {
+            match op {
+                Oper::Allow(_) => {}
+                Oper::Relabel(r) => n = self.shown_as(r, &n),
+                Oper::Comm(groups) => {
+                    for (from, to) in groups {
+                        if let Some(m) = n.get(to).copied() {
+                            n.entry(from[0]).and_modify(|x| *x = m.max(*x)).or_insert(m);
+                        }
+                    }
+                }
+            }
+        }
+        let mut all = 0;
+        for p in &self.soup.scopes[scope].parts {
+            all += match p {
+                Part::Leaf(l) => {
+                    let one = |o: &super::soup::Offer| o.says.iter().filter_map(|s| n.get(&s.0)).sum::<usize>();
+                    self.soup.leaves[*l].offers.iter().map(one).max().unwrap_or(0) * self.soup.leaves[*l].most.unwrap_or(1)
+                }
+                Part::Scope(j) => n.iter().map(|(a, m)| m * self.count(*j, *a, on)).sum(),
+            };
+        }
+        on.remove(&scope);
+        all
+    }
+    fn shown_as(&self, r: &Relabel, n: &BTreeMap<Id, usize>) -> BTreeMap<Id, usize> {
+        let same = n.iter().filter(|(a, _)| !r.contains_key(a)).map(|(a, m)| (*a, *m));
+        r.iter().filter_map(|(a, to)| if let To::Is(b) = to { Some((*a, *n.get(b)?)) } else { None }).chain(same).collect()
+    }
+
     /// Every bag that the parts can say at one time, where nothing says which are meant.
     fn together(&self, scope: Id, budget: &mut Budget) -> Check<BTreeSet<Bag>> {
         let s = &self.soup.scopes[scope];
@@ -212,9 +264,9 @@ impl<'s> Wants<'s> {
     // From a label to the words.
 
     /// All the ways in which the parts of a scope can make this label. For the silent one, `words` may be empty: then the step
-    /// is a silent one of a part, or begins with any of `free`.
-    pub fn shapes(&self, scope: Id, label: &[Id], budget: &mut Budget) -> Check<Vec<Shape>> {
-        let first = Shape { words: label.iter().copied().zip(0..).collect(), tuples: label.to_vec(), ..Shape::default() };
+    /// is a silent one of a part, or begins with any of `free`. What is `hidden` may be said besides.
+    pub fn shapes(&self, scope: Id, label: &[Id], hidden: &BTreeSet<Id>, budget: &mut Budget) -> Check<Vec<Shape>> {
+        let first = Shape { words: label.iter().copied().zip(0..).collect(), tuples: label.to_vec(), free: hidden.iter().map(|a| Free { words: vec![*a], ..Free::default() }).collect(), ..Shape::default() };
         let (mut all, s) = (vec![first], &self.soup.scopes[scope]);
         for (k, op) in s.ops.iter().enumerate() {
             let here = &self.inside[scope][k];
@@ -263,10 +315,10 @@ impl<'s> Wants<'s> {
         // What is called this outside.
         let before = |a: Id| -> Vec<Id> { here.iter().copied().filter(|b| shows(r, *b) == Some(a)).collect() };
         let each: Vec<Vec<Id>> = s.words.iter().map(|w| before(w.0)).collect();
-        let mut free: BTreeSet<Free> = here.iter().filter(|a| r.get(a) == Some(&To::Hidden)).map(|a| Free { words: vec![*a], alone: vec![] }).collect();
+        let mut free: BTreeSet<Free> = here.iter().filter(|a| r.get(a) == Some(&To::Hidden)).map(|a| Free { words: vec![*a], ..Free::default() }).collect();
         for f in &s.free {
             let each: Vec<Vec<Id>> = f.words.iter().map(|a| before(*a)).collect();
-            free.extend(product(&each).into_iter().map(|words| Free { words, alone: f.alone.clone() }));
+            free.extend(product(&each).into_iter().map(|words| Free { words, ..f.clone() }));
         }
         let with = |v: Vec<Id>| Shape { words: v.into_iter().zip(&s.words).map(|(a, w)| (a, w.1)).collect(), free: free.iter().cloned().collect(), ..s.clone() };
         product(&each).into_iter().map(with).collect()
@@ -275,18 +327,19 @@ impl<'s> Wants<'s> {
 
 /// Each word stands alone, or was made by some that met.
 fn apart(s: &Shape, k: usize, groups: &[(Bag, Id)], here: &BTreeSet<Id>, budget: &mut Budget, at: Span, out: &mut Vec<Shape>) -> Check<()> {
-    let of = |a: Id| groups.iter().filter(move |g| g.1 == a && g.0.iter().all(|b| here.contains(b)));
+    let of = |a: Id| groups.iter().enumerate().filter(move |(_, g)| g.1 == a && g.0.iter().all(|b| here.contains(b)));
     let mut free = BTreeSet::new();
+    let can_meet = |a: Id| groups.iter().any(|g| g.0.contains(&a) && g.0.iter().all(|b| here.contains(b)));
     for f in &s.free {
-        let mut ways = vec![Free { words: vec![], alone: f.alone.clone() }];
+        let mut ways = vec![Free { words: vec![], ..f.clone() }];
         for a in &f.words {
             let mut next = vec![];
             for w in &ways {
                 budget.spend(at)?;
                 if here.contains(a) {
-                    next.push(Free { words: [&w.words[..], &[*a]].concat(), alone: [&w.alone[..], &[(k, *a)]].concat() });
+                    next.push(Free { words: [&w.words[..], &[*a]].concat(), alone: w.alone.iter().copied().chain(can_meet(*a).then_some((k, *a))).collect(), made: w.made.clone() });
                 }
-                next.extend(of(*a).map(|g| Free { words: [&w.words[..], &g.0].concat(), alone: w.alone.clone() }));
+                next.extend(of(*a).map(|(j, g)| Free { words: [&w.words[..], &g.0].concat(), alone: w.alone.clone(), made: [&w.made[..], &[(k, j)]].concat() }));
             }
             ways = next;
         }
@@ -303,8 +356,9 @@ fn apart(s: &Shape, k: usize, groups: &[(Bag, Id)], here: &BTreeSet<Id>, budget:
                 w.alone.push((k, *a, *t));
                 next.push(w);
             }
-            for g in of(*a) {
+            for (j, g) in of(*a) {
                 let mut w = w.clone();
+                w.made.push((k, j));
                 w.words.extend(g.0.iter().map(|b| (*b, *t)));
                 next.push(w);
             }
@@ -343,18 +397,18 @@ pub fn differ(soup: &Soup, scope: Id, s: &Shape, has_values: impl Fn(usize) -> b
 }
 
 /// One of each, in every way.
-fn product(each: &[Vec<Id>]) -> Vec<Vec<Id>> {
+pub fn product(each: &[Vec<Id>]) -> Vec<Vec<Id>> {
     each.iter().fold(vec![vec![]], |all, one| all.iter().flat_map(|v: &Vec<Id>| one.iter().map(move |a| [&v[..], &[*a]].concat())).collect())
 }
 /// A sorted bag without another; `None` where that is no part of it.
-fn less(bag: &[Id], other: &[Id]) -> Option<Bag> {
+pub fn less(bag: &[Id], other: &[Id]) -> Option<Bag> {
     let mut out = bag.to_vec();
     for a in other {
         out.remove(out.iter().position(|b| b == a)?);
     }
     Some(out)
 }
-fn sorted(mut b: Bag) -> Bag {
+pub fn sorted(mut b: Bag) -> Bag {
     b.sort_unstable();
     b
 }

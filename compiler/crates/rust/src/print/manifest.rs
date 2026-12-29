@@ -2,11 +2,12 @@
 //! The form is that of `manifest.schema.json`.
 use super::json::Json;
 use super::name::clean;
+use super::native::Never;
 use super::wit::{self, Names};
 use super::Module;
 use core_lang::tree::{Low, *};
 use std::collections::BTreeSet;
-use text::source::Span;
+use text::source::{Message, Span};
 
 pub(super) type Place = (String, usize, usize);
 
@@ -41,6 +42,16 @@ pub(super) struct FunFact {
     pub result: Ty,
 }
 
+/// A communication that no step ever has.
+pub(super) struct Idle {
+    pub at: Place,
+    /// Each action that would meet, and whether a process there says it.
+    pub from: Vec<(String, bool)>,
+    pub to: String,
+    /// The operators in its way: the name, where, and what does not pass it.
+    pub removed: Vec<(&'static str, Place, Vec<String>)>,
+}
+
 /// The data of a program that does not depend on who asks for them.
 pub struct Facts {
     pub(super) sorts: Vec<SortFact>,
@@ -48,6 +59,9 @@ pub struct Facts {
     pub(super) funs: Vec<FunFact>,
     /// The names of the actions that can be in an outer label.
     visible: BTreeSet<String>,
+    pub(super) idle: Vec<Idle>,
+    /// The same, for a person to read.
+    pub warnings: Vec<Message>,
 }
 
 /// What the caller knows: how it was called and what it read.
@@ -96,7 +110,7 @@ fn names(core: &Core, p: &Proc, table: &[BTreeSet<String>]) -> BTreeSet<String> 
                 Rule::Block(v) | Rule::Hide(v) => s.retain(|n| !v.contains(n)),
                 Rule::Rename(v) => s = s.into_iter().map(|n| v.iter().find(|r| r.0 == n).map_or(n, |r| r.1.clone())).collect(),
                 Rule::Comm(v) => {
-                    let made: Vec<String> = v.iter().filter(|(from, _)| from.iter().all(|n| s.contains(n))).map(|g| g.1.clone()).collect();
+                    let made: Vec<String> = v.iter().filter(|(from, ..)| from.iter().all(|n| s.contains(n))).map(|g| g.1.clone()).collect();
                     s.extend(made);
                 }
                 Rule::Allow(v) => s.retain(|n| v.iter().any(|bag| bag.contains(n))),
@@ -162,7 +176,7 @@ pub(super) fn facts(m: &Module<'_>) -> Facts {
         params: f.params.iter().map(ty).collect(),
         result: ty(&f.result),
     });
-    Facts { sorts: sorts.collect(), acts: acts.collect(), funs: funs.collect(), visible: visible(core) }
+    Facts { sorts: sorts.collect(), acts: acts.collect(), funs: funs.collect(), visible: visible(core), idle: vec![], warnings: vec![] }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -174,6 +188,40 @@ pub(super) enum Direction {
 }
 
 impl Facts {
+    /// The communications that no step has, as data and for a person.
+    pub(super) fn tell(&mut self, never: Vec<Never>, m: &Module<'_>) {
+        let at = |s: Span| {
+            let (line, column) = m.found.source.place(s.start);
+            (m.found.source.file(s.start).1.to_string(), line, column)
+        };
+        for n in never {
+            let removed: Vec<_> = n.removed.iter().map(|(rule, span, bag)| (*rule, at(*span), bag.iter().map(|a| m.core.acts[*a].name.clone()).collect::<Vec<_>>())).collect();
+            let taken = |n: &String| removed.iter().any(|(rule, _, acts)| *rule != "allow" && acts.contains(n));
+            let quoted = |v: BTreeSet<&str>| v.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            let (here, gone): (Vec<_>, Vec<_>) = n.from.iter().partition(|x| x.1);
+            let names = |v: Vec<&(String, bool)>| quoted(v.into_iter().map(|x| x.0.as_str()).collect());
+            let mut why: Vec<String> = vec![];
+            for (rule, (file, line, column), acts) in &removed {
+                let what = acts.join("|");
+                why.push(match *rule {
+                    "allow" => format!("the `allow` at {file}:{line}:{column} does not let `{what}` through"),
+                    "rename" => format!("the `rename` at {file}:{line}:{column} gives `{what}` another name"),
+                    rule => format!("the `{rule}` at {file}:{line}:{column} takes `{what}` away"),
+                });
+            }
+            let gone: Vec<_> = gone.into_iter().filter(|x| !taken(&x.0)).collect();
+            if !gone.is_empty() {
+                let there = if here.is_empty() { String::new() } else { format!(", only {}", names(here)) };
+                why.push(format!("nobody says {} there{there}", names(gone)));
+            } else if why.is_empty() {
+                why.push(format!("{} are said there, and never together in a step that all operators let through", names(here)));
+            }
+            let text = format!("{} -> {}", n.from.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join("|"), n.to);
+            self.warnings.push(Message::warning(n.at, format!("no step ever has the communication `{text}`: {}", why.join("; ")), ""));
+            self.idle.push(Idle { at: at(n.at), from: n.from, to: n.to, removed });
+        }
+    }
+
     pub(super) fn direction(&self, act: &str, f: &Flags<'_>) -> Direction {
         if f.inputs.contains(&act) {
             Direction::Input
@@ -249,7 +297,12 @@ impl Facts {
         inputs.dedup();
         let sources = f.sources.iter().map(|(p, h)| Json::Object(vec![("path", Json::str(p)), ("sha256", Json::str(h))]));
         let package = f.wit.map_or(Null, |p| Json::Object(vec![("package", Json::str(p)), ("file", Json::str("program.wit"))]));
-        Json::Object(vec![
+        let idle = self.idle.iter().map(|i| {
+            let from = i.from.iter().map(|(n, is)| Json::Object(vec![("action", Json::str(n)), ("present", Json::Bool(*is))]));
+            let removed = i.removed.iter().map(|(rule, p, names)| Json::Object(vec![("operator", Json::str(*rule)), ("at", at(p)), ("actions", List(names.iter().map(Json::str).collect()))]));
+            Json::Object(vec![("kind", Json::str("communication-never-happens")), ("at", at(&i.at)), ("participants", List(from.collect())), ("result", Json::str(&i.to)), ("removed_by", List(removed.collect()))])
+        });
+        let mut all = vec![
             ("manifest", Num(1)),
             ("abi", Num(1)),
             ("compiler", Json::str(f.compiler)),
@@ -260,7 +313,11 @@ impl Facts {
             ("sorts", List(sorts.collect())),
             ("actions", List(acts.collect())),
             ("functions", List(funs.collect())),
-        ])
+        ];
+        if !self.idle.is_empty() {
+            all.push(("warnings", List(idle.collect())));
+        }
+        Json::Object(all)
     }
 
     /// A sort as data; `rust` is told at the outside only.

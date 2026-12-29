@@ -41,6 +41,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit), &sources);
     let mut names = vec!["program.rs"];
     names.extend(wit.map(|_| "program.wit"));
+    // Where there was something to warn of, it is told again: only a compile knows it.
     if again::fresh(Path::new(folder), &made_from, &names) {
         names.push("manifest.json");
         return Ok((names.iter().map(|n| told(folder, n, false)).collect(), 0));
@@ -82,6 +83,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
         asks: &questions,
         wit,
     };
+    eprint!("{}", shown(&facts.warnings, &source));
     let (manifest, wit) = match facts.write(&flags) {
         Ok(made) => made,
         Err(why) => return Ok((format!("{why}\n"), REFUSED)),

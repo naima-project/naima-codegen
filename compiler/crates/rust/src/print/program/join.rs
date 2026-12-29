@@ -3,9 +3,9 @@
 //!
 //! A stage says which word it looks for and what is known by then; who can say it are its alternatives. Two ways that lead
 //! to the same question share the stage that asks it, so the text grows with the offers and not with their products.
-use super::soup::{Offer, Part, Soup};
+use super::soup::{Offer, Oper, Part, Soup};
 use super::sure::{is_near, unsure, Sure, Takes};
-use super::want::{differ, Bag, Budget, Shape, Wants};
+use super::want::{differ, Bag, Budget, Free, Shape, Wants};
 use super::Check;
 use core_lang::tree::*;
 use core_lang::walk::free;
@@ -21,6 +21,8 @@ pub type Slot = (usize, usize);
 pub struct Request {
     pub scope: Id,
     pub label: Bag,
+    /// What else it may say, as often as it likes, for whoever asks hides it.
+    pub hidden: BTreeSet<Id>,
     pub known: BTreeSet<Slot>,
     /// The values that whoever asks can tell only when it has the others: it is given those, and a way to go on.
     pub later: BTreeSet<Slot>,
@@ -44,6 +46,8 @@ pub struct Asked {
     pub twice: bool,
     /// Whether a value can turn out, when it runs, to be anything, and nobody asked here tells it.
     unsure: bool,
+    /// The communications that some step of it has: the operator of its scope, and which of its groups.
+    pub made: BTreeSet<(usize, usize)>,
 }
 
 pub struct Stage {
@@ -141,6 +145,9 @@ pub struct Index {
     pub by: Vec<Slot>,
 }
 
+/// Of how many words every choice is tried.
+const MANY: usize = 12;
+
 /// So many are looked through as fast as an index is asked, and an index has to be kept.
 const FEW: usize = 32;
 
@@ -189,6 +196,8 @@ struct State {
     /// Which of the shapes this is of, and from where on hidden words are taken.
     shape: usize,
     from: usize,
+    /// The communications that made its words: see `Asked::made`.
+    made: BTreeSet<(usize, usize)>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -285,7 +294,7 @@ impl<'s> Joins<'s> {
         }
         let k = self.asked.len();
         self.ids.insert(r.clone(), k);
-        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false });
+        self.asked.push(Asked { request: r.clone(), label: vec![], known: vec![], later: vec![], begins: vec![], keyed: true, twice: false, unsure: false, made: BTreeSet::new() });
         let all: Vec<Slot> = r.label.iter().enumerate().flat_map(|(t, a)| (0..self.sorts(*a).len()).map(move |j| (t, j))).collect();
         self.asked[k].label = all.iter().map(|s| self.slot_var(&r.label, *s)).collect();
         self.asked[k].known = r.known.iter().map(|s| self.slot_var(&r.label, *s)).collect();
@@ -308,11 +317,12 @@ impl<'s> Joins<'s> {
     }
 
     fn work_out(&mut self, k: usize, r: &Request) -> Check<()> {
-        let shapes = self.wants.shapes(r.scope, &r.label, &mut self.budget)?;
+        let shapes = self.wants.shapes(r.scope, &r.label, &r.hidden, &mut self.budget)?;
+        self.asked[k].twice = !r.hidden.is_empty();
         for (n, shape) in shapes.into_iter().enumerate() {
             let first = |s: &Shape| State {
                 words: s.words.clone(), tuples: s.tuples.clone(), alone: s.alone.clone(), todo: (0..s.words.len()).collect(), half: vec![], is_told: false, known: r.known.clone(), home: r.home,
-                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from,
+                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from, made: s.made.iter().copied().collect(),
             };
             if !shape.words.is_empty() {
                 self.begin(k, &shape, first(&shape))?;
@@ -353,7 +363,7 @@ impl<'s> Joins<'s> {
                         found.push(r.ok_or_else(|| self.endless(l, j))?);
                     }
                 }
-                Part::Scope(n) => found.extend(self.scope(k, n, &vec![], &[], s.clone(), BTreeSet::new())?),
+                Part::Scope(n) => found.extend(self.scope(k, n, (&vec![], &BTreeSet::new()), &[], s.clone(), BTreeSet::new())?),
             }
         }
         let mut alts = vec![];
@@ -392,11 +402,17 @@ impl<'s> Joins<'s> {
         let read: BTreeSet<usize> = s.todo.iter().chain(s.half.iter().flat_map(|h| h.words())).map(|w| s.words[*w].1).chain(s.alone.iter().map(|a| a.2)).chain(0..label).collect();
         s.known.retain(|x| read.contains(&x.0));
         let scope = &self.soup.scopes[self.asked[k].request.scope];
-        let acts: BTreeSet<Id> = s.todo.iter().map(|w| s.words[*w].0).collect();
+        let mut acts: BTreeSet<Id> = s.todo.iter().map(|w| s.words[*w].0).collect();
+        // One that says a hidden word besides can make another be looked for.
+        let open: BTreeSet<Id> = if acts.is_empty() { BTreeSet::new() } else { shape.free.iter().skip(s.from).filter(|f| f.words.len() > 1).flat_map(|f| &f.words).copied().collect() };
+        acts.extend(&open);
         s.gone.retain(|p| scope.parts.contains(p) && self.wants.alphabet(*p).iter().any(|a| acts.contains(a)));
         s.only.retain(|w, _| s.todo.contains(w));
         // Who is told of every word that it is not to say it, need not be remembered.
         for p in s.gone.clone() {
+            if !self.wants.alphabet(p).is_disjoint(&open) {
+                continue;
+            }
             s.gone.remove(&p);
             for w in s.todo.clone() {
                 let could = !s.less.contains_key(&w) && self.wants.alphabet(p).contains(&s.words[w].0);
@@ -586,6 +602,7 @@ impl<'s> Joins<'s> {
                 let scope = self.asked[k].request.scope;
                 let Some(differ) = differ(self.soup, scope, &done, |t| !self.sorts(r.next.tuples[t]).is_empty()) else { continue };
                 let tuples = r.next.tuples.clone();
+                self.asked[k].made.extend(&r.next.made);
                 Go::Done(differ.into_iter().map(|same| self.are_not(&tuples, &same)).collect())
             } else {
                 match self.stage(k, shape, r.next, false)? {
@@ -684,7 +701,7 @@ impl<'s> Joins<'s> {
         for p in self.wants.who(scope, act).to_vec().into_iter().filter(|p| !s.gone.contains(p)) {
             match p {
                 Part::Leaf(l) => out.extend(self.wants.offers[l][&act].iter().map(|j| Cand::Leaf(l, *j, None))),
-                Part::Scope(n) => out.extend(self.bags(shape, s, n, act)?.into_iter().map(|b| Cand::Scope(n, b))),
+                Part::Scope(n) => out.extend(self.bags(k, shape, s, n, act)?.into_iter().map(|b| Cand::Scope(n, b))),
             }
         }
         if let Some(less) = s.less.get(&w) {
@@ -694,7 +711,7 @@ impl<'s> Joins<'s> {
     }
 
     /// The labels of a scope that could be its share.
-    fn bags(&mut self, shape: &Shape, s: &State, n: Id, act: Id) -> Check<Vec<Bag>> {
+    fn bags(&mut self, k: usize, shape: &Shape, s: &State, n: Id, act: Id) -> Check<Vec<Bag>> {
         if self.wants.has_allow(n) {
             return Ok(self.labels(n)?.into_iter().filter(|b| b.contains(&act)).collect());
         }
@@ -704,6 +721,12 @@ impl<'s> Joins<'s> {
         others.extend(shape.free.iter().skip(s.from).flat_map(|f| &f.words).filter(|a| shown.contains(a)));
         others.sort_unstable();
         others.remove(others.iter().position(|a| *a == act).expect("it is one of them"));
+        // What is hidden may be there more than once, for some that met inside; what `hidden` has is not said here again.
+        let open: BTreeSet<Id> = shape.free.iter().skip(s.from).filter(|f| !self.is_any(k, f)).flat_map(|f| &f.words).copied().filter(|a| shown.contains(a)).collect();
+        let more: Bag = open.iter().flat_map(|a| std::iter::repeat_n(*a, self.wants.most(n, *a).saturating_sub(others.iter().filter(|b| *b == a).count() + (*a == act) as usize))).collect();
+        if others.len() + more.len() <= MANY {
+            others.extend(more);
+        }
         let mut all = BTreeSet::from([vec![act]]);
         for a in others {
             for mut b in all.clone() {
@@ -743,7 +766,7 @@ impl<'s> Joins<'s> {
                         None => return Ok(Err(self.endless(*l, *j))),
                     }
                 }
-                Cand::Scope(n, bag) => match self.scope_or_part(k, *n, bag, &share, next) {
+                Cand::Scope(n, bag) => match self.scope_or_part(k, *n, (bag, &self.hidden(k, shape, s.from, *n, bag)), &share, next) {
                     Ok(r) => out.extend(r.map(given)),
                     Err(m) if m.what.starts_with(ENDLESS) => return Ok(Err(m)),
                     Err(m) => return Err(m),
@@ -862,8 +885,8 @@ impl<'s> Joins<'s> {
     }
 
     /// Where it lacks a value to say all, it is asked for as much as it can say without.
-    fn scope_or_part(&mut self, k: usize, n: Id, bag: &Bag, share: &[usize], next: State) -> Check<Option<Ready>> {
-        let whole = self.scope(k, n, bag, share, next.clone(), BTreeSet::new());
+    fn scope_or_part(&mut self, k: usize, n: Id, (bag, hidden): (&Bag, &BTreeSet<Id>), share: &[usize], next: State) -> Check<Option<Ready>> {
+        let whole = self.scope(k, n, (bag, hidden), share, next.clone(), BTreeSet::new());
         let Err(m) = whole else { return whole };
         if !m.what.starts_with(ENDLESS) || self.without.contains("parts") {
             return Err(m);
@@ -874,7 +897,7 @@ impl<'s> Joins<'s> {
         for x in lacks {
             let mut fewer = later.clone();
             fewer.remove(&x);
-            match self.scope(k, n, bag, share, next.clone(), fewer.clone()) {
+            match self.scope(k, n, (bag, hidden), share, next.clone(), fewer.clone()) {
                 Ok(r) => (later, best) = (fewer, Some(r)),
                 Err(m) if m.what.starts_with(ENDLESS) => {}
                 Err(m) => return Err(m),
@@ -883,7 +906,23 @@ impl<'s> Joins<'s> {
         best.ok_or(m)
     }
 
-    fn scope(&mut self, k: usize, n: Id, bag: &Bag, share: &[usize], mut next: State, later: BTreeSet<Slot>) -> Check<Option<Ready>> {
+    /// What a scope may say besides, however often: what is hidden here, and has nobody here to meet. Of what has somebody, but
+    /// no values to tell one from another, once in the label stands for all.
+    fn hidden(&self, k: usize, shape: &Shape, from: usize, n: Id, bag: &Bag) -> BTreeSet<Id> {
+        if self.wants.has_allow(n) {
+            return BTreeSet::new();
+        }
+        let shown = self.wants.alphabet(Part::Scope(n));
+        shape.free.iter().skip(from).filter(|f| self.is_any(k, f) && (f.alone.is_empty() || bag.contains(&f.words[0]))).map(|f| f.words[0]).filter(|a| shown.contains(a)).collect()
+    }
+    /// Whether it is no matter how many there are of it, once there is one.
+    fn is_any(&self, k: usize, f: &Free) -> bool {
+        let ops = &self.soup.scopes[self.asked[k].request.scope].ops;
+        let once = |x: &(usize, Id)| matches!(&ops[x.0], Oper::Comm(groups) if groups.iter().all(|g| g.0.iter().filter(|a| **a == x.1).count() < 2));
+        f.words.len() == 1 && (f.alone.is_empty() || self.sorts(f.words[0]).is_empty() && f.alone.iter().all(once))
+    }
+
+    fn scope(&mut self, k: usize, n: Id, (bag, hidden): (&Bag, &BTreeSet<Id>), share: &[usize], mut next: State, later: BTreeSet<Slot>) -> Check<Option<Ready>> {
         // Its label has a tuple for each word; the values that are known here are known there.
         let slots: Vec<(Slot, Slot)> = share.iter().enumerate().flat_map(|(i, w)| (0..self.sorts(bag[i]).len()).map(move |a| ((i, a), (*w, a)))).map(|(inner, (w, a))| (inner, (next.words[w].1, a))).collect();
         let given: Vec<(Slot, Slot)> = slots.iter().copied().filter(|x| next.known.contains(&x.1)).collect();
@@ -897,10 +936,10 @@ impl<'s> Joins<'s> {
         let same: Vec<usize> = (0..bag.len()).map(|j| if later.is_empty() && !self.without.contains("orders") { (0..j).find(|i| alike(*i, j)).unwrap_or(j) } else { j }).collect();
         // Asked of any instance, the first participant tells which; where that would look at those of other homes, one by one.
         let mine = self.soup.scopes[self.asked[k].request.scope].one && self.homes[n].len() == 1;
-        let mut asks = self.ask(Request { scope: n, label: bag.clone(), known: known.clone(), later: later.clone(), same: same.clone(), home: false })?;
+        let mut asks = self.ask(Request { scope: n, label: bag.clone(), hidden: hidden.clone(), known: known.clone(), later: later.clone(), same: same.clone(), home: false })?;
         let one = self.soup.scopes[n].one;
         if !one && (self.circles.contains(&n) || next.home && !mine && !self.asked[asks].keyed) {
-            asks = self.ask(Request { scope: n, label: bag.clone(), known, later: later.clone(), same, home: true })?;
+            asks = self.ask(Request { scope: n, label: bag.clone(), hidden: hidden.clone(), known, later: later.clone(), same, home: true })?;
         }
         if self.is_dead(asks) {
             return Ok(None);
@@ -943,6 +982,7 @@ impl<'s> Joins<'s> {
                     next.tuples.push(f.words[0]);
                     next.words.extend(f.words.iter().map(|b| (*b, t)));
                     next.alone.extend(f.alone.iter().map(|(k, b)| (*k, *b, t)));
+                    next.made.extend(&f.made);
                     let own = n + f.words.iter().position(|b| b == a).expect("it is one of them");
                     next.todo.extend((n..next.words.len()).filter(|v| *v != own));
                     more.push(([&share[..], &[own]].concat(), next));

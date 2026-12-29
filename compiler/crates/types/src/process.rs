@@ -175,7 +175,7 @@ impl Body<'_, '_> {
                 }
             }
         }
-        Rule::Comm(v.iter().map(|(a, b)| (sorted(a), b.text.clone())).collect())
+        Rule::Comm(v.iter().map(|(a, b)| (sorted(a), b.text.clone(), a[0].span.to(b.span))).collect())
     }
 
     fn known<'n>(&mut self, v: impl IntoIterator<Item = &'n Name>) {

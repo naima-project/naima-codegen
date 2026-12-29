@@ -282,7 +282,8 @@ pub enum Rule {
     Hide(Vec<String>),
     Allow(Vec<Vec<String>>),
     Rename(Vec<(String, String)>),
-    Comm(Vec<(Vec<String>, String)>),
+    /// What meets, what it becomes, and where that is said.
+    Comm(Vec<(Vec<String>, String, Span)>),
 }
 
 /// Who makes a step of a machine happen. *Heard*: a word that comes in. *Said*: the machine speaks by itself. *Asked*: it
