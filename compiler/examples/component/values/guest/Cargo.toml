@@ -1,0 +1,18 @@
+[package]
+name = "values"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rt = { path = "../../../../rt" }
+wit-bindgen = "=0.64.1"
+
+[profile.release]
+overflow-checks = true
+panic = "abort"
+
+[workspace]

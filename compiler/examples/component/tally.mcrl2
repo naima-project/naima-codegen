@@ -1,0 +1,16 @@
+% A tally, small, with one of each thing that a component has to carry: a given sort, given functions, records and variants,
+% an Int, a set, a list, a sort made of itself, a silent step, a fault and a deadlock.
+sort Who;
+     Colour = struct red | green;
+     Reading = struct reading(who: Who, value: Nat, change: Int, tags: FSet(Nat)) | nothing;
+     Past = struct start | more(last: Nat, before: Past);
+map greet: Who -> Who;
+    weigh: List(Nat) # Who -> Nat;
+act put: Reading; total: Who # Nat # Int # FSet(Nat) # List(Nat); idle: Colour # Past; tick; leave: Pos; bye: Pos;
+proc Tally(t: Nat, p: Past) =
+       sum r: Reading . put(r) .
+         ( (r == nothing) -> idle(green, p) . Tally(t, p)
+           <> total(greet(who(r)), t + value(r), change(r) - 1, tags(r), [t, weigh([value(r)], who(r))]) . tick
+              . Tally(t + value(r), more(value(r), p)) )
+     + sum n: Pos . leave(n) . bye(n) . delta;
+init hide({tick}, Tally(0, start));

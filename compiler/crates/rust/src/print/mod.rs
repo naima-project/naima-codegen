@@ -3,6 +3,7 @@ mod after;
 mod apart;
 mod body;
 mod boxed;
+mod component;
 mod form;
 mod held;
 mod json;

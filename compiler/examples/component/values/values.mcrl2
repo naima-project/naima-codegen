@@ -1,0 +1,14 @@
+% The values that are easiest to get wrong on the way through a component, each in and out.
+sort Tree = struct leaf | node(left: Tree, n: Pos, right: Tree);
+     Table = Nat -> Int;
+map draw: Nat -> Pos;
+act num: Int; tree: Tree; tab: Table; bag: FSet(Int); ask: Nat; quit;
+    nums: Int # Int; trees: Tree; tabs: Table # Int; bags: FSet(Int) # Nat; picked: Pos; bye;
+proc P(t: Table) =
+       sum i: Int . num(i) . nums(i - 1, -i) . P(t)
+     + sum x: Tree . tree(x) . trees(node(x, 1, x)) . P(t)
+     + sum m: Table . tab(m) . tabs(m[2 -> -5], t(7)) . P(m)
+     + sum s: FSet(Int) . bag(s) . bags(s + {-1}, #s) . P(t)
+     + sum k: Nat . ask(k) . picked(draw(k)) . P(t)
+     + quit . bye;
+init P(lambda k: Nat . 0);
