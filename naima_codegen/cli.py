@@ -2,7 +2,7 @@
 
     naima-codegen generate [--check | --front-end] [--project DIR]
     naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
-    naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] MODEL
+    naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] [--joint] MODEL
 
 generate: linearise the model with the pinned toolset, refuse what is outside
 the accepted subset listing every refusal with its code, then write the code of
@@ -42,7 +42,8 @@ status 0 when it is `same` (strongly bisimilar), 1 when it is `different`, 2 whe
 `refused`, `inconclusive` (more than N states, too long), `disputed` (mCRL2 asked in another way
 gives the steps of the program, asked as usual it does not), `invalid`, `failed` (a tool).
 --weak asks whether they are the same up to independent silent steps: then `weakly same`, which is
-not `same`, exits 0 too. Needs cargo.
+not `same`, exits 0 too. --joint makes the program with `--joint`, which offers silent steps together
+with others too, and says so after the verdict. Needs cargo.
 
 The project is the directory DIR (default: the current directory); its
 codegen.toml says where the model and the outputs are (§3.6.9).
@@ -59,7 +60,7 @@ from .errors import GeneratorError
 
 USAGE = """usage: naima-codegen generate [--check | --front-end] [--project DIR]
        naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
-       naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] MODEL"""
+       naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] [--joint] MODEL"""
 
 
 def _project_arg(argv: list) -> tuple[Path, list] | None:
@@ -155,8 +156,8 @@ def check_program(argv: list) -> int:
     import shutil
     import subprocess
 
-    weak = "--weak" in argv
-    argv = [a for a in argv if a != "--weak"]
+    asked = [flag for flag in ("--weak", "--joint") if flag in argv]
+    argv = [a for a in argv if a not in asked]
     options, files, k = {"--against": None, "--source-root": None, "--max-states": "20000"}, [], 0
     while k < len(argv):
         name, eq, value = argv[k].partition("=")
@@ -181,7 +182,7 @@ def check_program(argv: list) -> int:
         return 2
     script = Path(__file__).resolve().parent.parent / "compiler" / "scripts" / "program_against_mcrl2.py"
     more = [w for flag, name in (("--spec", "--against"), ("--source-root", "--source-root")) if options[name] for w in (flag, options[name])]
-    command = [sys.executable, "-B", "-X", "utf8", str(script), "--max-states", options["--max-states"], "--file", files[0], *more, *(["--weak"] if weak else [])]
+    command = [sys.executable, "-B", "-X", "utf8", str(script), "--max-states", options["--max-states"], "--file", files[0], *more, *asked]
     code = subprocess.run(command).returncode
     return code if code in (0, 1) else 2  # one that was ended by a signal has told nothing
 

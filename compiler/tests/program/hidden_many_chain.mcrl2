@@ -1,0 +1,7 @@
+% One step of six processes, each of which says something hidden with a value of its own; one of them can meet somebody outside.
+act l, r, m: Nat; f, e, c: Nat; go, done;
+proc First = (go|r(1)|f(0)) . done . delta;
+     Q(i: Pos) = (l(i)|r(i + 1)|f(i)) . delta;
+     Last(i: Pos) = (l(i)|f(i)) . delta;
+     E = e(3) . delta;
+init hide({f, m}, block({e}, comm({f|e -> c}, block({l, r}, comm({l|r -> m}, First || Q(1) || Q(2) || Q(3) || Q(4) || Last(5))) || E)));

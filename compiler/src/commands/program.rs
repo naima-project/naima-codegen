@@ -42,7 +42,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     if component && wit.is_none() {
         return Ok(("--component: a component implements a package: give `--wit namespace:name`\n".into(), REFUSED));
     }
-    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit, component), &sources);
+    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit, component, args.has("--joint")), &sources);
     let mut names = vec!["program.rs"];
     names.extend(wit.map(|_| "program.wit"));
     names.extend(component.then_some("component.rs"));
@@ -75,7 +75,7 @@ pub(super) fn run(args: Args<'_>) -> Answer {
     if !typed.messages.is_empty() {
         return Ok((shown(&typed.messages, &source), REFUSED));
     }
-    let asks = rust::Asks { inputs: &inputs, questions: &questions, without: &without };
+    let asks = rust::Asks { inputs: &inputs, questions: &questions, without: &without, joint: args.has("--joint") };
     let (code, facts) = match rust::program(typed.core, &source, &asks) {
         Ok(made) => made,
         Err(messages) => return Ok((shown(&messages, &source), REFUSED)),

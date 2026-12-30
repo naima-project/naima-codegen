@@ -1,0 +1,9 @@
+% All members are there from the start, and wait for their turn to be born.
+act l, r, m: Nat; f, e, c: Nat; go, born, sb, rb: Nat;
+proc First = sum n: Nat . (n < 7) -> (go(n)|r(1)|f(0)) . delta;
+     Q(i: Nat) = rb(i) . (l(i)|r(i + 1)|f(i)) . delta;
+     Last(i: Nat) = rb(i) . (l(i)|f(i)) . delta;
+     B(k: Nat) = (k < 7) -> sb(k) . B(k + 1);
+     E = e(3) . delta;
+init allow({go, go|c, born}, hide({f, m}, block({e, sb, rb}, comm({f|e -> c, sb|rb -> born},
+     block({l, r}, comm({l|r -> m}, First || Q(1) || Q(2) || Q(3) || Q(4) || Q(5) || Last(6))) || B(1) || E))));

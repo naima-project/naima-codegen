@@ -3,7 +3,7 @@
 //!
 //! A stage says which word it looks for and what is known by then; who can say it are its alternatives. Two ways that lead
 //! to the same question share the stage that asks it, so the text grows with the offers and not with their products.
-use super::soup::{Offer, Oper, Part, Soup};
+use super::soup::{Offer, Oper, Part, Soup, To};
 use super::sure::{is_near, unsure, Sure, Takes};
 use super::want::{differ, Bag, Budget, Free, Shape, Wants};
 use super::Check;
@@ -39,7 +39,7 @@ pub struct Asked {
     pub known: Vec<Id>,
     pub later: Vec<Id>,
     /// The stages that begin it.
-    pub begins: Vec<usize>,
+    pub begins: Vec<Call>,
     /// Whether what is known leads to its first participant without a look at the others.
     keyed: bool,
     /// Whether the same participants can be found in several orders.
@@ -67,10 +67,26 @@ pub struct Stage {
     pub marks: usize,
     pub alts: Vec<Alt>,
     /// Another stage, for those that cannot be asked yet, and the marks that it is given.
-    pub also: Option<usize>,
+    pub also: Option<Call>,
     pub also_marks: Vec<usize>,
+    /// Others that go on from the same: see `Joins::more`.
+    pub more: Vec<(Call, Vec<usize>)>,
 }
 
+/// A stage, and the variables, here, of what it has to know: it may have other names for them.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Call {
+    pub stage: usize,
+    pub args: Vec<Id>,
+}
+impl Call {
+    fn renamed(mut self, back: &BTreeMap<Id, Id>) -> Call {
+        self.args.iter_mut().for_each(|i| *i = *back.get(i).unwrap_or(i));
+        self
+    }
+}
+
+#[derive(Clone)]
 pub struct Alt {
     pub who: Who,
     /// The values that it tells.
@@ -83,6 +99,7 @@ pub struct Alt {
     pub then: Go,
 }
 
+#[derive(Clone)]
 pub enum Who {
     Leaf {
         leaf: Id,
@@ -133,8 +150,9 @@ pub enum Turn {
     Last(usize),
 }
 
+#[derive(Clone)]
 pub enum Go {
-    Stage(usize),
+    Stage(Call),
     /// All are found, if these hold.
     Done(Vec<E>),
 }
@@ -167,7 +185,12 @@ pub struct Joins<'s> {
     /// The requests that are being worked out: a scope can hold another of its kind.
     open: BTreeSet<usize>,
     pub stages: Vec<Stage>,
-    memo: BTreeMap<(usize, State, bool), Check<Option<usize>>>,
+    memo: BTreeMap<Key, Check<Option<Call>>>,
+    /// The keys of `memo` and of `hubs`, in the order in which they came.
+    came: Vec<Result<Key, (usize, State)>>,
+    /// The questions that are being answered, each with a stage for its answer where it was asked again meanwhile: who follows whom
+    /// may be a chain of any length.
+    doing: BTreeMap<Key, Option<usize>>,
     pub indexes: Vec<Index>,
     vars: BTreeMap<(Slot, Sort), Id>,
     /// The scopes that can hold one of their own kind; and in which kinds each scope can be.
@@ -176,8 +199,19 @@ pub struct Joins<'s> {
     labels: BTreeMap<Id, BTreeSet<Bag>>,
     /// The optimisations that are left out.
     pub without: BTreeSet<String>,
+    /// Whether a silent step is offered together with others that have nothing to do with it.
+    pub joint: bool,
+    /// The scopes of which something may be silent.
+    quiet: BTreeSet<Id>,
+    /// What `more` has made, or is making.
+    hubs: BTreeMap<(usize, State), Option<usize>>,
     sure: Sure,
 }
+
+type Key = (usize, State, bool);
+
+/// So many more words than a label is made of can wait at once; where there is no end to them, there is none to the stages.
+const WAIT: usize = 48;
 
 /// A question: what is still to be found, and what is known.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -202,6 +236,12 @@ struct State {
     from: usize,
     /// The communications that made its words: see `Asked::made`.
     made: BTreeSet<(usize, usize)>,
+    /// Only silent steps of parts are added now, of this part of the scope and those after it.
+    floor: Option<usize>,
+    /// The word that a silent step begins with, till somebody says it; and who said that of the one before, with its mark: of
+    /// those that begin alike, each comes after the one before.
+    starter: Option<usize>,
+    started: Option<(Cand, usize)>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -255,9 +295,15 @@ impl<'s> Joins<'s> {
             seen
         };
         let circles = (0..soup.scopes.len()).filter(|k| holds(*k).contains(k)).collect();
+        let hides = |o: &Oper| matches!(o, Oper::Relabel(r) if r.values().any(|t| *t == To::Hidden));
+        let is_quiet = |k: &Id| {
+            let s = &soup.scopes[*k];
+            s.ops.iter().any(hides) || s.parts.iter().any(|p| matches!(p, Part::Leaf(l) if soup.leaves[*l].offers.iter().any(|o| o.says.is_empty())))
+        };
+        let quiet = (0..soup.scopes.len()).filter(|k| is_quiet(k) || holds(*k).iter().any(is_quiet)).collect();
         Joins {
-            wants: Wants::new(soup), core, soup, budget: Budget(1_000_000), asked: vec![], ids: BTreeMap::new(), failed: BTreeMap::new(), open: BTreeSet::new(), stages: vec![], memo: BTreeMap::new(),
-            indexes: vec![], vars: BTreeMap::new(), circles, homes, labels: BTreeMap::new(), without: BTreeSet::new(), sure: Sure::default(),
+            wants: Wants::new(soup), core, soup, budget: Budget(1_000_000), asked: vec![], ids: BTreeMap::new(), failed: BTreeMap::new(), open: BTreeSet::new(), stages: vec![], memo: BTreeMap::new(), came: vec![], doing: BTreeMap::new(),
+            indexes: vec![], vars: BTreeMap::new(), circles, homes, labels: BTreeMap::new(), without: BTreeSet::new(), joint: false, quiet, hubs: BTreeMap::new(), sure: Sure::default(),
         }
     }
 
@@ -324,22 +370,24 @@ impl<'s> Joins<'s> {
         let shapes = self.wants.shapes(r.scope, &r.label, &r.hidden, &mut self.budget)?;
         self.asked[k].twice = !r.hidden.is_empty();
         for (n, shape) in shapes.into_iter().enumerate() {
-            let first = |s: &Shape| State {
-                words: s.words.clone(), tuples: s.tuples.clone(), alone: s.alone.clone(), todo: (0..s.words.len()).collect(), half: vec![], is_told: false, known: r.known.clone(), home: r.home,
-                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from, made: s.made.iter().copied().collect(),
+            let first = |all: &Self, s: &Shape| State {
+                words: s.words.clone(), tuples: s.tuples.clone(), alone: s.alone.iter().filter(|a| all.matters(k, s, (a.0, a.1))).copied().collect(), todo: (0..s.words.len()).collect(), half: vec![], is_told: false, known: r.known.clone(), home: r.home,
+                gone: BTreeSet::new(), only: BTreeMap::new(), less: BTreeMap::new(), marks: 0, shape: n, from: s.from, made: s.made.iter().copied().collect(), floor: None, starter: None, started: None,
             };
             if !shape.words.is_empty() {
-                self.begin(k, &shape, first(&shape))?;
+                let s = first(self, &shape);
+                self.begin(k, &shape, s)?;
                 continue;
             }
             // A silent step: of one part by itself, or of what nobody sees.
-            if let Some(s) = self.silent(k, first(&shape))? {
+            if let Some(s) = self.silent(k, &shape, first(self, &shape))? {
                 self.asked[k].begins.push(s);
             }
             for j in 0..shape.free.len() {
                 let mut one = shape.with(&shape.free[j]);
                 one.from = j;
-                self.begin(k, &one, first(&one))?;
+                let s = State { starter: self.joint.then_some(0), ..first(self, &one) };
+                self.begin(k, &one, s)?;
             }
         }
         Ok(())
@@ -348,46 +396,156 @@ impl<'s> Joins<'s> {
     fn begin(&mut self, k: usize, shape: &Shape, s: State) -> Check<()> {
         let acts: BTreeSet<Id> = s.words.iter().map(|w| w.0).collect();
         self.asked[k].twice |= acts.len() < s.words.len();
-        let mut made = self.stage(k, shape, s.clone(), true);
+        if let Some(b) = self.begun(k, shape, s, true)? {
+            self.asked[k].begins.push(b);
+        }
+        Ok(())
+    }
+
+    fn begun(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<Call>> {
+        let mut made = self.stage(k, shape, s.clone(), first);
         // Without the parts not every order is looked for, so that nobody tells the value is not known.
         if made.as_ref().is_err_and(is_endless) && !self.without.contains("parts") {
             self.sure.dares = true;
-            let dared = self.stage(k, shape, s, true);
+            let dared = self.stage(k, shape, s, first);
             self.sure.dares = false;
             if dared.is_ok() {
                 self.asked[k].dares = true;
                 made = dared;
             }
         }
-        if let Some(b) = made? {
-            self.asked[k].begins.push(b);
-        }
-        Ok(())
+        made
     }
 
-    fn silent(&mut self, k: usize, s: State) -> Check<Option<usize>> {
+    fn silent(&mut self, k: usize, shape: &Shape, s: State) -> Check<Option<Call>> {
+        let alts = self.quiet(k, shape, &s, true)?;
+        Ok((!alts.is_empty()).then(|| self.add(Stage { request: k, known: vec![], home: s.home, half: vec![], is_told: false, marks: 0, alts, also: None, also_marks: vec![], more: vec![] })).map(|stage| Call { stage, args: vec![] }))
+    }
+
+    /// The silent steps of the parts, each by itself.
+    fn quiet(&mut self, k: usize, shape: &Shape, s: &State, first: bool) -> Check<Vec<Alt>> {
         let scope = &self.soup.scopes[self.asked[k].request.scope];
         let mut found = vec![];
         // Nobody else is there to tell a value.
+        let sure = (self.sure.takes, self.sure.dares);
         (self.sure.takes, self.sure.dares) = (Takes::Always, true);
-        for p in &scope.parts {
+        for (i, p) in scope.parts.iter().enumerate().skip(s.floor.unwrap_or(0)).filter(|(_, p)| !s.gone.contains(p)) {
+            let had = found.len();
+            // Another of the same kind comes after the one before.
+            let beyond: Vec<usize> = s.started.iter().filter(|_| s.floor == Some(i)).map(|x| x.1).collect();
+            let mark = if matches!(p, Part::Leaf(l) if self.soup.leaves[*l].most == Some(1)) || matches!(p, Part::Scope(n) if self.soup.scopes[*n].one) { None } else { Some((Cand::Scope(0, vec![]), 0)) };
             match *p {
                 Part::Leaf(l) => {
                     for (j, _) in self.soup.leaves[l].offers.iter().enumerate().filter(|(_, o)| o.says.is_empty()) {
-                        let r = self.leaf(l, j, &[], s.clone(), true, Turn::Whole, false, None)?;
+                        let r = self.leaf(l, j, &[], s.clone(), first, Turn::Whole, false, None)?;
                         found.push(r.ok_or_else(|| self.endless(l, j))?);
                     }
                 }
                 Part::Scope(n) => found.extend(self.scope(k, n, (&vec![], &BTreeSet::new()), &[], s.clone(), BTreeSet::new())?),
             }
+            for r in &mut found[had..] {
+                r.beyond.clone_from(&beyond);
+                (r.next.floor, r.next.marks, r.next.started) = (Some(i), mark.iter().len(), mark.clone());
+            }
         }
-        self.sure.dares = false;
+        (self.sure.takes, self.sure.dares) = sure;
         let mut alts = vec![];
         for r in found {
-            self.asked[k].keyed &= r.keyed;
-            alts.push(Alt { who: r.who, tells: r.tells, beyond: vec![], marks: vec![], needs: 0, then: Go::Done(vec![]) });
+            if first {
+                self.asked[k].keyed &= r.keyed;
+            }
+            let Some(conds) = self.done(k, &r.next) else { continue };
+            let alt = Alt { who: r.who, tells: r.tells, beyond: r.beyond, marks: vec![], needs: 0, then: Go::Done(conds) };
+            let more = self.more(k, shape, &r.next)?;
+            alts.extend(more.map(|n| Alt { then: Go::Stage(n), marks: vec![None; r.next.marks], ..alt.clone() }));
+            alts.push(alt);
         }
-        Ok((!alts.is_empty()).then(|| self.add(Stage { request: k, known: vec![], home: s.home, half: vec![], is_told: false, marks: 0, alts, also: None, also_marks: vec![] })))
+        Ok(alts)
+    }
+
+    /// What must hold where nobody else takes part: those that did not meet could not. `None`: they had to.
+    fn done(&mut self, k: usize, s: &State) -> Option<Vec<E>> {
+        let shape = Shape { alone: s.alone.clone(), ..Shape::default() };
+        let differ = differ(self.soup, self.asked[k].request.scope, &shape, |t| !self.sorts(s.tuples[t]).is_empty())?;
+        Some(differ.into_iter().map(|same| self.are_not(&s.tuples, &same)).collect())
+    }
+
+    /// Whether a silent step can be added to those of this shape.
+    fn is_joint(&self, k: usize, shape: &Shape) -> bool {
+        self.joint && (!shape.free.is_empty() || self.quiet.contains(&self.asked[k].request.scope))
+    }
+
+    /// Where all are found: the stage that adds a silent step which has nothing to do with them. First those that begin with a
+    /// hidden word, each no earlier than the one before; then those of the parts, in their order. It leads to itself, for as
+    /// many as there are.
+    fn more(&mut self, k: usize, shape: &Shape, s: &State) -> Check<Option<Call>> {
+        if !self.is_joint(k, shape) {
+            return Ok(None);
+        }
+        let mut s = State { words: vec![], only: BTreeMap::new(), less: BTreeMap::new(), made: BTreeSet::new(), ..s.clone() };
+        let (scope, label) = (self.asked[k].request.scope, self.asked[k].request.label.len());
+        // One without values that did not meet is there as often as those that it could meet with are asked for.
+        while s.tuples.len() > label {
+            let t = s.tuples.len() - 1;
+            let is_enough = |a: &(usize, Id, usize)| {
+                let Oper::Comm(groups) = &self.soup.scopes[scope].ops[a.0] else { unreachable!("nobody meets in another operator") };
+                let most = groups.iter().map(|g| g.0.iter().filter(|b| **b == a.1).count()).max().unwrap_or(0);
+                s.alone.iter().filter(|b| (b.0, b.1) == (a.0, a.1) && b.2 != t).count() >= most
+            };
+            let has_values = !self.sorts(s.tuples[t]).is_empty();
+            if s.alone.iter().filter(|a| a.2 == t).any(|a| has_values || !is_enough(a)) {
+                break;
+            }
+            s.alone.retain(|a| a.2 != t);
+            s.tuples.pop();
+        }
+        self.forget(k, shape, &mut s)?;
+        let back = self.rename(k, &mut s);
+        let known: Vec<Id> = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
+        let call = |stage: usize| Call { stage, args: known.clone() }.renamed(&back);
+        if let Some(done) = self.hubs.get(&(k, s.clone())) {
+            return Ok(done.map(call));
+        }
+        let n = self.add(Stage { request: k, known: known.clone(), home: s.home, half: vec![], is_told: s.is_told, marks: s.marks, alts: vec![], also: None, also_marks: vec![], more: vec![] });
+        self.hubs.insert((k, s.clone()), Some(n));
+        self.came.push(Err((k, s.clone())));
+        self.budget.spend(self.soup.scopes[scope].span)?;
+        let sure = (std::mem::take(&mut self.sure.takes), std::mem::take(&mut self.sure.dares), std::mem::take(&mut self.sure.met));
+        let mut more = vec![];
+        for j in (s.from..shape.free.len()).filter(|_| s.floor.is_none()) {
+            let f = &shape.free[j];
+            if s.tuples.len() >= label + MANY {
+                self.asked[k].unsaid.insert((scope, f.words[0]));
+                continue;
+            }
+            let t = s.tuples.len();
+            let mut one = s.clone();
+            one.from = j;
+            one.tuples.push(f.words[0]);
+            one.words = f.words.iter().map(|a| (*a, t)).collect();
+            one.todo = (0..one.words.len()).collect();
+            one.alone.extend(f.alone.iter().filter(|a| self.matters(k, shape, **a)).map(|(i, a)| (*i, *a, t)));
+            one.made.extend(&f.made);
+            one.starter = Some(0);
+            if let Some((c, mark)) = one.started.take().filter(|_| s.from == j) {
+                let all = self.candidates(k, shape, &one, 0)?;
+                let not = all.iter().take_while(|d| **d != c).cloned().collect();
+                if all.contains(&c) {
+                    one.less.insert(0, Less { not, after: BTreeMap::from([(c, mark)]) });
+                }
+            }
+            let marks = one.prune();
+            more.extend(self.begun(k, shape, one, false)?.map(|c| (c, marks)));
+        }
+        let alts = self.quiet(k, shape, &s, false)?;
+        (self.sure.takes, self.sure.dares, self.sure.met) = sure;
+        if alts.is_empty() && more.is_empty() {
+            self.hubs.insert((k, s), None);
+            return Ok(None);
+        }
+        (self.stages[n].alts, self.stages[n].more) = (alts, more);
+        self.asked[k].twice = true;
+        Ok(Some(call(n)))
     }
 
     fn add(&mut self, s: Stage) -> usize {
@@ -398,13 +556,49 @@ impl<'s> Joins<'s> {
     // Stages.
 
     /// The stage that answers this question, or none where nobody ever can.
-    fn stage(&mut self, k: usize, shape: &Shape, mut s: State, first: bool) -> Check<Option<usize>> {
+    fn stage(&mut self, k: usize, shape: &Shape, mut s: State, first: bool) -> Check<Option<Call>> {
         self.forget(k, shape, &mut s)?;
+        let back = self.rename(k, &mut s);
+        Ok(self.answer(k, shape, s, first)?.map(|c| c.renamed(&back)))
+    }
+
+    /// The words and the tuples that are still spoken of, numbered from the first: a question asked a second time with others is
+    /// the same. What the variables of its values were called.
+    fn rename(&mut self, k: usize, s: &mut State) -> BTreeMap<Id, Id> {
+        let label = self.asked[k].request.label.len();
+        let words: BTreeSet<usize> = s.todo.iter().chain(s.half.iter().flat_map(|h| h.words())).copied().collect();
+        let tuples: BTreeSet<usize> = (0..label).chain(words.iter().map(|w| s.words[*w].1)).chain(s.alone.iter().map(|a| a.2)).collect();
+        if words.len() == s.words.len() && tuples.len() == s.tuples.len() {
+            return BTreeMap::new();
+        }
+        let place = |all: BTreeSet<usize>| all.into_iter().zip(0..).collect::<BTreeMap<usize, usize>>();
+        let (word, tuple) = (place(words), place(tuples));
+        let before: Vec<Id> = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
+        s.words = word.keys().map(|w| (s.words[*w].0, tuple[&s.words[*w].1])).collect();
+        s.tuples = tuple.keys().map(|t| s.tuples[*t]).collect();
+        s.todo = s.todo.iter().map(|w| word[w]).collect();
+        for h in &mut s.half {
+            if let Half::Scope(_, _, lacks) = h {
+                lacks.iter_mut().for_each(|x| x.0 = tuple[&x.0]);
+            }
+            let (Half::Leaf(_, _, w) | Half::Scope(_, w, _)) = h;
+            w.iter_mut().for_each(|w| *w = word[w]);
+        }
+        s.alone.iter_mut().for_each(|a| a.2 = tuple[&a.2]);
+        s.known = s.known.iter().map(|x| (tuple[&x.0], x.1)).collect();
+        s.only = std::mem::take(&mut s.only).into_iter().map(|(w, c)| (word[&w], c)).collect();
+        s.less = std::mem::take(&mut s.less).into_iter().map(|(w, l)| (word[&w], l)).collect();
+        s.starter = s.starter.and_then(|w| word.get(&w).copied());
+        let after: Vec<Id> = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
+        after.into_iter().zip(before).filter(|(a, b)| a != b).collect()
+    }
+
+    fn answer(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<Call>> {
         let dares = self.sure.dares;
         if dares {
             // An order in which every value is told goes first.
             self.sure.dares = false;
-            let made = self.stage(k, shape, s.clone(), first);
+            let made = self.answer(k, shape, s.clone(), first);
             self.sure.dares = true;
             if !made.as_ref().is_err_and(is_endless) {
                 return made;
@@ -414,10 +608,37 @@ impl<'s> Joins<'s> {
         if let Some(done) = self.memo.get(&key).filter(|_| !self.without.contains("sharing")) {
             return done.clone();
         }
-        self.budget.spend(self.soup.scopes[self.asked[k].request.scope].span)?;
+        let known: Vec<Id> = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
+        if let Some(met) = self.doing.get(&key).copied() {
+            let stage = met.unwrap_or_else(|| self.add(Stage { request: k, known: known.clone(), home: s.home, half: s.half.clone(), is_told: s.is_told, marks: s.marks, alts: vec![], also: None, also_marks: vec![], more: vec![] }));
+            self.doing.insert(key, Some(stage));
+            return Ok(Some(Call { stage, args: known }));
+        }
+        let span = self.soup.scopes[self.asked[k].request.scope].span;
+        self.budget.spend(span)?;
+        if s.words.len() + s.alone.len() > shape.words.len() + shape.alone.len() + WAIT {
+            return Err(Message::refused(span, "a step in which any number of processes wait for each other", "an `allow` with the joint actions that are meant"));
+        }
+        let (since, marks) = (self.came.len(), s.marks);
+        self.doing.insert(key.clone(), None);
         let made = self.make(k, shape, s, first);
-        if made.as_ref().err().is_none_or(|m| m.what.starts_with(ENDLESS)) {
-            self.memo.insert(key, made.clone());
+        if let Some(Some(n)) = self.doing.remove(&key) {
+            match &made {
+                Ok(then) => (self.stages[n].also, self.stages[n].also_marks) = (then.clone(), (0..marks).collect()),
+                // Those that lead to it lead nowhere.
+                Err(_) => {
+                    for key in self.came.split_off(since) {
+                        match key {
+                            Ok(key) => drop(self.memo.remove(&key)),
+                            Err(hub) => drop(self.hubs.remove(&hub)),
+                        }
+                    }
+                }
+            }
+        }
+        if made.as_ref().err().is_none_or(is_endless) {
+            self.memo.insert(key.clone(), made.clone());
+            self.came.push(Ok(key));
         }
         made
     }
@@ -428,6 +649,12 @@ impl<'s> Joins<'s> {
         let read: BTreeSet<usize> = s.todo.iter().chain(s.half.iter().flat_map(|h| h.words())).map(|w| s.words[*w].1).chain(s.alone.iter().map(|a| a.2)).chain(0..label).collect();
         s.known.retain(|x| read.contains(&x.0));
         let scope = &self.soup.scopes[self.asked[k].request.scope];
+        if self.is_joint(k, shape) {
+            // Anybody can still be asked for a silent step.
+            s.gone.retain(|p| scope.parts.iter().skip(s.floor.unwrap_or(0)).any(|q| p == q));
+            s.only.retain(|w, _| s.todo.contains(w));
+            return Ok(());
+        }
         let mut acts: BTreeSet<Id> = s.todo.iter().map(|w| s.words[*w].0).collect();
         // One that says a hidden word besides can make another be looked for.
         let open: BTreeSet<Id> = if acts.is_empty() { BTreeSet::new() } else { shape.free.iter().skip(s.from).filter(|f| f.words.len() > 1).flat_map(|f| &f.words).copied().collect() };
@@ -452,7 +679,7 @@ impl<'s> Joins<'s> {
     }
 
     /// First as if every value that may turn out to be anything were one that a partner has to tell; and where none does, so.
-    fn make(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<usize>> {
+    fn make(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<Call>> {
         let (takes, met) = (std::mem::take(&mut self.sure.takes), std::mem::take(&mut self.sure.met));
         let mut made = self.make_now(k, shape, s.clone(), first);
         if self.sure.met && made.as_ref().is_err_and(|m| m.what.starts_with(ENDLESS)) {
@@ -468,7 +695,7 @@ impl<'s> Joins<'s> {
         made
     }
 
-    fn make_now(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<usize>> {
+    fn make_now(&mut self, k: usize, shape: &Shape, s: State, first: bool) -> Check<Option<Call>> {
         if self.is_to_ask(k, &s) {
             if let Some(ready) = self.asker(k, &s) {
                 return self.alternatives(k, shape, &s, vec![ready], None, false);
@@ -508,7 +735,7 @@ impl<'s> Joins<'s> {
     }
 
     /// Of each word, who can say it now, and who must be told something first.
-    fn word(&mut self, k: usize, shape: &Shape, s: &State, first: bool, chooses: bool) -> Check<Option<usize>> {
+    fn word(&mut self, k: usize, shape: &Shape, s: &State, first: bool, chooses: bool) -> Check<Option<Call>> {
         let mut choices: Vec<(usize, usize, Vec<(Cand, Ready)>, BTreeSet<Cand>)> = vec![];
         let mut late = None;
         for w in s.todo.iter().copied().collect::<Vec<_>>() {
@@ -580,7 +807,7 @@ impl<'s> Joins<'s> {
 
     /// The stage that looks for this word: those who can say it now, and then the `later`.
     #[allow(clippy::too_many_arguments)]
-    fn choose(&mut self, k: usize, shape: &Shape, s: &State, w: usize, ready: Vec<(Cand, Ready)>, later: BTreeSet<Cand>, first: bool) -> Check<Option<usize>> {
+    fn choose(&mut self, k: usize, shape: &Shape, s: &State, w: usize, ready: Vec<(Cand, Ready)>, later: BTreeSet<Cand>, first: bool) -> Check<Option<Call>> {
         let twins: Vec<usize> = if self.without.contains("orders") { vec![] } else { s.todo.iter().copied().filter(|v| *v != w && self.are_twins(k, s, *v, w)).collect() };
         let also = if later.is_empty() {
             None
@@ -617,23 +844,29 @@ impl<'s> Joins<'s> {
                 r.next.marks += 1;
                 r.needs = self.follow(k, shape, &r.next, &twins, &c)?;
             }
+            if r.next.starter.is_some_and(|v| !r.next.todo.contains(&v)) {
+                r.next.starter = None;
+                if !is_one && !matches!(c, Cand::Leaf(_, _, Some(_))) {
+                    r.next.started = Some((c.clone(), mark));
+                    r.next.marks = mark + 1;
+                }
+            }
             all.push(r);
         }
         self.alternatives(k, shape, s, all, also, first)
     }
 
     /// The stage of these, with all that follows.
-    fn alternatives(&mut self, k: usize, shape: &Shape, s: &State, ready: Vec<Ready>, also: Option<(usize, Vec<usize>)>, first: bool) -> Check<Option<usize>> {
+    fn alternatives(&mut self, k: usize, shape: &Shape, s: &State, ready: Vec<Ready>, also: Option<(Call, Vec<usize>)>, first: bool) -> Check<Option<Call>> {
         let mut alts = vec![];
         for mut r in ready {
             let marks = r.next.prune().into_iter().map(|m| (m < s.marks).then_some(m)).collect();
+            let mut more = None;
             let then = if r.next.todo.is_empty() && r.next.half.is_empty() && !self.is_to_ask(k, &r.next) {
-                let done = Shape { alone: r.next.alone.clone(), ..Shape::default() };
-                let scope = self.asked[k].request.scope;
-                let Some(differ) = differ(self.soup, scope, &done, |t| !self.sorts(r.next.tuples[t]).is_empty()) else { continue };
-                let tuples = r.next.tuples.clone();
+                let Some(conds) = self.done(k, &r.next) else { continue };
                 self.asked[k].made.extend(&r.next.made);
-                Go::Done(differ.into_iter().map(|same| self.are_not(&tuples, &same)).collect())
+                more = self.more(k, shape, &r.next)?;
+                Go::Done(conds)
             } else {
                 match self.stage(k, shape, r.next, false)? {
                     Some(n) => Go::Stage(n),
@@ -643,19 +876,22 @@ impl<'s> Joins<'s> {
             if first {
                 self.asked[k].keyed &= r.keyed;
             }
-            alts.push(Alt { who: r.who, tells: r.tells, beyond: r.beyond, marks, needs: r.needs, then });
+            let alt = Alt { who: r.who, tells: r.tells, beyond: r.beyond, marks, needs: r.needs, then };
+            alts.extend(more.map(|n| Alt { then: Go::Stage(n), ..alt.clone() }));
+            alts.push(alt);
         }
         if let (true, Some((n, marks))) = (alts.is_empty(), &also) {
             if marks.len() == s.marks {
-                return Ok(Some(*n));
+                return Ok(Some(n.clone()));
             }
         }
         if alts.is_empty() && also.is_none() {
             return Ok(None);
         }
         let (also, also_marks) = also.map_or((None, vec![]), |(n, m)| (Some(n), m));
-        let known = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
-        Ok(Some(self.add(Stage { request: k, known, home: s.home, half: s.half.clone(), is_told: s.is_told, marks: s.marks, alts, also, also_marks })))
+        let known: Vec<Id> = s.known.iter().map(|x| self.slot_var(&s.tuples, *x)).collect();
+        let stage = self.add(Stage { request: k, known: known.clone(), home: s.home, half: s.half.clone(), is_told: s.is_told, marks: s.marks, alts, also, also_marks, more: vec![] });
+        Ok(Some(Call { stage, args: known }))
     }
 
     /// Not all of these tuples have the same values.
@@ -748,11 +984,12 @@ impl<'s> Joins<'s> {
         let shown = self.wants.alphabet(Part::Scope(n));
         let span = self.soup.scopes[n].span;
         let mut others: Bag = s.todo.iter().map(|w| s.words[*w].0).filter(|a| shown.contains(a)).collect();
-        others.extend(shape.free.iter().skip(s.from).flat_map(|f| &f.words).filter(|a| shown.contains(a)));
+        // What nothing depends on is not asked for: `hidden` has it.
+        others.extend(shape.free.iter().skip(s.from).filter(|f| !self.is_idle(k, shape, f)).flat_map(|f| &f.words).filter(|a| shown.contains(a)));
         others.sort_unstable();
         others.remove(others.iter().position(|a| *a == act).expect("it is one of them"));
         // What is hidden may be there more than once, for some that met inside; what `hidden` has is not said here again.
-        let open: BTreeSet<Id> = shape.free.iter().skip(s.from).filter(|f| !self.is_any(k, f)).flat_map(|f| &f.words).copied().filter(|a| shown.contains(a)).collect();
+        let open: BTreeSet<Id> = shape.free.iter().skip(s.from).filter(|f| !self.is_any(k, shape, f)).flat_map(|f| &f.words).copied().filter(|a| shown.contains(a)).collect();
         let most: Vec<(Id, usize, bool)> = open.iter().map(|a| (*a, self.wants.most(n, *a))).map(|(a, (m, is_sure))| (a, m, is_sure)).collect();
         self.asked[k].unsaid.extend(most.iter().filter(|m| !m.2).map(|m| (n, m.0)));
         for (a, most, _) in most {
@@ -950,13 +1187,23 @@ impl<'s> Joins<'s> {
             return BTreeSet::new();
         }
         let shown = self.wants.alphabet(Part::Scope(n));
-        shape.free.iter().skip(from).filter(|f| self.is_any(k, f) && (f.alone.is_empty() || bag.contains(&f.words[0]))).map(|f| f.words[0]).filter(|a| shown.contains(a)).collect()
+        shape.free.iter().skip(from).filter(|f| self.is_any(k, shape, f) && (self.is_idle(k, shape, f) || bag.contains(&f.words[0]))).map(|f| f.words[0]).filter(|a| shown.contains(a)).collect()
+    }
+    /// Whether nobody whom it could meet can stand alone in the same step: then nothing depends on it, whatever its values.
+    fn is_idle(&self, k: usize, shape: &Shape, f: &Free) -> bool {
+        f.words.len() == 1 && !f.alone.iter().any(|a| self.matters(k, shape, *a))
+    }
+    /// Whether one that stands alone here could have had to meet with others that stand alone in the same step.
+    fn matters(&self, k: usize, shape: &Shape, (i, a): (usize, Id)) -> bool {
+        let Oper::Comm(groups) = &self.soup.scopes[self.asked[k].request.scope].ops[i] else { unreachable!("nobody meets in another operator") };
+        let is_there = |b: Id| shape.alone.iter().any(|x| (x.0, x.1) == (i, b)) || shape.free.iter().any(|f| f.alone.contains(&(i, b)));
+        groups.iter().any(|g| g.0.contains(&a) && g.0.iter().all(|b| is_there(*b)))
     }
     /// Whether it is no matter how many there are of it, once there is one.
-    fn is_any(&self, k: usize, f: &Free) -> bool {
+    fn is_any(&self, k: usize, shape: &Shape, f: &Free) -> bool {
         let ops = &self.soup.scopes[self.asked[k].request.scope].ops;
         let once = |x: &(usize, Id)| matches!(&ops[x.0], Oper::Comm(groups) if groups.iter().all(|g| g.0.iter().filter(|a| **a == x.1).count() < 2));
-        f.words.len() == 1 && (f.alone.is_empty() || self.sorts(f.words[0]).is_empty() && f.alone.iter().all(once))
+        self.is_idle(k, shape, f) || f.words.len() == 1 && (self.sorts(f.words[0]).is_empty() && f.alone.iter().all(once))
     }
 
     fn scope(&mut self, k: usize, n: Id, (bag, hidden): (&Bag, &BTreeSet<Id>), share: &[usize], mut next: State, later: BTreeSet<Slot>) -> Check<Option<Ready>> {
@@ -1018,7 +1265,7 @@ impl<'s> Joins<'s> {
                     let (t, n) = (next.tuples.len(), next.words.len());
                     next.tuples.push(f.words[0]);
                     next.words.extend(f.words.iter().map(|b| (*b, t)));
-                    next.alone.extend(f.alone.iter().map(|(k, b)| (*k, *b, t)));
+                    next.alone.extend(f.alone.iter().filter(|a| self.matters(k, shape, **a)).map(|(k, b)| (*k, *b, t)));
                     next.made.extend(&f.made);
                     let own = n + f.words.iter().position(|b| b == a).expect("it is one of them");
                     next.todo.extend((n..next.words.len()).filter(|v| *v != own));
@@ -1036,9 +1283,9 @@ impl State {
     /// Only the marks that some word has still to do with, in order: which they were.
     fn prune(&mut self) -> Vec<usize> {
         self.less.retain(|w, _| self.todo.contains(w));
-        let kept: BTreeSet<usize> = self.less.values().flat_map(|l| l.after.values()).copied().collect();
+        let kept: BTreeSet<usize> = self.less.values().flat_map(|l| l.after.values()).chain(self.started.iter().map(|x| &x.1)).copied().collect();
         let kept: Vec<usize> = kept.into_iter().collect();
-        for m in self.less.values_mut().flat_map(|l| l.after.values_mut()) {
+        for m in self.less.values_mut().flat_map(|l| l.after.values_mut()).chain(self.started.iter_mut().map(|x| &mut x.1)) {
             *m = kept.iter().position(|k| k == m).expect("just collected");
         }
         self.marks = kept.len();

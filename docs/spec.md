@@ -640,7 +640,7 @@ The command line is
 ```sh
 naima-codegen generate [--check | --front-end] [--project DIR]
 naima-codegen check-refinement [--properties | --no-model] [--project DIR] [group...]
-naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] MODEL
+naima-codegen check-program [--against SPEC] [--source-root DIR] [--max-states N] [--weak] [--joint] MODEL
 ```
 
 and the same with `python -m naima_codegen`. `generate` writes the generated

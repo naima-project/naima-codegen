@@ -2,7 +2,7 @@
 //! changes. A search reads the state and changes nothing; a step that is accepted works out all that is new, and only then
 //! puts it in its place.
 use super::super::{body::{bare, Body}, list_of, name::Scope, Module};
-use super::join::{Alt, Asked, Go, Half, Index, Stage, Turn, Who};
+use super::join::{Call, Alt, Asked, Go, Half, Index, Stage, Turn, Who};
 use super::never::{never, Never};
 use super::soup::{After, Leaf, Offer, Plant, Soup};
 use crate::low::{Do, Meet, Waits};
@@ -70,7 +70,7 @@ struct Met {
 impl Met {
     fn ask(&mut self, k: usize, asked: &[Asked], stages: &[Stage]) {
         if self.asked.insert(k) {
-            asked[k].begins.iter().for_each(|s| self.stage(*s, asked, stages));
+            asked[k].begins.iter().for_each(|c| self.stage(c.stage, asked, stages));
         }
     }
     fn stage(&mut self, s: usize, asked: &[Asked], stages: &[Stage]) {
@@ -88,13 +88,11 @@ impl Met {
                 Who::Scope { asks, .. } => self.ask(*asks, asked, stages),
                 Who::Told { .. } | Who::Asker(_) => {}
             }
-            if let Go::Stage(n) = a.then {
-                self.stage(n, asked, stages);
+            if let Go::Stage(c) = &a.then {
+                self.stage(c.stage, asked, stages);
             }
         }
-        if let Some(n) = stages[s].also {
-            self.stage(n, asked, stages);
-        }
+        stages[s].also.iter().chain(stages[s].more.iter().map(|c| &c.0)).for_each(|c| self.stage(c.stage, asked, stages));
     }
 }
 
@@ -650,7 +648,7 @@ impl<'s> Plan<'s> {
         let mut b = Body::new(m, Scope::without(OWN));
         self.head(&mut b, &format!("r{k}"), a.request.home, &[], 0, &a.known, self.asker_of(m, a, false));
         for (n, s) in a.begins.iter().enumerate() {
-            let call = self.call(&mut b, *s, &[]);
+            let call = self.call(&mut b, s, &[]);
             self.under(&mut b, a.begins.len() > 1, n, 2, |b, deep| {
                 b.line(deep, &format!("if {call}? {{"));
                 b.line(deep + 1, "return Ok(true);");
@@ -661,13 +659,13 @@ impl<'s> Plan<'s> {
         b.line(1, "}");
         b.text
     }
-    fn call(&self, b: &mut Body<'_, '_>, s: usize, marks: &[usize]) -> String {
-        let stage = &self.stages[s];
+    fn call(&self, b: &mut Body<'_, '_>, c: &Call, marks: &[usize]) -> String {
+        let (s, stage) = (c.stage, &self.stages[c.stage]);
         let home: String = stage.home.then(|| "h, ".to_string()).into_iter().chain(stage.half.iter().enumerate().map(|(p, h)| match h {
             Half::Leaf(..) => format!("p{p}, "),
             Half::Scope(..) => format!("&mut *p{p}, "),
         })).chain(marks.iter().map(|q| format!("q{q}, "))).collect();
-        let known: String = stage.known.iter().map(|i| b.refer(&b.m.core.read(*i, Span::default())) + ", ").collect();
+        let known: String = c.args.iter().map(|i| b.refer(&b.m.core.read(*i, Span::default())) + ", ").collect();
         format!("self.s{s}(cx, {home}{known}&mut *k)")
     }
     /// One of several alternatives, under its own key.
@@ -686,7 +684,7 @@ impl<'s> Plan<'s> {
         let mut b = Body::new(m, Scope::without(OWN));
         b.again = true;
         self.head(&mut b, &format!("s{k}"), s.home, &s.half, s.marks, &s.known, self.asker_of(m, &self.asked[s.request], s.is_told));
-        let many = s.alts.len() + s.also.iter().len() > 1;
+        let many = s.alts.len() + s.also.iter().len() + s.more.len() > 1;
         for (n, a) in s.alts.iter().enumerate() {
             self.under(&mut b, many, n, 2, |b, deep| {
                 b.within(|b| match &a.who {
@@ -718,9 +716,10 @@ impl<'s> Plan<'s> {
                 })
             });
         }
-        if let Some(n) = s.also {
-            let call = self.call(&mut b, n, &s.also_marks);
-            self.under(&mut b, many, s.alts.len(), 2, |b, deep| {
+        let beside = s.also.iter().map(|n| (n, &s.also_marks[..])).chain(s.more.iter().map(|(n, marks)| (n, &marks[..])));
+        for (i, (n, marks)) in beside.enumerate() {
+            let call = self.call(&mut b, n, marks);
+            self.under(&mut b, many, s.alts.len() + i, 2, |b, deep| {
                 b.line(deep, &format!("if {call}? {{"));
                 b.line(deep + 1, "return Ok(true);");
                 b.line(deep, "}");
@@ -753,7 +752,7 @@ impl<'s> Plan<'s> {
         let meet = Meet { half, marks: a.marks.clone(), ..meet };
         let read = |i: &Id| m.core.read(*i, Span::default());
         match &a.then {
-            Go::Stage(n) => vec![Do::Meets(Box::new(Meet { then: Some(*n), home: self.stages[*n].home, with: self.stages[*n].known.iter().map(read).collect(), ..meet }))],
+            Go::Stage(c) => vec![Do::Meets(Box::new(Meet { then: Some(c.stage), home: self.stages[c.stage].home, with: c.args.iter().map(read).collect(), ..meet }))],
             Go::Done(all) => {
                 let done = Do::Meets(Box::new(Meet { with: self.asked[s.request].label.iter().map(read).collect(), ..meet }));
                 all.iter().rev().fold(vec![done], |then, e| vec![Do::If(e.clone(), then, vec![])])
@@ -1043,7 +1042,7 @@ impl rt::steps::Steps for State {{
         // In the table the stages have the numbers of their rows.
         let rows: BTreeMap<usize, usize> = met.stages.iter().enumerate().map(|(n, s)| (*s, n)).collect();
         let row = |s: usize| rows[&s];
-        let rows = |k: usize| self.asked[k].begins.iter().map(|s| row(*s).to_string()).collect::<Vec<_>>().join(", ");
+        let rows = |k: usize| self.asked[k].begins.iter().map(|c| row(c.stage).to_string()).collect::<Vec<_>>().join(", ");
         o += "        static WAYS: &rt::soup::Ways = &[\n";
         for s in &met.stages {
             let s = &self.stages[*s];
@@ -1053,9 +1052,9 @@ impl rt::steps::Steps for State {{
                     Who::Leaf { leaf, offer, .. } => format!("rt::soup::Can::Is({leaf}, {})", self.soup.leaves[*leaf].offers[*offer].at),
                     Who::Scope { asks, .. } => format!("rt::soup::Can::All(&[{}])", rows(*asks)),
                 };
-                format!("({who}, {})", match a.then { Go::Stage(n) => row(n).to_string(), Go::Done(_) => "rt::soup::FOUND".into() })
+                format!("({who}, {})", match &a.then { Go::Stage(c) => row(c.stage).to_string(), Go::Done(_) => "rt::soup::FOUND".into() })
             }).collect();
-            let _ = writeln!(o, "            (&[{}], {}),", alts.join(", "), s.also.map_or("rt::soup::NONE".into(), |n| row(n).to_string()));
+            let _ = writeln!(o, "            (&[{}], {}),", alts.join(", "), s.also.as_ref().map_or("rt::soup::NONE".into(), |c| row(c.stage).to_string()));
         }
         let begins: Vec<String> = begins.iter().map(|k| rows(*k)).filter(|r| !r.is_empty()).collect();
         let _ = writeln!(o, "        ];\n        rt::soup::could(WAYS, &[{}], &|kind, place| match kind {{", begins.join(", "));

@@ -26,6 +26,9 @@ pub struct Asks<'a> {
     pub questions: &'a [&'a str],
     /// Of `OPTIMISATIONS`, those that are left out: only to be measured.
     pub without: &'a [&'a str],
+    /// Whether a silent step is also offered together with others that have nothing to do with it, as in mCRL2. There are as many
+    /// more steps as there are sets of silent ones, and each is one after the other as well: so not without being asked.
+    pub joint: bool,
 }
 
 /// None changes what a program can do. `indexes`: a process is found by its values, and not one by one. `parts`: who knows a part
@@ -47,6 +50,7 @@ fn printed(mut core: Core, found: &std::rc::Rc<Found<'_>>, asks: &Asks<'_>) -> C
     let init = core.init.clone().ok_or_else(|| Message::refused(Span::default(), "no initial process", "one init declaration"))?;
     let soup = soup::soup(&mut core, &init)?;
     let mut joins = Joins::new(&mut core, &soup);
+    joins.joint = asks.joint;
     joins.without = asks.without.iter().map(|w| w.to_string()).collect();
     let (roots, questions) = roots(&mut joins, asks, init.span)?;
     let Joins { asked, stages, indexes, homes, .. } = joins;

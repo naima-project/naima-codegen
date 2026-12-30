@@ -21,7 +21,7 @@ start, and that is what lps2lts gets.
 The same steps means strong bisimilarity, and nothing less is taken for it. A program does not offer a step together with
 an independent silent one, so some that hide are different in that sense: it is a defect that is open, and the kept models
 that show it (the smallest are silent_joint_visible and silent_joint_silent) are compared like the others and told as
-known defects. `--weak` asks another question, whose good answer is "weakly same" and never "same": a visible step must be
+known defects. Made with `--joint` a program offers those steps too, and is held to be the same with no exception. `--weak` asks another question, whose good answer is "weakly same" and never "same": a visible step must be
 answered at once by the same label, followed by any number of silent ones, and a silent step by any number of silent
 ones. So the labels enabled in matching states are the same. The known defects are asked that too, beside, not instead.
 
@@ -57,7 +57,7 @@ EXPECTED_REFUSED = {}
 # Disagreements and faults of the compiler of today, each kept as a small model.
 JOINT = "a silent step is never offered together with an independent one, and mCRL2 offers it"
 KNOWN = {name: JOINT for name in """allow_of_hide comm_of_hide family_composite family_silent hide_of_comm silent_beside_visible
-silent_joint_silent silent_joint_visible silent_pairs""".split()}
+silent_joint_ordered silent_joint_silent silent_joint_visible silent_pairs""".split()}
 # Models of which mCRL2 gives other steps when it is asked in another way, with words of what is said then. They are kept
 # for that, and counted as disputed: no success, and no failure of the program either.
 DISPUTED = {"alphabet_reduction": "with -z"}
@@ -343,6 +343,8 @@ fn text<A: Debug>(label: &[A]) -> String {
 WITHOUT = []
 # Whether it was asked to take a model that is the same only up to independent silent steps.
 WEAK = False
+# Whether the programs are made with `--joint`: silent steps are then offered together too, as in mCRL2.
+JOINED = False
 
 
 def main_rs(folders):
@@ -390,6 +392,7 @@ class Case:
         self.tree = None
         # Whether it may also be the same only up to independent silent steps: when it was asked, never because it is so.
         self.weak = weak
+        self.joint = JOINED
         self.verdict, self.detail, self.states = None, "", 0
 
     def say(self, verdict, detail=""):
@@ -443,7 +446,7 @@ def compare(compiler, cases, bound, tmp, library=None, jobs=JOBS):
         case.folder = folder
         (folder / "main.mcrl2").write_text(case.model)
         (folder / "spec.mcrl2").write_text(case.spec)
-        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)),
+        result = run([compiler, "rust", "--program", *(x for w in WITHOUT for x in ("--without", w)), *(["--joint"] if case.joint else []),
                       *(["--source-root", case.root, case.file, folder] if case.file else ["main.mcrl2", "."])], 60, cwd=folder)
         if result is None:
             case.say("failed", "the compiler did not finish")
@@ -614,7 +617,7 @@ def check_file(path, spec, root, bound, tmp):
         case.say("failed", f"{type(e).__name__}: {e}")
     if case.verdict == "different" and not WEAK and re.search(r"\b(hide|tau)\b", case.model + case.spec):
         case.detail += "\nThis is step for step. --weak asks the other question: whether they are the same up to independent silent steps."
-    print(f"{path.name}: {case.verdict}" + (f", {case.states} states" if case.verdict in GOOD else f"\n{case.detail[:2000]}"))
+    print(f"{path.name}: {case.verdict}" + (f", {case.states} states" + (", made with --joint" if JOINED else "") if case.verdict in GOOD else f"\n{case.detail[:2000]}"))
     return 0 if case.verdict in GOOD else 1 if case.verdict == "different" else 2
 
 
@@ -627,7 +630,7 @@ def check_kept(compiler, names, bound, demand_all, tmp):
         if not demand_all and verdict == "refused" and case.name in EXPECTED_REFUSED \
                 and EXPECTED_REFUSED[case.name] in case.detail:
             verdict = "refused as expected"
-        elif not demand_all and verdict == "different" and case.name in KNOWN:
+        elif not demand_all and verdict == "different" and case.name in KNOWN and not JOINED:
             verdict = "different, a known defect"
             print(f"{case.name}: {verdict}: {KNOWN[case.name]}")
         elif not demand_all and verdict == "disputed" and DISPUTED.get(case.name, "\n") in case.detail:
@@ -637,11 +640,11 @@ def check_kept(compiler, names, bound, demand_all, tmp):
         elif verdict not in GOOD:
             bad += 1
             print(f"{case.name}: {verdict}\n    {case.detail[:900]}")
-        elif case.name in EXPECTED_REFUSED or case.name in KNOWN or case.name in DISPUTED:
+        elif case.name in EXPECTED_REFUSED or case.name in KNOWN and not JOINED or case.name in DISPUTED:
             print(f"{case.name}: agrees now, take it out of the table")
         tally[verdict] = tally.get(verdict, 0) + 1
     print(f"{len(cases)} models: " + ", ".join(f"{n} {v}" for v, n in sorted(tally.items())))
-    if not WEAK and (beside := [c for c in kept(names) if c.name in KNOWN]):
+    if not WEAK and not JOINED and (beside := [c for c in kept(names) if c.name in KNOWN]):
         for case in beside:
             case.weak = True
         compare(compiler, beside, bound, tmp / "weak")
@@ -1121,6 +1124,10 @@ def check_random(compiler, number, seed, bound, tmp):
 
 PROGRAM = "crates/rust/src/print/program/"
 MUTANTS = {
+    "what is hidden and can meet nobody is said once at most": (PROGRAM + "join.rs", "(self.is_idle(k, shape, f) || bag", "(f.alone.is_empty() || bag"),
+    "--joint: of silent steps that are alike two of one kind are not put together": (PROGRAM + "join.rs", "take_while(|d| **d != c)", "filter(|_| true)"),
+    "--joint: a silent step is added though it had to meet": (PROGRAM + "join.rs", "f.alone.iter().filter(|a| self.matters(k, shape, **a)).map(|(i, a)| (*i, *a, t))", "f.alone.iter().filter(|_| false).map(|(i, a)| (*i, *a, t))"),
+    "--joint: silent steps of the parts are not put together": (PROGRAM + "join.rs", "let alts = self.quiet(k, shape, &s, false)?;", "let alts: Vec<Alt> = vec![];"),
     "who does not know a value is never told it first": (PROGRAM + "join.rs", "self.sure.dares = true;\n            let dared", "let dared"),
     "a sum on the way is cut to 64 bits": ("crates/core_lang/src/room.rs", "a.max(b) + 1,", "*a.max(b),"),
     "what a scope says besides is not hidden": (PROGRAM + "join.rs", "(bag, &self.hidden(k, shape, s.from, *n, bag))", "(bag, &BTreeSet::new())"),
@@ -1159,9 +1166,7 @@ MUTANTS = {
     "allow forgets what is hidden": (PROGRAM + "want.rs", ".filter(|_| !s.free.is_empty())", ".filter(|_| false)"),
     "a part acts alone beside a comm it must take": (PROGRAM + "want.rs", "return None;\n                }",
                                                      "continue;\n                }"),
-    "comm forgets the case of unequal data": (PROGRAM + "join.rs",
-                                              "Go::Done(differ.into_iter().map(|same| self.are_not(&tuples, &same)).collect())",
-                                              "let _ = (differ, tuples);\n                Go::Done(vec![])"),
+    "comm forgets the case of unequal data": (PROGRAM + "join.rs", "Some(differ.into_iter().map(|same| self.are_not(&s.tuples, &same)).collect())", "Some(differ.into_iter().take(0).map(|same| self.are_not(&s.tuples, &same)).collect())"),
     "comm joins unequal data": (PROGRAM + "join.rs", "guards.push(equal(e, self.core.read(v, e.span)));",
                                 "let _ = equal;"),
     "words count as alike when they are not": (PROGRAM + "join.rs", "(t == u || self.are_same(k, s, t, u))", "(t == u || t != u)"),
@@ -1210,7 +1215,8 @@ def check_mutants(names, bound, tmp):
             cases = [c for c in kept(names) if c.name not in EXPECTED_REFUSED]
             for case in cases:
                 # Without the mutation it is not the same step for step: a mutant is noticed where not even this is left.
-                case.weak = case.name in KNOWN
+                case.joint = name.startswith("--joint")
+                case.weak = case.name in KNOWN and not case.joint
             folder = tmp / f"w{worker}_{len(out)}"
             compare(target / "debug/compiler", cases, bound, folder, library, max(1, JOBS // WORKERS))
             wrong = [c.name for c in cases if c.verdict in ("different", "failed")]
@@ -1246,13 +1252,14 @@ def main():
     parser.add_argument("--file", type=Path)
     parser.add_argument("--source-root", type=Path, help="with --file: the folder that the includes may not leave; else that of the model")
     parser.add_argument("--weak", action="store_true", help="take also what is the same only up to independent silent steps, and say which it is")
+    parser.add_argument("--joint", action="store_true", help="of programs made with `--joint`, which offer silent steps together too")
     parser.add_argument("--spec", type=Path, help="with --file: the model that mCRL2 reads, where it cannot linearise FILE")
     options = parser.parse_args()
     children.end_with_us()
     sys.stdout.reconfigure(line_buffering=True)
     WITHOUT.extend(options.without)
-    global WEAK
-    WEAK = options.weak
+    global WEAK, JOINED
+    WEAK, JOINED = options.weak, options.joint
     with TemporaryDirectory() as temporary:
         tmp = options.keep or Path(temporary)
         tmp.mkdir(parents=True, exist_ok=True)

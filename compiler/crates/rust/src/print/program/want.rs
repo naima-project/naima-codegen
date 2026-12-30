@@ -1,8 +1,9 @@
 //! What a scope can show, and what its parts must say for it: the operators read backwards, from a label to the words that
 //! make it. Data are not known here, only names; what depends on data is left as a condition.
 //!
-//! A silent step of a part has no share in a label, so it is never put together with another step: the two can be made one
-//! after the other, in either order, and lead where the joint step leads. Everything else that a scope can do is here.
+//! A silent step of a part has no share in a label, so it is not put together with another step: the two can be made one after
+//! the other, in either order, and lead where the joint step leads. Where that is wanted too, `Joins::more` adds it. Everything
+//! else that a scope can do is here.
 use super::soup::{Oper, Part, Relabel, Soup, To};
 use super::Check;
 use std::collections::{BTreeMap, BTreeSet};

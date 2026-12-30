@@ -68,8 +68,8 @@ definition of the operators, and finds the same communications missing.
 
 Another kind of warning, `hidden-steps-may-be-missing`, tells a limit of the compiler, and then the program may have fewer steps than the
 model. One step can hide the same action several times, said by processes under operators of their own (a `comm` inside, and a `hide`
-further out). Every such step is in the program where the hidden action has no values or nobody outside to meet, and otherwise for up to
-four hidden words at once; where there can be more, or nothing says how many processes there are, it is told: the operator, and the
+further out). Every such step is in the program, for any number of processes that lead one to the next, where the hidden action has no
+values or nobody whom it had to meet could stand alone in the same step; and otherwise for up to four hidden words at once. Where there can be more, or nothing says how many processes there are, it is told: the operator, and the
 action. That a step is missing is not said, only that one may be. An `allow` right around those processes, with the joint actions that are
 meant, says how many there can be, and then none is missing.
 
@@ -157,12 +157,14 @@ Two values made by different constructors differ, whatever their fields are. So 
 `place`, and `place(w)` is not worked out. This holds of `==` and `!=` with a term written with a constructor; `<`, `<=` and `in` a
 list work out both sides first, and stop the program with `Field`.
 
-One defect is open: a silent step that has no share in a label is never offered together with another step, only by itself,
-before or after it. mCRL2 offers the two together also, so a program that hides is not always strongly bisimilar to its model.
-The smallest that show it: `init hide({b}, a || b)`, where `a` can also lead to the end at once, and `init hide({a, b}, a || b)`, where
-one `tau` can (`tests/program/silent_joint_visible.mcrl2`, `silent_joint_silent.mcrl2`). Every state that is reached with the two
-together is reached with one and then the other, and every visible label that is possible stays possible: that weaker relation is
-what these programs have, and it is checked apart. The reason is the number of joint steps, which doubles with each part that can be silent.
+**Silent steps together.** In mCRL2 a step that nobody sees is also offered together with any other that has nothing to do with it:
+in `init hide({b}, a || b)` the `a` can also lead to the end at once. A program does not offer that, only the one and then the other,
+unless it is made with `--joint`; then it offers every step that mCRL2 does, and is held to be strongly bisimilar to its model with
+no exception (`tests/program/silent_joint_visible.mcrl2`, `silent_joint_ordered.mcrl2`). Without `--joint` such a program may not be strongly
+bisimilar: every state that is reached with the two together is reached with one and then the other, and every visible label that
+is possible stays possible, a weaker relation that is checked apart. It is a choice and not the default, for the joint steps are as
+many as the sets of silent ones: where 30 processes can each be silent, a selector that takes nothing would be asked a thousand million times.
+`--joint` is for exploring every step, not for running. A model in which nothing is silent gives the same program with it.
 
 ## Execution
 
@@ -224,6 +226,6 @@ copied by the step that changes them: what grows large is best a map.
 
 Checks: `scripts/accept_program.py`, `accept_needs.py` (each model of `tests/needs` with what it must do), `accept_names.py`,
 `accept_manifest.py`, `accept_host.py`, and `program_against_mcrl2.py`: the steps of each model of `tests/program`, and of random
-ones, are those that mCRL2 itself gives, up to strong bisimilarity (the nine kept models that show the open defect are told as such,
-and asked beside only up to independent silent steps; `alphabet_reduction` is disputed, for mCRL2 gives two answers); with `--without NAME` also when an optimisation is left out, and with `--mutants` it
+ones, are those that mCRL2 itself gives, up to strong bisimilarity (the ten kept models with silent steps that mCRL2 offers together are told as such,
+and asked beside only up to that; with `--joint` all are asked strongly; `alphabet_reduction` is disputed, for mCRL2 gives two answers); with `--without NAME` also when an optimisation is left out, and with `--mutants` it
 shows that it notices a compiler that is wrong.

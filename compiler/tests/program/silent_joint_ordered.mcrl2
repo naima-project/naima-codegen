@@ -1,0 +1,5 @@
+% Several that are alike have silent steps, and hidden words that must meet where they can: with --joint each set of them once.
+act a, b: Nat; go; h, k, m;
+proc P(n: Nat) = tau . b(n) . delta + (h|a(n)) . delta;
+     Q = k . go . delta;
+init hide({a, h, k, m}, comm({h|k -> m}, P(1) || P(2) || P(3) || P(3) || Q || Q));
