@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A program as a WebAssembly component
+
+`compiler rust --program --wit ns:name --component` writes `component.rs`, which implements the exported `events` of the package
+with `program.rs`. The consumer still writes the bytes of the given sorts and says where the given functions come from
+(`compiler/WIT.md`). `compiler/examples/component` runs one in wasmtime, and `compiler/scripts/accept_component.py` compares it
+with the native program. An action that asks is now refused with its file and line.
+
 ### `check-program`: a compiled program against mCRL2
 
 `naima-codegen check-program MODEL` compiles a whole mCRL2 program with the compiler of `compiler/` and compares its steps with

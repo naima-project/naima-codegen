@@ -1,0 +1,8 @@
+# What only a host of the component can send: values that the program has no form for. Each is refused and changes nothing.
+new
+leave 0
+put a.b 1 0 -
+put ada 1 -0 -
+put ada 1 0 4,4
+put ada 1 0 -
+advance

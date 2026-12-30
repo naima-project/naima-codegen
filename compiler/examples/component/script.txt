@@ -1,0 +1,29 @@
+# Each line: `new`, `advance`, `nothing`, `leave N`, or `put WHO VALUE CHANGE TAGS`. The native program and the component print
+# the same for each.
+new
+advance
+put ada 5 3 2,1
+advance
+advance
+advance
+nothing
+advance
+# Up to the last number of 64 bits, with an Int past them.
+put bob 18446744073709551610 -36893489246930731008 -
+advance
+advance
+# One more does not fit: the fault, and again the fault.
+put eve 1 0 -
+advance
+advance
+new
+put ada 18446744073709551615 -5 18446744073709551615
+advance
+advance
+leave 18446744073709551615
+advance
+advance
+new
+leave 7
+put ada 1 0 -
+advance

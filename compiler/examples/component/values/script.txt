@@ -1,0 +1,32 @@
+# The same lines for the native program and for the component. An input is heard at its offer; what follows from it is told
+# by the next turn.
+new
+num -5
+advance
+num 0
+advance
+# Past 64 bits, both ways, with both halves different and not zero.
+num 36893489246930731009
+advance
+num -55340232221128654850
+advance
+num -18446744073709551616
+advance
+tree (0)
+advance
+tree (1 (1 (0) 2 (0)) 18446744073709551615 (0))
+advance
+tab <1 -36893489246930731009;3 4;|7>
+advance
+tab <|0>
+advance
+bag 36893489246930731009,-2,0
+advance
+bag -
+advance
+ask 41
+advance
+quit
+advance
+advance
+advance

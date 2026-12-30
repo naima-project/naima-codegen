@@ -1,0 +1,27 @@
+# What only a host of the component can send: texts and numbers that are no value. Each is refused and changes nothing.
+new
+num -0
+bag 1,-0
+bag 4,4
+tree (1 (0) 0 (0))
+tree (1 (1 (0) 0 (0)) 1 (0))
+tree (7)
+tree (0) (0)
+tree  (0)
+tree
+tab <1 5;1 6;|0>
+tab <2 1;1 1;|0>
+tab <1 0;|0>
+tab <1 !3;|0>
+tab <|!3>
+tab <1 5;|>
+tab <|-0>
+tab <|00>
+tab <|340282366920938463463374607431768211456>
+tab <18446744073709551616 1;|0>
+tab nothing
+num 8
+advance
+# A function that answers what is no value of its sort stops the component.
+ask 13
+advance

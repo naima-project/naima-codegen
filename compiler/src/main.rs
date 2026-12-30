@@ -19,9 +19,10 @@ const COMMANDS: &[Command] = &[
         undecided and what is missing; words that nobody takes; what is an answer; the facts. `--all`: the proved ones too"),
     ("rust", rust::run, "rust [--trial] [--bounds] <file or role folder> <folder>   a Rust module for each machine; with `--trial` a
         program that `compiler compare` can ask, with what is given from outside made up; `--bounds`: within its world
-compiler rust --program [--source-root DIR] [--input ACTION]... [--ask ACTION]... [--wit NAMESPACE:NAME] [--joint] <root.mcrl2> <folder>
+compiler rust --program [--source-root DIR] [--input ACTION]... [--ask ACTION]... [--wit NAMESPACE:NAME [--component]] [--joint] <root.mcrl2> <folder>
         a whole program into program.rs, and manifest.json, which tells it; `--ask`: an action whose last value answers a question;
-        `--wit`: and program.wit, the same as a WIT package; `--without indexes|parts|sharing`: one optimisation less, to be measured;
+        `--wit`: and program.wit, the same as a WIT package; `--component`: and component.rs, which implements it with program.rs;
+        `--without indexes|parts|sharing`: one optimisation less, to be measured;
         `--joint`: silent steps are also offered together, and with others, as mCRL2 does (PROGRAM.md)
 compiler rust --program --text [--source-root DIR] <root.mcrl2>   the text that is compiled, with each include in its place
 compiler rust [--trial | --words] [--outside MODEL] <wiring> <folder>   one Rust module for a wiring, with its machines inside; what may stop a run is told, as `join` does.
