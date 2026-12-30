@@ -48,8 +48,12 @@ makes a component of, with no import but `functions`.
   before. As in `Host`, an input whose step faults still waits, so the same fault comes again.
 * A value that the program has no form for (0 as a `Pos`, a negative zero, a set with a value
   twice, bytes or text that are not the one form of a value) is a fault at its action, `what`
-  beginning `input:`; nothing is offered. A set may come in any order. A map that comes as
-  text is taken as written.
+  beginning `input:`; nothing is offered. A set may come in any order. In a text the form is
+  that of `rt::text`, a `Pos` is not 0, and a map has one value for all the keys without a row,
+  no row that says that value, and no fault.
+* A map with finitely many keys (`Bool -> Nat`) is refused at compile time where it would come
+  from the host, in an input or in the answer of a function: that it has them all is not checked.
+* Nothing is 128 bits wide in a whole program; `integer` has its size in two halves.
 * An output that has no form (a map that is a rule) is a fault, and the machine takes no
   further step: that step is taken and cannot be told whole.
 
@@ -59,8 +63,9 @@ makes a component of, with no import but `functions`.
 * In `given`, the types of the given sorts, and `impl component::Encoded` for each that
   crosses the border: their bytes. Without it the crate does not compile.
 * In `given`, the functions: `pub use super::component::functions::*;` takes them from the
-  host, or `given` writes its own. They take no error: an answer that is no value of its sort
-  stops the component, and an import that can fail must be decided by the host.
+  host, or `given` writes its own. They take no error: where an answer is no value of its sort
+  the component traps and can be asked nothing more; an import that can fail must be decided by
+  the host.
 * The host.
 
 Actions that ask are refused. `examples/component` has all of it, with a host on wasmtime.
@@ -72,7 +77,9 @@ plain `wasm32-unknown-unknown` build stays for hosts without the Component Model
 ## Check
 
 `scripts/accept_component.py` builds `examples/component`, runs one script in the host and
-in the native program and compares, breaks the adapter to see that it notices, and compiles
+in the native program and compares, does the same with `examples/component/values` (an `Int` past 64 bits, a sort made of itself, a
+map, sets, the end, what a host cannot send, a trap), breaks the adapter to see that it notices,
+and compiles
 it for a model with awkward names. It needs the target `wasm32-unknown-unknown` and the crates
 that the `Cargo.lock` files name; the first run fetches them.
 

@@ -14,9 +14,11 @@ import under_test
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/component"
+VALUES = EXAMPLE / "values"
 TARGET = ROOT / "target/component"
 WASM = TARGET / "wasm32-unknown-unknown/release/tally.wasm"
 FLAGS = ["--input", "put", "--input", "leave", "--wit", "example:tally"]
+VALUES_FLAGS = [w for name in ["num", "tree", "tab", "bag", "ask", "quit"] for w in ("--input", name)] + ["--wit", "test:values"]
 
 # Names that are words of Rust or none of WIT, given sorts, functions that take a list, a value, a set, a record and a map, a
 # sort made of itself, and a map that is a rule.
@@ -108,22 +110,56 @@ def main(tmp):
     assert refused[5:] == ["put ada 1 0 - => step []", "advance => step [total(ADA, 1, -1, [], [0, 3])]"], refused
 
     # Broken on purpose: each must be told apart from the program.
-    adapter = generated / "component.rs"
-    good = adapter.read_text()
-    breaks = {
+    def broken(folder, run_it, expected, breaks):
+        adapter = folder / "generated/component.rs"
+        good = adapter.read_text()
+        guest = folder / "guest" if folder == VALUES else EXAMPLE / "guest"
+        try:
+            for what, (old, new) in breaks.items():
+                assert good.count(old) == 1, (what, old)
+                adapter.write_text(good.replace(old, new))
+                cargo(guest, "--target", "wasm32-unknown-unknown")
+                assert run_it() != expected, f"not noticed: {what}"
+        finally:
+            adapter.write_text(good)
+        cargo(guest, "--target", "wasm32-unknown-unknown")
+        return len(breaks)
+
+    noticed = broken(EXAMPLE, lambda: script(host, "script.txt"), native, {
         "a number is cut": ("low: x.size() as u64", "low: x.size() as u32 as u64"),
         "an output is lost": ("    Ok(all)\n", "    all.pop();\n    Ok(all)\n"),
         "a fault says another place": ("line, column, what }", "line: column, column: line, what }"),
-    }
-    try:
-        for what, (old, new) in breaks.items():
-            assert good.count(old) == 1, (what, old)
-            adapter.write_text(good.replace(old, new))
-            cargo(EXAMPLE / "guest", "--target", "wasm32-unknown-unknown")
-            assert script(host, "script.txt") != native, f"not noticed: {what}"
-    finally:
-        adapter.write_text(good)
-    cargo(EXAMPLE / "guest", "--target", "wasm32-unknown-unknown")
+    })
+
+    # The values that are easiest to get wrong: Int past 64 bits, a sort made of itself, a map, sets, the end.
+    made = compile(VALUES / "values.mcrl2", VALUES / "generated", *VALUES_FLAGS, "--component")
+    assert made.returncode == 0, made.stdout + made.stderr
+    cargo(VALUES / "native")
+    cargo(VALUES / "guest", "--target", "wasm32-unknown-unknown")
+    values_host = [TARGET / "release/values", WASM.with_name("values.wasm")]
+    values = script([TARGET / "release/values-native"], VALUES / "script.txt")
+    other = script(values_host, VALUES / "script.txt")
+    assert other == values, "\n".join(f"native    {a}\ncomponent {b}" for a, b in zip(values, other) if a != b)
+    for part in ["nums(36893489246930731008, -36893489246930731009)", "nums(-55340232221128654851, 55340232221128654850)", "trees((1 (1 (1 (0) 2 (0))",
+                 "tabs(<1 -36893489246930731009;2 -5;3 4;|7>, 0)", "bags([-2, -1, 0, 36893489246930731009], 3)", "terminated []"]:
+        assert any(part in line for line in values), (part, values)
+
+    bad = script(values_host, VALUES / "refused.txt")
+    whys = {"num -0": "negative zero", "bag 1,-0": "negative zero", "bag 4,4": "a value twice", "tree (1 (0) 0 (0))": "0 is not a Pos",
+            "tree (1 (1 (0) 0 (0)) 1 (0))": "0 is not a Pos", "tab <1 0;|0>": "what holds anyway", "tab <1 !3;|0>": "no value at a key",
+            "tab <|!3>": "for all other keys", "tab <1 5;|>": "for all other keys"}
+    refusals = bad[1:-4]
+    assert len(refusals) == 20, bad
+    for line in refusals:
+        asked, told = line.split(" => ")
+        assert told.startswith("fault values.mcrl2:5:") and whys.get(asked, "is not the text of a value") in told, line
+    # Nothing of them was taken; and a function that answers 0 as a `Pos` traps.
+    assert bad[-4:] == ["num 8 => step []", "advance => step [nums(7, -8)]", "ask 13 => step []", "advance => trap: true"], bad
+
+    noticed += broken(VALUES, lambda: script(values_host, VALUES / "script.txt"), values, {
+        "the halves of an Int going out are swapped": ("high: (x.size() >> 64) as u64, low: x.size() as u64", "high: x.size() as u64, low: (x.size() >> 64) as u64"),
+        "the halves of an Int coming in are swapped": ("u128::from(x.high) << 64 | u128::from(x.low)", "u128::from(x.low) << 64 | u128::from(x.high)"),
+    })
 
     # Another model in a crate with the same dependencies: does the adapter compile for it, and what does it refuse?
     crate = TARGET / "names"
@@ -158,6 +194,8 @@ def main(tmp):
         ("nowit", "act a; init a;", ["--component"], "give `--wit"),
         ("guest", "sort Guest = struct g;\nact a: Guest; init a(g);", ["--wit", "a:b", "--component"], "guest.mcrl2:1:6: --component: the sort `Guest`"),
         ("asks", "act a: Nat;\nproc P = a(1) . P;\ninit P;", ["--ask", "a", "--wit", "a:b", "--component"], "asks.mcrl2:1:5: --wit: the action `a` asks"),
+        ("finite", "sort T = Bool -> Nat;\nact a: T;\nproc P = sum f: T . a(f) . P;\ninit P;", ["--input", "a", "--wit", "a:b", "--component"],
+         "finite.mcrl2:2:5: --component: a map with finitely many keys"),
     ]:
         (tmp / f"{name}.mcrl2").write_text(text)
         result = compile(tmp / f"{name}.mcrl2", tmp / name, *flags)
@@ -165,7 +203,8 @@ def main(tmp):
         assert not (tmp / name / "program.rs").exists(), name
 
     print(f"component: {len(native)} lines the same as the native program, {len(refused) - 1} lines of values that only a host can send, "
-          f"{len(breaks)} broken adapters noticed, names and refusals")
+          f"{len(values)} lines of the other values the same, {len(refusals)} more refused, a trap, "
+          f"{noticed} broken adapters noticed, names and refusals")
 
 
 if __name__ == "__main__":

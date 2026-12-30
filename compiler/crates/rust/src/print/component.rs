@@ -42,6 +42,10 @@ struct Printer<'a> {
     /// The sorts with constructors that are turned into the other form, each way.
     out: BTreeSet<Id>,
     into: BTreeSet<Id>,
+    /// Those that come as text and have inside what the text does not check: a `Pos` or a map.
+    sound: BTreeSet<Id>,
+    /// Whether a map with keys that have an end comes as text.
+    finite: bool,
     /// What else is met, so that only what is used is written.
     given: bool,
     text: bool,
@@ -60,9 +64,19 @@ impl Printer<'_> {
             Sort::Num(n) if n.low == Low::Int => self.integer = true,
             Sort::Num(n) if n.wide => self.wide = true,
             Sort::List(e) | Sort::Set(e, _) => self.need(e, way),
-            Sort::Map(..) => self.text = true,
+            Sort::Map(..) => {
+                self.text = true;
+                if way == Way::In {
+                    self.check(s);
+                }
+            }
             Sort::Name(i) if self.of(*i).cons.is_none() => self.given = true,
-            Sort::Name(i) if self.names.circular.contains(i) => self.text = true,
+            Sort::Name(i) if self.names.circular.contains(i) => {
+                self.text = true;
+                if way == Way::In {
+                    self.check(s);
+                }
+            }
             Sort::Name(i) => {
                 let new = match way {
                     Way::Out => self.out.insert(*i),
@@ -75,6 +89,107 @@ impl Printer<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Note what must be asked of a value that was read as text.
+    fn check(&mut self, s: &Sort) {
+        match s {
+            Sort::List(e) | Sort::Set(e, _) => self.check(e),
+            Sort::Map(k, v) => {
+                self.finite |= k.iter().all(|k| self.ends(k, &mut BTreeSet::new()));
+                k.iter().chain([&**v]).for_each(|s| self.check(s));
+            }
+            Sort::Name(i) if self.unsure(s, &mut BTreeSet::new()) && self.sound.insert(*i) => {
+                let fields: Vec<Sort> = self.of(*i).cons.iter().flatten().flat_map(|c| &c.2).map(|f| f.1.sort.clone()).collect();
+                fields.iter().for_each(|s| self.check(s));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether this sort has a `Pos` or a map inside.
+    fn unsure(&self, s: &Sort, over: &mut BTreeSet<Id>) -> bool {
+        match s {
+            Sort::Num(n) => n.low == Low::Pos,
+            Sort::Map(..) => true,
+            Sort::List(e) | Sort::Set(e, _) => self.unsure(e, over),
+            Sort::Name(i) => over.insert(*i) && self.of(*i).cons.iter().flatten().flat_map(|c| &c.2).any(|f| self.unsure(&f.1.sort, over)),
+            _ => false,
+        }
+    }
+
+    /// Whether the sort has finitely many values.
+    fn ends(&self, s: &Sort, over: &mut BTreeSet<Id>) -> bool {
+        match s {
+            Sort::Bool => true,
+            Sort::Set(e, _) => self.ends(e, over),
+            Sort::Name(i) => {
+                let cons = self.of(*i).cons.as_ref();
+                let new = over.insert(*i);
+                let ends = new && cons.is_some_and(|c| c.iter().flat_map(|c| &c.2).all(|f| self.ends(&f.1.sort, over)));
+                over.remove(i);
+                ends
+            }
+            _ => false,
+        }
+    }
+
+    /// The type of the program for a sort, as `component.rs` names it.
+    fn ours(&self, s: &Sort) -> String {
+        match s {
+            Sort::Bool => "bool".into(),
+            Sort::Num(n) if n.low == Low::Int => "rt::Int".into(),
+            Sort::Num(n) => if n.wide { "u128" } else { "u64" }.into(),
+            Sort::List(e) => format!("Vec<{}>", self.ours(e)),
+            Sort::Set(e, _) => format!("rt::Set<{}>", self.ours(e)),
+            Sort::Name(i) if self.of(*i).cons.is_none() => self.of(*i).rust.clone(),
+            Sort::Name(i) => format!("program::{}", self.of(*i).rust),
+            Sort::Map(k, v) => {
+                let keys: Vec<String> = k.iter().map(|k| self.ours(k)).collect();
+                format!("rt::Map<{}, {}>", super::key::key(keys), self.ours(v))
+            }
+            Sort::Any => "rt::Never".into(),
+        }
+    }
+
+    /// The statements that refuse what `x`, a reference to a value read as text, cannot be.
+    fn checks(&self, s: &Sort, x: &str) -> String {
+        match s {
+            Sort::Num(n) if n.low == Low::Pos => format!("if *{x} == 0 {{ return Err(\"0 is not a Pos\".into()); }} "),
+            Sort::List(e) | Sort::Set(e, _) => {
+                let each = self.checks(e, "x");
+                if each.is_empty() { each } else { format!("for x in {x}.iter() {{ {each}}} ") }
+            }
+            Sort::Name(i) if self.sound.contains(i) => format!("sound_{i}({})?; ", x.trim_start_matches('(').trim_end_matches(')')),
+            Sort::Map(k, v) => {
+                let keys_of = k.len();
+                let keys: String = k.iter().enumerate().map(|(n, s)| self.checks(s, &if k.len() == 1 { "k".into() } else { format!("(&{})", super::key::part("k", n, keys_of)) })).collect();
+                format!(
+                    "{{ let rest = {x}.elsewhere(0).map_err(|_| \"a map says one value for all other keys\".to_string())?; \
+                    for k in {x}.keys(0).map_err(|_| \"a map without rows\".to_string())? {{ \
+                    let value = {x}.at(k, 0).map_err(|_| \"a map has no value at a key\".to_string())?; \
+                    if value == rest {{ return Err(\"a map has a row that says what holds anyway\".into()); }} {keys}{}}} {}}} ",
+                    self.checks(v, "(&value)"),
+                    self.checks(v, "(&rest)")
+                )
+            }
+            _ => String::new(),
+        }
+    }
+
+    fn soundness(&self) -> String {
+        let mut o = String::new();
+        for &i in &self.sound {
+            let _ = writeln!(o, "\nfn sound_{i}(x: &program::{}) -> Result<(), String> {{\n    match x {{", self.of(i).rust);
+            for (k, c) in self.of(i).cons.iter().flatten().enumerate() {
+                let v: Vec<String> = (0..c.2.len()).map(|j| format!("v{j}")).collect();
+                let tuple = if v.is_empty() { String::new() } else { format!("({})", v.join(", ")) };
+                let all: String = c.2.iter().zip(&v).map(|(f, v)| self.checks(&f.1.sort, v)).collect();
+                let _ = writeln!(o, "        program::{}::{}{tuple} => {{ {all}}}", self.of(i).rust, self.cons[i][k]);
+            }
+            o += "    }\n    Ok(())\n}\n";
+        }
+        o
     }
 
     /// Whether the form of this sort in the bindings holds memory: an import takes such a value by reference.
@@ -121,7 +236,10 @@ impl Printer<'_> {
             }
             Sort::Name(i) if self.of(*i).cons.is_none() => format!("given_in({x})?"),
             Sort::Name(i) if !self.names.circular.contains(i) => format!("in_{i}({x})?"),
-            Sort::Map(..) | Sort::Name(_) => format!("text_in({x})?"),
+            Sort::Map(..) | Sort::Name(_) => {
+                let checks = self.checks(s, "(&read)");
+                if checks.is_empty() { format!("text_in({x})?") } else { format!("{{ let read: {} = text_in({x})?; {checks}read }}", self.ours(s)) }
+            }
             _ => x.to_string(),
         }
     }
@@ -273,18 +391,25 @@ impl Facts {
         }
         let modules = package.split('@').next().unwrap_or(package).split(':').map(snake).collect::<Vec<_>>().join("::");
         let cons = self.sorts.iter().map(|s| different(s.cons.iter().flatten().map(|c| &c.0), &mut BTreeSet::new())).collect();
-        let mut p = Printer { facts: self, names, package: modules, cons, out: BTreeSet::new(), into: BTreeSet::new(), given: false, text: false, integer: false, wide: false };
+        let mut p = Printer { facts: self, names, package: modules, cons, out: BTreeSet::new(), into: BTreeSet::new(), sound: BTreeSet::new(), finite: false, given: false, text: false, integer: false, wide: false };
         let of = |d: Direction| (0..self.acts.len()).filter(|&a| self.direction(&self.acts[a].name, f) == d).collect::<Vec<_>>();
         let (inputs, outputs) = (of(Direction::Input), of(Direction::Output));
         for &a in &outputs {
             self.acts[a].values.iter().for_each(|t| p.need(&t.sort, Way::Out));
         }
+        let finite = |at: &Place| format!("{}: --component: a map with finitely many keys cannot come from the host: that it has them all is not checked", place(at));
         for &a in &inputs {
             self.acts[a].values.iter().for_each(|t| p.need(&t.sort, Way::In));
+            if p.finite {
+                return Err(finite(&self.acts[a].at));
+            }
         }
         for g in &self.funs {
             g.params.iter().for_each(|t| p.need(&t.sort, Way::Out));
             p.need(&g.result.sort, Way::In);
+            if p.finite {
+                return Err(finite(&g.at));
+            }
         }
         Ok(print(&p, &text, &inputs, &outputs))
     }
@@ -334,6 +459,7 @@ fn print(p: &Printer<'_>, package: &str, inputs: &[usize], outputs: &[usize]) ->
         /// What goes to or comes from a given function: there is nobody to tell of a failure.\n\
         fn sent<T>(function: &str, x: Result<T, String>) -> T {\n    x.unwrap_or_else(|why| panic!(\"the function {function}: {why}\"))\n}\n";
     o += &p.conversions();
+    o += &p.soundness();
     o += &p.functions();
     o += &adapter(p, inputs, outputs);
     o
