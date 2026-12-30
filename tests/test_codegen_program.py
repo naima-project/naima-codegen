@@ -115,6 +115,7 @@ class Program(unittest.TestCase):
             ("a comment asks for nothing", ["--against", "b.mcrl2", "said.mcrl2"], 1, "different"),
             ("another comment", ["--against", "later.mcrl2", "near.mcrl2"], 1, "different"),
             ("a silent step together with another", ["joint.mcrl2"], 1, "different", "--weak"),
+            ("a program that offers the two together", ["--joint", "joint.mcrl2"], 0, "same", "made with --joint"),
             ("mCRL2 against itself", ["--against", "alphabet_reduction.spec.mcrl2", "alphabet_reduction.mcrl2"], 2, "disputed", "-z", "!different"),
         ])
 

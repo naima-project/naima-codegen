@@ -1,0 +1,8 @@
+% The same where the members are born while it runs, so nothing says how many there are.
+act l, r, m: Nat; f, e, c: Nat; go, born: Nat;
+proc First = sum n: Nat . (n < 7) -> (go(n)|r(1)|f(0)) . delta;
+     Q(i: Nat) = (l(i)|r(i + 1)|f(i)) . delta;
+     Last(i: Nat) = (l(i)|f(i)) . delta;
+     All(k: Nat) = (k < 6) -> born(k) . (Q(k) || All(k + 1)) <> born(k) . Last(k);
+     E = e(3) . delta;
+init allow({go, go|c, born}, hide({f, m}, block({e}, comm({f|e -> c}, block({l, r}, comm({l|r -> m}, First || All(1))) || E))));
