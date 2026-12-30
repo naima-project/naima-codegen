@@ -34,19 +34,47 @@ imports the first and exports the second.
   that is a rule has no such form: the adapter must fail, not send one.
 * An action that asks has no form yet and is refused.
 
+## The component
+
+With `--component` also `component.rs` is made: the Rust that implements `events` with
+`program.rs` and `rt::host::Host`. It is a module beside `program` and `given` in a `cdylib`
+that depends on `rt` and `wit-bindgen`; the package is written in it. Built for
+`wasm32-unknown-unknown` it is a module that `wit-component` (or `wasm-tools component new`)
+makes a component of, with no import but `functions`.
+
+* `offer` puts the input behind those that wait and takes one turn; `advance` takes one turn.
+  An input stays until it is heard: there is no withdrawing it.
+* A fault of the program is `status: fault` with its place in the model, and the program is as
+  before. As in `Host`, an input whose step faults still waits, so the same fault comes again.
+* A value that the program has no form for (0 as a `Pos`, a negative zero, a set with a value
+  twice, bytes or text that are not the one form of a value) is a fault at its action, `what`
+  beginning `input:`; nothing is offered. A set may come in any order. A map that comes as
+  text is taken as written.
+* An output that has no form (a map that is a rule) is a fault, and the machine takes no
+  further step: that step is taken and cannot be told whole.
+
 ## What stays by hand
 
-The component itself. The package is an interface, not an implementation: somebody writes
-the Rust crate that implements `events` with `program.rs`, chooses among enabled steps (for
-example with `rt::process::Rotation`), turns faults and `AT` into `fault`, encodes the
-given sorts, and passes `functions` on to `given`. The given functions take no error, so an
-import that can fail must be decided there.
+* The crate: its `Cargo.toml` and the three `mod` lines.
+* In `given`, the types of the given sorts, and `impl component::Encoded` for each that
+  crosses the border: their bytes. Without it the crate does not compile.
+* In `given`, the functions: `pub use super::component::functions::*;` takes them from the
+  host, or `given` writes its own. They take no error: an answer that is no value of its sort
+  stops the component, and an import that can fail must be decided by the host.
+* The host.
+
+Actions that ask are refused. `examples/component` has all of it, with a host on wasmtime.
 
 The direct Rust module stays the main output: it needs no tool besides `rustc`, lets the
 selector look at each alternative before it commits, and passes values without copies. A
 plain `wasm32-unknown-unknown` build stays for hosts without the Component Model.
 
 ## Check
+
+`scripts/accept_component.py` builds `examples/component`, runs one script in the host and
+in the native program and compares, breaks the adapter to see that it notices, and compiles
+it for a model with awkward names. It needs the target `wasm32-unknown-unknown` and the crates
+that the `Cargo.lock` files name; the first run fetches them.
 
 `scripts/accept_manifest.py` has `wasm-tools` read each package, when it is found on the
 path or here:

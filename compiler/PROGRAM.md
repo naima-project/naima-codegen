@@ -32,7 +32,8 @@ No alias makes a sort of a program wider: `sort Wide = Nat` is `Nat`, as in mCRL
 
 Beside `program.rs`, every successful run writes `manifest.json`, the form of which is
 [manifest.schema.json](manifest.schema.json). With `--wit namespace:name[@1.0.0]` it also
-writes `program.wit` ([WIT.md](WIT.md)). All are written whole and then moved into
+writes `program.wit`, and with `--component` also `component.rs`, which implements that package
+with `program.rs` ([WIT.md](WIT.md)). All are written whole and then moved into
 place, the manifest last. A `program.wit` left by an earlier run belongs to the manifest
 only when its `wit` is not null. The same sources and flags give the same bytes: paths are
 from the source root, and there is no time and no host.
