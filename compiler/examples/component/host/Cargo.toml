@@ -1,0 +1,11 @@
+[package]
+name = "tally-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+wasmtime = { version = "=48.0.12", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
+wit-component = "=0.264.0"
+
+[workspace]
