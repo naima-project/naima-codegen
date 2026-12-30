@@ -38,9 +38,14 @@ pub(super) fn run(args: Args<'_>) -> Answer {
         return Ok((format!("--without {w}: one of {}\n", rust::OPTIMISATIONS.join(", ")), REFUSED));
     }
     let wit = args.value("--wit").map(String::as_str);
-    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit), &sources);
+    let component = args.has("--component");
+    if component && wit.is_none() {
+        return Ok(("--component: a component implements a package: give `--wit namespace:name`\n".into(), REFUSED));
+    }
+    let made_from = again::from(&(&from_root, &inputs, &questions, &without, wit, component), &sources);
     let mut names = vec!["program.rs"];
     names.extend(wit.map(|_| "program.wit"));
+    names.extend(component.then_some("component.rs"));
     // Where there was something to warn of, it is told again: only a compile knows it.
     if again::fresh(Path::new(folder), &made_from, &names) {
         names.push("manifest.json");
@@ -88,8 +93,13 @@ pub(super) fn run(args: Args<'_>) -> Answer {
         Ok(made) => made,
         Err(why) => return Ok((format!("{why}\n"), REFUSED)),
     };
+    let adapter = match component.then(|| facts.component(&flags)).transpose() {
+        Ok(made) => made,
+        Err(why) => return Ok((format!("{why}\n"), REFUSED)),
+    };
     let mut files = vec![("program.rs", code)];
     files.extend(wit.map(|w| ("program.wit", w)));
+    files.extend(adapter.map(|a| ("component.rs", a)));
     let outputs: Vec<_> = files.iter().map(|(n, text)| (*n, sha256(text.as_bytes()))).collect();
     // The manifest last: who finds a new one finds what it tells.
     files.push(("manifest.json", again::sealed(&manifest, &made_from, &outputs)));
