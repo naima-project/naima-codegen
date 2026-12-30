@@ -134,7 +134,7 @@ def main(tmp):
     lib = (crate / "src/lib.rs").read_text().replace("../../generated/", "../generated/")
     (crate / "src/lib.rs").write_text(lib)
     (tmp / "names.mcrl2").write_text(NAMES)
-    made = compile(tmp / "names.mcrl2", crate / "generated", "--input", "put", "--wit", "test:names", "--component")
+    made = compile(tmp / "names.mcrl2", crate / "generated", "--input", "put", "--wit", "test:names@0.1.0", "--component")
     assert made.returncode == 0, made.stdout + made.stderr
 
     def build(encoded=ENCODED, functions="pub use super::component::functions::*;"):
