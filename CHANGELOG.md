@@ -25,6 +25,10 @@ it, and whoever hears it only listens, the few values at which the function was 
 goes on with them in the next also when another kind of step came after them; it could leave them out for good. An interrupted
 comparison with mCRL2 ends the tools that it started.
 
+`compiler rust --program --joint` makes a program that offers silent steps together with each other and with the visible ones, as mCRL2
+does, and `check-program --joint` holds it to be strongly bisimilar to its model; without it the two are offered one after the other,
+as before. A step in which each process leads to the next, in a family without a bound, comes to an end in the compiler too.
+
 `compiler rust --program` warns of each communication that is written in a `comm` and that no step ever has: where it is, who says its
 actions, and which `allow`, `block`, `hide` or `rename` is in the way. The program is made all the same, and is the same. The
 manifest has them in `warnings`, a field that is there only when there are any.
