@@ -1,5 +1,5 @@
 //! The same data as a WIT package; the rules are in `WIT.md`.
-use super::manifest::{Direction, Facts, Flags, SortFact, Ty};
+use super::manifest::{Direction, Facts, Flags, Place, SortFact, Ty};
 use core_lang::tree::{Low, *};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -18,6 +18,10 @@ pub(super) struct Names {
     pub fields: BTreeMap<(Id, usize, usize), String>,
     pub acts: Vec<String>,
     pub funs: Vec<String>,
+    /// The record of each constructor with several fields, where its sort has several constructors.
+    pub records: BTreeMap<(Id, usize), String>,
+    /// The sorts that are a `string`: they are made of themselves.
+    pub circular: BTreeSet<Id>,
 }
 
 /// Lower case, every run of other characters one `-`, and `n` before a word that begins with a digit.
@@ -110,6 +114,10 @@ impl Writer<'_> {
     }
 }
 
+fn placed(at: &Place, why: String) -> String {
+    format!("{}:{}:{}: {why}", at.0, at.1, at.2)
+}
+
 fn block(o: &mut String, head: &str, lines: &[String]) {
     let _ = writeln!(o, "    {head} {{");
     for l in lines {
@@ -128,7 +136,7 @@ fn uses(used: &BTreeSet<String>) -> String {
 pub(super) fn package(facts: &Facts, flags: &Flags<'_>, package: &str) -> Result<(String, Names), String> {
     check(package)?;
     if let Some(a) = facts.acts.iter().find(|a| facts.direction(&a.name, flags) == Direction::Ask) {
-        return Err(format!("--wit: the action `{}` asks, which has no form in WIT yet", a.name));
+        return Err(format!("{}:{}:{}: --wit: the action `{}` asks, which has no form in WIT yet", a.at.0, a.at.1, a.at.2, a.name));
     }
     // One space for the types and the functions, which `use` brings together.
     let mut taken: BTreeSet<String> = ["input", "output", "fault", "status", "turn", "machine", "integer", "wide"].into_iter().map(String::from).collect();
@@ -171,7 +179,7 @@ pub(super) fn package(facts: &Facts, flags: &Flags<'_>, package: &str) -> Result
         }
         let fields = |k: usize, used: &mut BTreeSet<String>| {
             let one = |(j, f): (usize, &(Option<String>, Ty))| Ok(format!("{}: {}", written(&w.names.fields[&(i, k, j)]), w.ty(&f.1.sort, used)?));
-            cons[k].2.iter().enumerate().map(one).collect::<Result<Vec<_>, String>>()
+            cons[k].2.iter().enumerate().map(one).collect::<Result<Vec<_>, String>>().map_err(|why| placed(&s.at, why))
         };
         let case = |k: usize| written(&w.names.cons[&(i, k)]);
         if cons.iter().all(|c| c.2.is_empty()) {
@@ -187,7 +195,7 @@ pub(super) fn package(facts: &Facts, flags: &Flags<'_>, package: &str) -> Result
                         format!("{}({})", case(k), written(r))
                     }
                     None => match c.2.first() {
-                        Some(f) => format!("{}({})", case(k), w.ty(&f.1.sort, &mut used_by_types)?),
+                        Some(f) => format!("{}({})", case(k), w.ty(&f.1.sort, &mut used_by_types).map_err(|why| placed(&s.at, why))?),
                         None => case(k),
                     },
                 });
@@ -201,16 +209,16 @@ pub(super) fn package(facts: &Facts, flags: &Flags<'_>, package: &str) -> Result
     for (g, id) in w.facts.funs.iter().zip(&w.names.funs) {
         let mut params = vec![];
         for (k, t) in g.params.iter().enumerate() {
-            params.push(format!("a{}: {}", k + 1, w.ty(&t.sort, &mut used_by_functions)?));
+            params.push(format!("a{}: {}", k + 1, w.ty(&t.sort, &mut used_by_functions).map_err(|why| placed(&g.at, why))?));
         }
-        let result = w.ty(&g.result.sort, &mut used_by_functions)?;
+        let result = w.ty(&g.result.sort, &mut used_by_functions).map_err(|why| placed(&g.at, why))?;
         let _ = writeln!(functions, "    {}: func({}) -> {result};", written(id), params.join(", "));
     }
 
     let mut used_by_events = BTreeSet::new();
     let mut cases = |wanted: Direction| {
         let of = w.facts.acts.iter().zip(&w.names.acts).filter(|(a, _)| w.facts.direction(&a.name, flags) == wanted);
-        of.map(|(a, id)| w.case(id, &a.values, &mut used_by_events)).collect::<Result<Vec<_>, _>>()
+        of.map(|(a, id)| w.case(id, &a.values, &mut used_by_events).map_err(|why| placed(&a.at, why))).collect::<Result<Vec<_>, _>>()
     };
     let (inputs, outputs) = (cases(Direction::Input)?, cases(Direction::Output)?);
     let mut events = String::new();
@@ -253,5 +261,7 @@ pub(super) fn package(facts: &Facts, flags: &Flags<'_>, package: &str) -> Result
         uses(&used_by_functions),
         uses(&used_by_events),
     );
-    Ok((text, w.names))
+    let Writer { mut names, circular, .. } = w;
+    (names.records, names.circular) = (records, circular);
+    Ok((text, names))
 }
