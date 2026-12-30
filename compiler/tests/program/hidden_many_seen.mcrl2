@@ -1,5 +1,7 @@
-% One step hides three of the same action beside the one that they would have had to meet, had they its value.
+% One step hides three of the same action beside the one that they would have had to meet, had they its value. R makes a
+% scope of its own of what P and Q are in.
 act c, e, f: Bool; d, g, h, seen;
 proc P = (c(true)|f(false)|d) . seen . delta;
      Q = (f(false)|f(false)|g) . delta + (f(false)|f(true)|g) . delta;
-init allow({c|h, e|h, seen}, hide({f}, comm({c|f -> e}, block({d, g}, comm({d|g -> h}, P || Q)))));
+     R = seen . delta;
+init allow({c|h, e|h, seen}, hide({f}, comm({c|f -> e}, block({d, g}, comm({d|g -> h}, P || Q)) || R)));
